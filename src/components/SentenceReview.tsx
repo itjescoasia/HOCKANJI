@@ -1438,22 +1438,9 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                 className="w-full bg-theme-base/80 border border-theme-subtle focus:border-theme-accent rounded-lg p-3 text-sm text-theme-primary placeholder:text-theme-primary/30 outline-none transition-all resize-none shadow-xs"
               />
               <p className="hidden sm:block text-[10px] text-theme-primary/40 mt-1 text-right">
-                Nhấn <kbd className="px-1.5 py-0.5 bg-theme-panel border border-theme-subtle rounded text-[9px] font-mono">Ctrl</kbd> + <kbd className="px-1.5 py-0.5 bg-theme-panel border border-theme-subtle rounded text-[9px] font-mono">Enter</kbd> hoặc nút Lật thẻ bên dưới
+                Nhấn <kbd className="px-1.5 py-0.5 bg-theme-panel border border-theme-subtle rounded text-[9px] font-mono">Ctrl</kbd> + <kbd className="px-1.5 py-0.5 bg-theme-panel border border-theme-subtle rounded text-[9px] font-mono">Enter</kbd> hoặc bấm nút bên dưới để lật thẻ
               </p>
             </div>
-
-            <button
-              id="btn-flip-card-front"
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowAnswer(true);
-              }}
-              className="mt-4 w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 sm:px-6 py-3 sm:py-2.5 bg-theme-accent text-theme-inverted font-bold uppercase tracking-wider sm:tracking-widest text-xs rounded-lg shadow-xs hover:bg-theme-accent-hover transition-all cursor-pointer"
-            >
-              <Eye className="w-4 h-4 shrink-0" />
-              <span>{mode === "JA_TO_VI" ? "Lật thẻ xem dịch nghĩa (Tiếng Việt)" : "Lật thẻ xem đáp án câu (Tiếng Nhật)"}</span>
-            </button>
           </div>
         </HighlightProvider>
         <div className="flex-1 shrink-0 min-h-0" />
@@ -1780,11 +1767,12 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
     ) : (
       <button
         id="btn-flip-card"
+        type="button"
         onClick={handleReveal}
-        className="w-full sm:flex-1 sm:max-w-[260px] border border-theme-accent text-theme-inverted bg-theme-accent hover:bg-theme-accent-hover font-bold py-3.5 sm:py-4 transition-colors uppercase tracking-[0.2em] text-xs flex items-center justify-center gap-2 rounded-xl shadow-sm cursor-pointer"
+        className="w-full sm:flex-1 sm:max-w-[300px] border border-theme-accent text-theme-inverted bg-theme-accent hover:bg-theme-accent-hover font-bold py-3.5 sm:py-4 px-4 transition-colors uppercase tracking-[0.15em] text-xs flex items-center justify-center gap-2 rounded-xl shadow-sm cursor-pointer"
       >
-        <Eye className="w-4 h-4" />
-        <span>Lật thẻ xem đáp án</span>
+        <Eye className="w-4 h-4 shrink-0" />
+        <span>{mode === "JA_TO_VI" ? "Lật thẻ xem dịch nghĩa" : "Lật thẻ xem đáp án"}</span>
       </button>
     )}
 
