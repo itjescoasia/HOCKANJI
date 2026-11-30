@@ -1100,7 +1100,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
     mode === "JA_TO_VI" ? currentExample.translation : currentExample.sentence;
 
   return (
-    <div className="flex flex-col min-h-full max-w-4xl mx-auto w-full px-2 sm:px-4 pb-6">
+    <div className="flex flex-col min-h-full max-w-4xl mx-auto w-full px-2 sm:px-4 pb-3">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 sm:p-4 border-b border-theme-subtle bg-theme-panel/85 backdrop-blur-md sticky top-0 z-20 rounded-t-xl sm:rounded-none">
         <div className="flex items-start sm:items-center gap-2.5 sm:gap-4 min-w-0">
           <button
@@ -1189,7 +1189,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
         />
       </div>
 
-      <div className="flex-1 flex flex-col items-center justify-start sm:justify-center py-4 sm:py-8 px-2 sm:px-6">
+      <div className="flex-1 flex flex-col items-center justify-center py-3 sm:py-5 px-2 sm:px-6">
         <AnimatePresence mode="wait">
           <motion.div
             key={currentIndex}
@@ -1200,17 +1200,17 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
           >
             
   
-  <div className="w-full relative min-h-[450px] sm:min-h-[490px] mb-4 sm:mb-6" style={{ perspective: "1000px", WebkitPerspective: "1000px" as any }}>
+  <div className="w-full relative mb-3 sm:mb-4" style={{ perspective: "1000px", WebkitPerspective: "1000px" as any }}>
     <motion.div
-      className="w-full h-full absolute inset-0"
+      className="w-full relative"
       style={{ transformStyle: "preserve-3d", WebkitTransformStyle: "preserve-3d" as any }}
       animate={{ rotateY: showAnswer ? 180 : 0 }}
-      transition={{ duration: 0.6, type: 'spring', stiffness: 220, damping: 20 }}
+      transition={{ duration: 0.55, type: 'spring', stiffness: 240, damping: 24 }}
     >
       {/* Front */}
       <div 
         id="sentence-review-card-front"
-        className={`absolute inset-0 bg-theme-panel border border-theme-subtle p-4 sm:p-8 flex flex-col items-center text-center group overflow-y-auto custom-scrollbar rounded-2xl shadow-lg ${showAnswer ? 'pointer-events-none' : ''}`}
+        className={`${showAnswer ? 'absolute inset-0 pointer-events-none overflow-hidden' : 'relative'} w-full bg-theme-panel border border-theme-subtle p-4 sm:p-6 flex flex-col items-center text-center group rounded-2xl shadow-lg`}
         style={{ backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden", visibility: showAnswer ? 'hidden' : 'visible' }}
       >
         {/* Top bar: Badges khoa học SRS + nút Sửa câu (không bị đè chữ trên mobile) */}
@@ -1279,9 +1279,8 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 shrink-0 min-h-0" />
         <HighlightProvider>
-          <div className="w-full shrink-0 my-2">
+          <div className="w-full shrink-0 my-1">
             <div
               id="sentence-review-question-text"
               className={`font-serif leading-relaxed whitespace-pre-wrap break-words ${mode === "JA_TO_VI" ? "text-theme-japanese text-xl sm:text-3xl" : "text-theme-primary text-lg sm:text-2xl"}`}
@@ -1443,12 +1442,11 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
             </div>
           </div>
         </HighlightProvider>
-        <div className="flex-1 shrink-0 min-h-0" />
       </div>
 
       {/* Back */}
       <div 
-        className={`absolute inset-0 bg-theme-panel border border-theme-subtle p-4 sm:p-8 flex flex-col items-center text-center group overflow-y-auto custom-scrollbar rounded-2xl shadow-lg ${!showAnswer ? 'pointer-events-none' : ''}`}
+        className={`${!showAnswer ? 'absolute inset-0 pointer-events-none overflow-hidden' : 'relative'} w-full bg-theme-panel border border-theme-subtle p-4 sm:p-6 flex flex-col items-center text-center group rounded-2xl shadow-lg`}
         style={{ backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden", transform: "rotateY(180deg)", visibility: !showAnswer ? 'hidden' : 'visible' }}
       >
         <div className="w-full flex items-center justify-between gap-2 mb-3 shrink-0 z-20">
@@ -1468,9 +1466,8 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
           </button>
         </div>
         
-        <div className="flex-1 shrink-0 min-h-0" />
         <HighlightProvider>
-          <div className="w-full shrink-0 flex flex-col items-center justify-center my-2">
+          <div className="w-full shrink-0 flex flex-col items-center justify-center my-1">
             {/* Câu hỏi gốc phía trên */}
             <div className="mb-4 text-theme-primary/60 text-xs sm:text-sm font-serif">
               <span className="text-[10px] uppercase tracking-wider block opacity-70 mb-0.5">
@@ -1697,14 +1694,13 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
             </div>
           </div>
         </HighlightProvider>
-        <div className="flex-1 shrink-0 min-h-0" />
       </div>
     </motion.div>
   </div>
 </motion.div>
 </AnimatePresence>
 {!isEditing && (
-  <div className="mt-4 sm:mt-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 sm:gap-3 w-full max-w-2xl sticky bottom-2 z-30 bg-theme-base-alt/95 backdrop-blur-md p-2 sm:p-2.5 pb-safe rounded-2xl border border-theme-subtle shadow-xl">
+  <div className="mt-2 sm:mt-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 sm:gap-3 w-full max-w-2xl sticky bottom-2 z-30 bg-theme-base-alt/95 backdrop-blur-md p-2 sm:p-2.5 pb-safe rounded-2xl border border-theme-subtle shadow-xl">
     {showAnswer ? (
       /* 4-tier scientific SRS rating buttons */
       <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 w-full sm:max-w-[620px]">
