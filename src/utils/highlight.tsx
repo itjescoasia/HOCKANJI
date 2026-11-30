@@ -515,14 +515,27 @@ const VocabularyDetailWindow: React.FC<VocabularyDetailWindowProps> = ({
           const parsed = await safeFetchJson(res);
           data = parsed.data || { error: parsed.error };
           if (parsed.ok) break;
+          if (res.status === 429 || res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
+            break;
+          }
         } catch (fetchErr) {
           if (attempt === 2) throw fetchErr;
         }
-        if (attempt < 2) await new Promise(r => setTimeout(r, 1200));
+        if (attempt < 2) await new Promise(r => setTimeout(r, 900));
       }
 
       if (!res || !res.ok) {
-        throw new Error((data && data.error) || 'Lỗi lấy dữ liệu từ AI');
+        const isQuota = res?.status === 429 || data?.code === 'QUOTA_EXHAUSTED';
+        const msg = (data && data.error) || 'Lỗi lấy dữ liệu từ AI';
+        if (isQuota) {
+          console.warn('[AI Quota]', msg);
+          notify.warning(msg);
+          return;
+        }
+        const err: any = new Error(msg);
+        err.status = res?.status;
+        err.code = data?.code;
+        throw err;
       }
 
       let incomingForms = Array.isArray(data.forms) ? data.forms.map((f: any) => ({
@@ -559,8 +572,13 @@ const VocabularyDetailWindow: React.FC<VocabularyDetailWindowProps> = ({
       }));
       showToast('Đã tải thông tin từ AI thành công!');
     } catch (error: any) {
-      console.error(error);
-      notify.error(error.message || 'Có lỗi xảy ra khi gọi AI.');
+      if (error?.status === 429 || error?.code === 'QUOTA_EXHAUSTED') {
+        console.warn('[AI Quota]', error?.message);
+        notify.warning(error?.message || 'Đã hết hạn mức của gemini-4-hydrogen.');
+      } else {
+        console.warn('[AI AutoFill]', error?.message || error);
+        notify.error(error?.message || 'Có lỗi xảy ra khi gọi AI.');
+      }
     } finally {
       setIsGeneratingAI(false);
     }

@@ -82,8 +82,11 @@ export function useIntensiveVocab() {
   useEffect(() => {
     deckStorage.getItem<IntensiveWord[]>('intensive_vocab_deck_v1').then((cached) => {
       if (cached && Array.isArray(cached) && cached.length > 0) {
-        const hasConv = cached.some(w => w.category === 'Hội thoại' || w.id === INITIAL_CONVERSATION_SAMPLE.id);
-        const finalCached = hasConv ? cached : [...cached, INITIAL_CONVERSATION_SAMPLE];
+        const normalizedCached = cached
+          .filter(Boolean)
+          .map((w) => ({ ...w, examples: Array.isArray(w.examples) ? w.examples : [] }));
+        const hasConv = normalizedCached.some(w => w.category === 'Hội thoại' || w.id === INITIAL_CONVERSATION_SAMPLE.id);
+        const finalCached = hasConv ? normalizedCached : [...normalizedCached, INITIAL_CONVERSATION_SAMPLE];
         setIntensiveDeck(prev => prev.length === 0 ? finalCached : prev);
         setIsLoaded(true);
       }
@@ -95,7 +98,12 @@ export function useIntensiveVocab() {
     const unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
       const loadedDeck: IntensiveWord[] = [];
       snapshot.forEach((docSnap) => {
-        loadedDeck.push({ id: docSnap.id, ...docSnap.data() } as IntensiveWord);
+        const data = docSnap.data() || {};
+        loadedDeck.push({
+          ...data,
+          id: docSnap.id,
+          examples: Array.isArray(data.examples) ? data.examples : [],
+        } as IntensiveWord);
       });
       const hasConv = loadedDeck.some(w => w.category === 'Hội thoại' || w.id === INITIAL_CONVERSATION_SAMPLE.id);
       if (!hasConv) {
@@ -225,6 +233,7 @@ export function useIntensiveVocab() {
       if (!text || !audioUrl) return;
 
       for (const word of intensiveDeckRef.current) {
+        if (!Array.isArray(word?.examples)) continue;
         let examplesUpdated = false;
         const newExamples = word.examples.map(ex => {
           if (ex.sentence === text && ex.audioUrl !== audioUrl) {

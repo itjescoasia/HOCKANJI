@@ -42,11 +42,17 @@ export function useVocabDeck() {
         for (const c of cached) {
           if (!c || !c.id || seenIds.has(c.id)) continue;
           seenIds.add(c.id);
-          if ((c.id === '81556a75-57cd-467d-a9fd-04c234980a2c' || c.kanji === '乾かす') && c.wordType === 'Động từ nhóm I') {
-            uniqueCached.push({ ...c, wordType: 'Động từ nhóm I (Tha động từ)' });
-          } else {
-            uniqueCached.push(c);
-          }
+          const normalizedCard: KanjiCard = {
+            ...c,
+            examples: Array.isArray(c.examples) ? c.examples : [],
+            forms: Array.isArray(c.forms) ? c.forms : [],
+            wordType:
+              (c.id === '81556a75-57cd-467d-a9fd-04c234980a2c' || c.kanji === '乾かす') &&
+              c.wordType === 'Động từ nhóm I'
+                ? 'Động từ nhóm I (Tha động từ)'
+                : c.wordType,
+          };
+          uniqueCached.push(normalizedCard);
         }
         setDeck(prev => prev.length === 0 ? uniqueCached : prev);
         setIsLoaded(true);
@@ -69,7 +75,12 @@ export function useVocabDeck() {
           return;
         }
         seenIds.add(cardId);
-        const card = { ...data, id: cardId } as KanjiCard;
+        const card = {
+          ...data,
+          id: cardId,
+          examples: Array.isArray(data.examples) ? data.examples : [],
+          forms: Array.isArray(data.forms) ? data.forms : [],
+        } as KanjiCard;
         if ((card.id === '81556a75-57cd-467d-a9fd-04c234980a2c' || card.kanji === '乾かす') && card.wordType === 'Động từ nhóm I') {
           card.wordType = 'Động từ nhóm I (Tha động từ)';
           setDoc(doc(db, 'global_kanjiDeck', card.id), { wordType: 'Động từ nhóm I (Tha động từ)' }, { merge: true })

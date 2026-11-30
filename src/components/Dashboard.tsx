@@ -204,8 +204,8 @@ export default function Dashboard({
       else stats["Khác/Chưa phân loại"]++;
     };
 
-    deck.forEach((word) => processType(word.wordType));
-    intensiveDeck.forEach((word) => processType(word.category));
+    (deck || []).forEach((word) => processType(word?.wordType));
+    (intensiveDeck || []).forEach((word) => processType(word?.category));
 
     const colors = ["#d97706", "#0284c7", "#10b981", "#e11d48", "#8b5cf6"];
 
@@ -335,10 +335,12 @@ export default function Dashboard({
 
   const sentenceOfTheDay = useMemo(() => {
     let allExamples: { word: IntensiveWord, example: IntensiveExample }[] = [];
-    intensiveDeck.forEach(word => {
-      word.examples.forEach(ex => {
-        allExamples.push({ word, example: ex });
-      });
+    (intensiveDeck || []).forEach((word) => {
+      if (Array.isArray(word?.examples)) {
+        word.examples.forEach((ex) => {
+          allExamples.push({ word, example: ex });
+        });
+      }
     });
 
     if (allExamples.length === 0) return null;
@@ -434,10 +436,7 @@ export default function Dashboard({
       {/* Search Bar End */}
 
       <div className="mb-2 text-center sm:text-left">
-        <h1
-          className="text-3xl sm:text-4xl font-serif text-theme-accent tracking-widest mb-3 uppercase"
-          style={{ fontFamily: "serif" }}
-        >
+        <h1 className="text-3xl sm:text-4xl font-serif text-theme-accent tracking-widest mb-3 uppercase">
           Thống Kê Học Tập
         </h1>
         <p className="text-[11px] text-theme-primary opacity-50 uppercase tracking-[0.2em]">
@@ -701,10 +700,7 @@ export default function Dashboard({
         </div>
         <div className="bg-theme-panel p-6 border border-theme-subtle flex flex-col">
           <Brain className="w-6 h-6 text-theme-accent mb-4" />
-          <span
-            className="text-4xl font-serif text-theme-primary mb-2"
-            style={{ fontFamily: "serif" }}
-          >
+          <span className="text-4xl font-serif text-theme-primary mb-2">
             {matureCards}
           </span>
           <span className="text-[10px] font-semibold uppercase tracking-widest text-theme-accent">
@@ -713,10 +709,7 @@ export default function Dashboard({
         </div>
         <div className="bg-theme-panel p-6 border border-theme-subtle flex flex-col">
           <Target className="w-6 h-6 text-theme-accent mb-4" />
-          <span
-            className="text-4xl font-serif text-theme-primary mb-2"
-            style={{ fontFamily: "serif" }}
-          >
+          <span className="text-4xl font-serif text-theme-primary mb-2">
             {todayProgressRate}%
           </span>
           <span className="text-[10px] font-semibold uppercase tracking-widest text-theme-accent">

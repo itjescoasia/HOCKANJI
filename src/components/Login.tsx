@@ -51,7 +51,7 @@ export default function Login() {
       <div className="w-full max-w-md bg-theme-panel border border-theme-subtle p-8 shadow-2xl">
         <div className="text-center mb-8">
           <div className="w-16 h-16 bg-[#8b0000] border border-theme-accent flex items-center justify-center mx-auto mb-4">
-            <span className="text-white font-serif text-4xl" style={{ fontFamily: 'serif' }}>漢</span>
+            <span className="text-white font-serif text-4xl">漢</span>
           </div>
           <h1 className="text-2xl font-serif tracking-widest text-theme-accent">KANJI FLOW</h1>
           <p className="text-[10px] uppercase tracking-[0.2em] text-theme-muted mt-2">Hệ thống Spaced Repetition</p>

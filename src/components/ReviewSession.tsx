@@ -908,10 +908,7 @@ export default function ReviewSession({
                         
                         {/* Hero Kanji / Word */}
                         <div className="flex flex-col items-center gap-3">
-                          <h1 
-                            className="text-5xl sm:text-7xl md:text-8xl font-serif text-theme-primary font-bold tracking-tight break-words max-w-full leading-tight select-text"
-                            style={{ fontFamily: 'serif' }}
-                          >
+                          <h1 className="text-5xl sm:text-7xl md:text-8xl font-serif text-theme-primary font-bold tracking-tight break-words max-w-full leading-tight select-text">
                             {primaryDisplayWord}
                           </h1>
 
@@ -952,10 +949,7 @@ export default function ReviewSession({
                         <div className="w-full flex flex-col items-center gap-3 pb-6 border-b border-theme-subtle/50">
                           
                           <div className="flex items-center justify-center gap-3 flex-wrap">
-                            <h2 
-                              className="text-4xl sm:text-6xl font-serif text-theme-primary font-bold tracking-tight break-words max-w-full"
-                              style={{ fontFamily: 'serif' }}
-                            >
+                            <h2 className="text-4xl sm:text-6xl font-serif text-theme-primary font-bold tracking-tight break-words max-w-full">
                               {currentCard.kanji || currentCard.reading}
                             </h2>
 

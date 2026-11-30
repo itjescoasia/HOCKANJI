@@ -597,10 +597,10 @@ export default function App() {
             className="flex items-center gap-2.5 cursor-pointer shrink-0 min-w-0 text-left"
           >
             <div className="w-8 h-8 md:w-9 md:h-9 bg-[#8b0000] flex items-center justify-center rounded-md border border-theme-accent/70 shrink-0 shadow-xs">
-              <span className="text-white font-serif text-lg md:text-xl leading-none" style={{ fontFamily: 'serif' }}>漢</span>
+              <span className="text-white font-serif text-lg md:text-xl leading-none">漢</span>
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="hidden md:block text-lg font-serif tracking-widest text-theme-accent leading-none whitespace-nowrap" style={{ fontFamily: 'serif' }}>
+              <span className="hidden md:block text-lg font-serif tracking-widest text-theme-accent leading-none whitespace-nowrap">
                 KANJI FLOW
               </span>
               <span className="md:hidden text-sm font-bold text-theme-primary leading-tight truncate">

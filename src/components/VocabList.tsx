@@ -762,8 +762,13 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
       });
       notify.success('Đã tự động điền thông tin từ AI! Bạn có thể xem lại ở từng tab.');
     } catch (error: any) {
-      console.error(error);
-      notify.error(error.message || 'Có lỗi xảy ra khi gọi AI.');
+      if (error?.status === 429 || error?.code === 'QUOTA_EXHAUSTED') {
+        console.warn('[AI Quota]', error?.message);
+        notify.warning(error?.message || 'Đã hết hạn mức của gemini-4-hydrogen.');
+      } else {
+        console.warn('[AI AutoFill]', error?.message || error);
+        notify.error(error?.message || 'Có lỗi xảy ra khi gọi AI.');
+      }
     } finally {
       setIsGeneratingAI(false);
     }

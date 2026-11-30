@@ -2,6 +2,10 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
+  --font-sans: "Be Vietnam Pro", "Noto Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Yu Gothic", sans-serif;
+  --font-serif: "Noto Serif", "Times New Roman", "Hiragino Mincho ProN", "Yu Mincho", "MS PMincho", serif;
+  --font-mono: "JetBrains Mono", "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
   --color-theme-base: var(--bg-base);
   --color-theme-base-alt: var(--bg-base-alt);
   --color-theme-panel: var(--bg-panel);
@@ -639,6 +643,7 @@ rt {
 body {
   background-color: var(--bg-base);
   color: var(--text-primary);
+  font-family: var(--font-sans);
 }
 
 @layer utilities {

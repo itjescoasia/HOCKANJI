@@ -49,8 +49,8 @@ export default function AddVocab({ deck = [], onNavigateToWord, onAdd }: AddVoca
       let res: Response | null = null;
       let data: any = null;
 
-      // Try up to 3 attempts with progressive backoff for transient server or network glitches
-      for (let attempt = 1; attempt <= 3; attempt++) {
+      // Try up to 2 attempts for transient network/5xx errors; stop immediately on 429/4xx
+      for (let attempt = 1; attempt <= 2; attempt++) {
         try {
           res = await fetch(getApiEndpoint('/api/generate-vocab'), {
             method: 'POST',
@@ -62,17 +62,30 @@ export default function AddVocab({ deck = [], onNavigateToWord, onAdd }: AddVoca
           if (parsed.ok) {
             break;
           }
+          if (res.status === 429 || res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
+            break;
+          }
         } catch (fetchErr) {
-          if (attempt === 3) throw fetchErr;
+          if (attempt === 2) throw fetchErr;
         }
 
-        if (attempt < 3) {
-          await new Promise(r => setTimeout(r, 1000 * attempt));
+        if (attempt < 2) {
+          await new Promise(r => setTimeout(r, 900));
         }
       }
 
       if (!res || !res.ok) {
-        throw new Error((data && data.error) || 'Lỗi lấy dữ liệu từ AI');
+        const isQuota = res?.status === 429 || data?.code === 'QUOTA_EXHAUSTED';
+        const msg = (data && data.error) || 'Lỗi lấy dữ liệu từ AI';
+        if (isQuota) {
+          console.warn('[AI Quota]', msg);
+          notify.warning(msg);
+          return;
+        }
+        const err: any = new Error(msg);
+        err.status = res?.status;
+        err.code = data?.code;
+        throw err;
       }
 
       if (data.reading) setReading(data.reading);
@@ -111,8 +124,13 @@ export default function AddVocab({ deck = [], onNavigateToWord, onAdd }: AddVoca
 
       setForms(completeForms);
     } catch (err: any) {
-      console.error(err);
-      notify.error(err.message || 'Có lỗi xảy ra khi dùng AI.');
+      if (err?.status === 429 || err?.code === 'QUOTA_EXHAUSTED') {
+        console.warn('[AI Quota]', err?.message);
+        notify.warning(err?.message || 'Đã hết hạn mức của gemini-4-hydrogen.');
+      } else {
+        console.warn('[AI AutoFill]', err?.message || err);
+        notify.error(err?.message || 'Có lỗi xảy ra khi dùng AI.');
+      }
     } finally {
       setIsGeneratingAI(false);
     }
