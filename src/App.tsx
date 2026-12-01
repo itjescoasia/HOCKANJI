@@ -1,5 +1,5 @@
 import { usePersistentState } from './hooks/usePersistentState';
-import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, useMemo, lazy, Suspense, Component, ReactNode, ComponentType } from 'react';
 import { ViewState, KanjiCard } from './types';
 import { useVocabDeck } from './hooks/useVocabDeck';
 import { useStudyStats } from './hooks/useStudyStats';
@@ -16,17 +16,112 @@ import { UserProfile } from './types';
 import FeedbackHost from './components/FeedbackHost';
 import { notify } from './utils/feedback';
 
-const AddVocab = lazy(() => import('./components/AddVocab'));
-const VocabList = lazy(() => import('./components/VocabList'));
-const ReviewSession = lazy(() => import('./components/ReviewSession'));
-const IntensiveStudy = lazy(() => import('./components/IntensiveStudy'));
-const ConversationView = lazy(() => import('./components/ConversationView'));
-const ShortStudySession = lazy(() => import('./components/ShortStudySession'));
-const SentenceReview = lazy(() => import('./components/SentenceReview').then(m => ({ default: m.SentenceReview })));
-const AccountSettingsModal = lazy(() => import('./components/AccountSettingsModal'));
-const N4QuizView = lazy(() => import('./components/N4QuizView'));
-const ForgottenVocabSession = lazy(() => import('./components/ForgottenVocabSession'));
-const N4VocabReview = lazy(() => import('./components/N4VocabReview'));
+function lazyWithRetry<T extends ComponentType<any>>(
+  importer: () => Promise<{ default: T }>
+) {
+  return lazy(async () => {
+    const maxAttempts = 3;
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const mod = await importer();
+        try {
+          sessionStorage.removeItem('kanjiflow_chunk_reload_at');
+        } catch {}
+        return mod;
+      } catch (err) {
+        lastError = err;
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 350 * attempt));
+        }
+      }
+    }
+    try {
+      const lastReload = Number(sessionStorage.getItem('kanjiflow_chunk_reload_at') || 0);
+      if (Date.now() - lastReload > 15000) {
+        sessionStorage.setItem('kanjiflow_chunk_reload_at', String(Date.now()));
+        window.location.reload();
+        return new Promise<{ default: T }>(() => {});
+      }
+    } catch {}
+    throw lastError;
+  });
+}
+
+class LazyErrorBoundary extends Component<
+  { children: ReactNode; onReset?: () => void },
+  { hasError: boolean; retryKey: number }
+> {
+  state = { hasError: false, retryKey: 0 };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(err: unknown) {
+    console.warn('[ModuleLoad] Dynamic view load interrupted:', err);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex-1 flex flex-col items-center justify-center min-h-[45vh] p-6 text-center gap-3">
+          <p className="text-sm font-medium text-theme-primary">
+            Không thể tải màn hình này do kết nối tạm thời bị gián đoạn.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => this.setState((s) => ({ hasError: false, retryKey: s.retryKey + 1 }))}
+              className="px-4 py-2 rounded-lg bg-theme-accent text-theme-inverted text-xs font-bold uppercase tracking-wider cursor-pointer"
+            >
+              Thử tải lại
+            </button>
+            {this.props.onReset && (
+              <button
+                type="button"
+                onClick={() => {
+                  this.setState({ hasError: false });
+                  this.props.onReset?.();
+                }}
+                className="px-4 py-2 rounded-lg border border-theme-subtle text-theme-primary text-xs font-semibold cursor-pointer hover:bg-theme-hover"
+              >
+                Về trang chủ
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+    return <div key={this.state.retryKey} className="contents">{this.props.children}</div>;
+  }
+}
+
+const LazyBoundary = ({
+  fallback,
+  onReset,
+  children,
+}: {
+  fallback: ReactNode;
+  onReset?: () => void;
+  children: ReactNode;
+}) => (
+  <LazyErrorBoundary onReset={onReset}>
+    <Suspense fallback={fallback}>{children}</Suspense>
+  </LazyErrorBoundary>
+);
+
+const AddVocab = lazyWithRetry(() => import('./components/AddVocab'));
+const VocabList = lazyWithRetry(() => import('./components/VocabList'));
+const ReviewSession = lazyWithRetry(() => import('./components/ReviewSession'));
+const IntensiveStudy = lazyWithRetry(() => import('./components/IntensiveStudy'));
+const ConversationView = lazyWithRetry(() => import('./components/ConversationView'));
+const ShortStudySession = lazyWithRetry(() => import('./components/ShortStudySession'));
+const SentenceReview = lazyWithRetry(() => import('./components/SentenceReview').then(m => ({ default: m.SentenceReview })));
+const AccountSettingsModal = lazyWithRetry(() => import('./components/AccountSettingsModal'));
+const N4QuizView = lazyWithRetry(() => import('./components/N4QuizView'));
+const ForgottenVocabSession = lazyWithRetry(() => import('./components/ForgottenVocabSession'));
+const N4VocabReview = lazyWithRetry(() => import('./components/N4VocabReview'));
 
 const ViewLoader = () => (
   <div className="flex-1 flex items-center justify-center min-h-[45vh] py-12">
@@ -296,6 +391,55 @@ export default function App() {
     setTopicVocabReviewCards(cards);
     setTopicVocabReviewTitle(title || '');
     setIsTopicVocabReviewOpen(true);
+  };
+
+  const handleUpdateTopicVocabCard = (id: string, data: Partial<KanjiCard>) => {
+    setTopicVocabReviewCards((prev) =>
+      prev ? prev.map((c) => (c.id === id ? { ...c, ...data } : c)) : prev
+    );
+
+    if (id.startsWith('topic-pair-') || id.startsWith('topic-')) {
+      const intensiveId = id.startsWith('topic-pair-')
+        ? id.slice('topic-pair-'.length)
+        : id.slice('topic-'.length);
+      const existingWord = intensiveDeck.find((w) => w.id === intensiveId);
+      if (!existingWord) return;
+
+      const intensiveUpdates: Record<string, any> = {};
+      if (data.kanji !== undefined) intensiveUpdates.word = data.kanji;
+      if (data.reading !== undefined) intensiveUpdates.reading = data.reading;
+      if (data.romaji !== undefined) intensiveUpdates.romaji = data.romaji;
+      if (data.wordType !== undefined) intensiveUpdates.category = data.wordType;
+      if (data.kanjiExplanation !== undefined) {
+        intensiveUpdates.explanation = data.kanjiExplanation;
+      } else if (data.meaning !== undefined && !existingWord.explanation) {
+        intensiveUpdates.explanation = data.meaning;
+      }
+      if (data.audioUrl !== undefined) intensiveUpdates.audioUrl = data.audioUrl;
+      if (data.hasAudio !== undefined) intensiveUpdates.hasAudio = data.hasAudio;
+      if (data.examples !== undefined) {
+        intensiveUpdates.examples = data.examples.map((ex) => {
+          const prevEx = existingWord.examples.find((e) => e.id === ex.id);
+          return {
+            ...(prevEx || {}),
+            id: ex.id,
+            sentence: ex.sentence,
+            reading: ex.reading,
+            romaji: ex.romaji,
+            translation: ex.translation,
+            audioUrl: ex.audioUrl,
+            hasAudio: ex.hasAudio,
+          };
+        });
+      }
+
+      if (Object.keys(intensiveUpdates).length > 0) {
+        updateIntensiveWord(intensiveId, intensiveUpdates);
+      }
+      return;
+    }
+
+    updateCard(id, data);
   };
 
   const [listSearchQuery, setListSearchQuery] = usePersistentState('app_listSearchQuery', '');
@@ -841,9 +985,9 @@ export default function App() {
         )}
         
         {view === 'list' && (
-          <Suspense fallback={<ViewLoader />}>
+          <LazyBoundary fallback={<ViewLoader />} onReset={() => setView('dashboard')}>
             <VocabList deck={deck} onRemove={removeCard} onUpdate={updateCard} onImport={importCards} initialSearchQuery={listSearchQuery} editCardReq={editCardReq} viewCardReq={viewCardReq} onStartSentenceReview={handleStartSentenceReview} />
-          </Suspense>
+          </LazyBoundary>
         )}
         
         {/* Modals */}
@@ -867,7 +1011,7 @@ export default function App() {
                 <X className="w-6 h-6" />
               </button>
               <div className="p-2 sm:p-4 max-h-[88dvh] overflow-y-auto custom-scrollbar">
-                <Suspense fallback={<ViewLoader />}>
+                <LazyBoundary fallback={<ViewLoader />} onReset={() => setIsAddModalOpen(false)}>
                   <AddVocab 
                     deck={deck}
                     onNavigateToWord={(kanji) => {
@@ -881,14 +1025,14 @@ export default function App() {
                       setIsAddModalOpen(false);
                     }} 
                   />
-                </Suspense>
+                </LazyBoundary>
               </div>
             </div>
           </div>
         )}
 
         {view === 'intensive_vocab' && (
-          <Suspense fallback={<ViewLoader />}>
+          <LazyBoundary fallback={<ViewLoader />} onReset={() => setView('dashboard')}>
             <IntensiveStudy 
               deck={intensiveDeck}
               mainDeck={deck}
@@ -901,24 +1045,24 @@ export default function App() {
               initialSearchQuery={intensiveSearchQuery}
               initialSelectedWordId={intensiveSelectedWordId}
             />
-          </Suspense>
+          </LazyBoundary>
         )}
         
         {view === 'short_study' && (
           <div id="short-study-overlay" className="fixed inset-0 z-50 bg-theme-base-alt overflow-y-auto w-full h-full pt-safe pb-safe pl-safe pr-safe">
-            <Suspense fallback={<ViewLoader />}>
+            <LazyBoundary fallback={<ViewLoader />} onReset={() => setView('dashboard')}>
               <ShortStudySession
                 queue={shortStudyQueue}
                 onExit={() => setView('dashboard')}
                 onUpdateCard={updateCard}
                 onRecordReview={(isCorrect) => recordReview(isCorrect, false, false, isCorrect)}
               />
-            </Suspense>
+            </LazyBoundary>
           </div>
         )}
 
         {view === 'conversation' && (
-          <Suspense fallback={<ViewLoader />}>
+          <LazyBoundary fallback={<ViewLoader />} onReset={() => setView('dashboard')}>
             <ConversationView
               conversations={conversations}
               onAddConversation={addConversation}
@@ -929,11 +1073,11 @@ export default function App() {
               onStartTopicReview={(topicDeck) => handleStartSentenceReview('VI_TO_JA', topicDeck, false)}
               onAddIntensiveWord={addIntensiveWord}
             />
-          </Suspense>
+          </LazyBoundary>
         )}
 
         {view === 'quiz' && (
-          <Suspense fallback={<ViewLoader />}>
+          <LazyBoundary fallback={<ViewLoader />} onReset={() => handleNavigate('dashboard')}>
             <N4QuizView
               onBackToDashboard={() => handleNavigate('dashboard')}
               onNavigateToWord={(word) => {
@@ -941,35 +1085,35 @@ export default function App() {
                 handleNavigate('list');
               }}
             />
-          </Suspense>
+          </LazyBoundary>
         )}
 
         {view === 'n4_vocab' && (
-          <Suspense fallback={<ViewLoader />}>
+          <LazyBoundary fallback={<ViewLoader />} onReset={() => handleNavigate('dashboard')}>
             <N4VocabReview
               userId={user?.uid || 'anonymous'}
               onBack={() => handleNavigate('dashboard')}
               onRecordReview={(isCorrect) => recordReview(isCorrect, false, false, isCorrect)}
             />
-          </Suspense>
+          </LazyBoundary>
         )}
       </main>
 
       {/* Forgotten Vocab Scientific Review Overlay */}
       {view === 'difficult_review' && (
-        <Suspense fallback={<div className="fixed inset-0 z-50 bg-theme-base-alt flex items-center justify-center"><ViewLoader /></div>}>
+        <LazyBoundary fallback={<div className="fixed inset-0 z-50 bg-theme-base-alt flex items-center justify-center"><ViewLoader /></div>} onReset={() => setView('dashboard')}>
           <ForgottenVocabSession
             deck={deck}
             onClose={() => setView('dashboard')}
             onUpdateCard={updateCard}
             onRecordReview={(isCorrect) => recordReview(isCorrect, false, false, isCorrect)}
           />
-        </Suspense>
+        </LazyBoundary>
       )}
 
       {/* Review Overlay */}
       {view === 'review' && (
-        <Suspense fallback={<div className="fixed inset-0 z-50 bg-theme-base-alt flex items-center justify-center"><ViewLoader /></div>}>
+        <LazyBoundary fallback={<div className="fixed inset-0 z-50 bg-theme-base-alt flex items-center justify-center"><ViewLoader /></div>} onReset={handleCloseReview}>
           <ReviewSession deck={deck} 
             dueCards={isDifficultReviewMode ? getDifficultStudyDeck() : (isFreeStudyMode ? getFreeStudyDeck() : dueCards)}
             onReview={handleReviewCard}
@@ -980,13 +1124,13 @@ export default function App() {
             isDifficultReview={isDifficultReviewMode}
             onUpdateCard={updateCard}
           />
-        </Suspense>
+        </LazyBoundary>
       )}
 
       {/* Topic Vocab Review Overlay */}
       {isTopicVocabReviewOpen && topicVocabReviewCards && (
         <div id="topic-vocab-review-overlay" className="fixed inset-0 z-50 bg-theme-base-alt overflow-y-auto w-full h-full pt-safe pb-safe pl-safe pr-safe">
-          <Suspense fallback={<ViewLoader />}>
+          <LazyBoundary fallback={<ViewLoader />} onReset={() => setIsTopicVocabReviewOpen(false)}>
             <ReviewSession 
               deck={deck} 
               dueCards={topicVocabReviewCards}
@@ -997,15 +1141,15 @@ export default function App() {
               isFreeStudy={true}
               isTopicReview={true}
               topicTitle={topicVocabReviewTitle}
-              onUpdateCard={updateCard}
+              onUpdateCard={handleUpdateTopicVocabCard}
             />
-          </Suspense>
+          </LazyBoundary>
         </div>
       )}
 
         {isSentenceReviewOpen && (
           <div id="sentence-review-overlay" className="fixed inset-0 z-50 bg-theme-base-alt overflow-y-auto w-full h-full pt-safe pb-safe pl-safe pr-safe">
-            <Suspense fallback={<ViewLoader />}>
+            <LazyBoundary fallback={<ViewLoader />} onReset={() => setIsSentenceReviewOpen(false)}>
               <SentenceReview
                 deck={sentenceReviewTargetDeck || intensiveDeck}
                 mainDeck={deck}
@@ -1049,7 +1193,7 @@ export default function App() {
                 }}
                 onRecordReview={(isCorrect) => recordReview(isCorrect, false, false, isCorrect)}
               />
-            </Suspense>
+            </LazyBoundary>
           </div>
         )}
 
@@ -1322,7 +1466,7 @@ export default function App() {
 
       {/* Modal Cài đặt thông tin tài khoản & Phân quyền */}
       {isAccountModalOpen && (
-        <Suspense fallback={null}>
+        <LazyBoundary fallback={null} onReset={() => setIsAccountModalOpen(false)}>
           <AccountSettingsModal
             isOpen={isAccountModalOpen}
             onClose={() => setIsAccountModalOpen(false)}
@@ -1331,7 +1475,7 @@ export default function App() {
             isAdmin={isAdmin}
             onProfileUpdated={(updated) => setUserProfile(updated)}
           />
-        </Suspense>
+        </LazyBoundary>
       )}
       <FeedbackHost />
     </div>

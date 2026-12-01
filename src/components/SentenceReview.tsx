@@ -8,10 +8,8 @@ import Markdown from 'react-markdown';
 import React, { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { X, ArrowRight, ArrowLeft, Eye, Pen, Lightbulb, Volume2, Copy, Shuffle, Check, Trophy, RotateCcw, Sparkles, Upload, Trash2, Play, Pause, Brain, Clock, HelpCircle, VolumeX, Info, Flame } from "lucide-react";
-import { IntensiveExample, IntensiveWord, KanjiCard, FuriganaMode } from "../types";
+import { IntensiveExample, IntensiveWord, KanjiCard } from "../types";
 import { renderExampleHighlight, RelatedHighlight, HighlightProvider, HighlightVietnamese } from "../utils/highlight";
-import { FuriganaSentence, FuriganaToggle } from "./FuriganaSentence";
-import { fetchFuriganaWithGemini } from "../utils/furigana";
 
 const fileToBase64 = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -244,16 +242,13 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
     }
   };
   
-  const [furiganaMode, setFuriganaMode] = usePersistentState<FuriganaMode>('app_furigana_mode', 'always');
   const [isEditing, setIsEditing] = useState(false);
-  const [isGeneratingFurigana, setIsGeneratingFurigana] = useState(false);
   const [isUploadingAudio, setIsUploadingAudio] = useState(false);
   const [previewAudioBlobUrl, setPreviewAudioBlobUrl] = useState<string | null>(null);
   const editAudioInputRef = React.useRef<HTMLInputElement>(null);
 
   const [editData, setEditData] = useState<{
     sentence: string;
-    furigana: string;
     reading: string;
     romaji: string;
     translation: string;
@@ -261,32 +256,12 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
     hasAudio: boolean;
   }>({
     sentence: "",
-    furigana: "",
     reading: "",
     romaji: "",
     translation: "",
     audioUrl: null,
     hasAudio: false,
   });
-
-  const handleGenerateAIFurigana = async () => {
-    if (!editData.sentence.trim()) return;
-    try {
-      setIsGeneratingFurigana(true);
-      const res = await fetchFuriganaWithGemini(editData.sentence);
-      if (res.furigana) {
-        setEditData(prev => ({
-          ...prev,
-          furigana: res.furigana,
-          reading: (!prev.reading && res.reading) ? res.reading : prev.reading
-        }));
-      }
-    } catch (err: any) {
-      notify.error('Không thể tạo Furigana bằng Gemini AI: ' + (err.message || 'Lỗi mạng'));
-    } finally {
-      setIsGeneratingFurigana(false);
-    }
-  };
 
   useEffect(() => {
     const handleTTSGenerated = (e: any) => {
@@ -705,7 +680,6 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
     if (!currentExample) return;
     setEditData({
       sentence: currentExample.sentence,
-      furigana: currentExample.furigana || "",
       reading: currentExample.reading || "",
       romaji: currentExample.romaji || "",
       translation: currentExample.translation || "",
@@ -865,7 +839,6 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
             return {
               ...ex,
               sentence: String(editData.sentence || "").trim(),
-              furigana: String(editData.furigana || "").trim(),
               reading: String(editData.reading || "").trim(),
               romaji: String(editData.romaji || "").trim(),
               translation: String(editData.translation || "").trim(),
@@ -885,7 +858,6 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                 return {
                   ...ex,
                   sentence: String(editData.sentence || "").trim(),
-                  furigana: String(editData.furigana || "").trim(),
                   reading: String(editData.reading || "").trim(),
                   romaji: String(editData.romaji || "").trim(),
                   translation: String(editData.translation || "").trim(),
@@ -913,7 +885,6 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
           return {
             ...ex,
             sentence: String(editData.sentence || "").trim(),
-            furigana: String(editData.furigana || "").trim(),
             reading: String(editData.reading || "").trim(),
             romaji: String(editData.romaji || "").trim(),
             translation: String(editData.translation || "").trim(),
@@ -1142,8 +1113,6 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2.5 flex-wrap justify-between sm:justify-end w-full sm:w-auto pl-9 sm:pl-0">
-          <FuriganaToggle mode={furiganaMode} onChange={setFuriganaMode} />
-
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
@@ -1286,23 +1255,11 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
               className={`font-serif leading-relaxed whitespace-pre-wrap break-words ${mode === "JA_TO_VI" ? "text-theme-japanese text-xl sm:text-3xl" : "text-theme-primary text-lg sm:text-2xl"}`}
             >
               {mode === "JA_TO_VI"
-                ? (
-                  furiganaMode === 'off'
-                    ? renderExampleHighlight(
-                        currentExample.sentence,
-                        currentExample.word,
-                        mainDeck,
-                      )
-                    : (
-                      <FuriganaSentence
-                        sentence={currentExample.sentence}
-                        furigana={currentExample.furigana}
-                        mode={furiganaMode}
-                        deck={mainDeck}
-                        autoFetch={true}
-                      />
-                    )
-                )
+                ? renderExampleHighlight(
+                    currentExample.sentence,
+                    currentExample.word,
+                    mainDeck,
+                  )
                 : <HighlightVietnamese text={questionText} />}
             </div>
             {mode === "JA_TO_VI" && currentExample.reading && (
@@ -1475,19 +1432,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
               </span>
               <div className={mode === "JA_TO_VI" ? "text-theme-japanese font-medium" : "font-medium"}>
                 {mode === "JA_TO_VI"
-                  ? (
-                    furiganaMode === 'off'
-                      ? renderExampleHighlight(currentExample.sentence, currentExample.word, mainDeck)
-                      : (
-                        <FuriganaSentence
-                          sentence={currentExample.sentence}
-                          furigana={currentExample.furigana}
-                          mode={furiganaMode}
-                          deck={mainDeck}
-                          autoFetch={true}
-                        />
-                      )
-                  )
+                  ? renderExampleHighlight(currentExample.sentence, currentExample.word, mainDeck)
                   : currentExample.translation}
               </div>
             </div>
@@ -1511,19 +1456,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
               </span>
               <div className={`font-serif leading-relaxed whitespace-pre-wrap break-words ${mode === "VI_TO_JA" ? "text-theme-japanese text-lg sm:text-2xl" : "text-theme-primary text-base sm:text-xl font-medium"}`}>
                 {mode === "VI_TO_JA"
-                  ? (
-                    furiganaMode === 'off'
-                      ? renderExampleHighlight(currentExample.sentence, currentExample.word, mainDeck)
-                      : (
-                        <FuriganaSentence
-                          sentence={currentExample.sentence}
-                          furigana={currentExample.furigana}
-                          mode={furiganaMode}
-                          deck={mainDeck}
-                          autoFetch={true}
-                        />
-                      )
-                  )
+                  ? renderExampleHighlight(currentExample.sentence, currentExample.word, mainDeck)
                   : <HighlightVietnamese text={answerText} />}
               </div>
               {mode === "VI_TO_JA" && currentExample.reading && (
@@ -1818,7 +1751,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-sm sm:text-base font-bold text-theme-primary truncate">Chế độ sửa câu ví dụ</h3>
-                    <p className="text-xs text-theme-primary/50 truncate">Chỉnh sửa câu tiếng Nhật, Furigana và nghĩa tiếng Việt</p>
+                    <p className="text-xs text-theme-primary/50 truncate">Chỉnh sửa câu tiếng Nhật và nghĩa tiếng Việt</p>
                   </div>
                 </div>
                 <button
@@ -1833,22 +1766,9 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
 
               <form onSubmit={handleSaveEdit} className="space-y-4">
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <label className="text-xs uppercase tracking-wider text-theme-primary/70 font-bold">
-                      Câu ví dụ (Nhật) *
-                    </label>
-                    <button
-                      id="btn-ai-furigana"
-                      type="button"
-                      onClick={handleGenerateAIFurigana}
-                      disabled={isGeneratingFurigana || !editData.sentence.trim()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-theme-accent bg-theme-accent/10 hover:bg-theme-accent/20 rounded-md border border-theme-accent/30 transition-all disabled:opacity-50 cursor-pointer"
-                      title="Dùng Gemini AI để phân tích và tự động điền Furigana theo ngữ cảnh"
-                    >
-                      <Sparkles className={`w-3.5 h-3.5 ${isGeneratingFurigana ? 'animate-spin' : ''}`} />
-                      <span>{isGeneratingFurigana ? "Đang tạo Furigana..." : "✨ Tạo Furigana bằng AI"}</span>
-                    </button>
-                  </div>
+                  <label className="text-xs uppercase tracking-wider text-theme-primary/70 font-bold block">
+                    Câu ví dụ (Nhật) *
+                  </label>
                   <textarea 
                     id="edit-sentence-input"
                     required 
@@ -1857,21 +1777,6 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                     onChange={(e) => setEditData({ ...editData, sentence: e.target.value })} 
                     className="w-full bg-theme-base border border-theme-subtle rounded-lg p-3 text-sm focus:outline-none focus:border-theme-accent text-theme-japanese font-serif resize-none" 
                     placeholder="Nhập câu tiếng Nhật..." 
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-xs uppercase tracking-wider text-theme-primary/70 font-bold flex items-center justify-between flex-wrap gap-1">
-                    <span>Furigana (Định dạng: 漢字[かんじ])</span>
-                    <span className="text-[10px] text-theme-accent lowercase font-normal">Tự động sinh hoặc gõ thủ công</span>
-                  </label>
-                  <input
-                    id="edit-furigana-input"
-                    type="text"
-                    value={editData.furigana || ""}
-                    onChange={(e) => setEditData({ ...editData, furigana: e.target.value })}
-                    className="w-full bg-theme-base border border-theme-subtle rounded-lg p-3 text-sm focus:outline-none focus:border-theme-accent text-theme-japanese font-serif"
-                    placeholder="VD: 彼女[かのじょ]は日本[にほん]に行[い]きます..."
                   />
                 </div>
 

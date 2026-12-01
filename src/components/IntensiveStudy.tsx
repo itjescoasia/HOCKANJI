@@ -135,6 +135,54 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { formatCreatedAt } from "../lib/dateUtils";
 
+function extractTopicCardMeaning(explanation?: string, fallback: string = 'Từ vựng chuyên đề'): string {
+  const cleaned = cleanMarkdownForDisplay(explanation || '') || '';
+  if (!cleaned.trim()) return fallback;
+
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*[-•*+]\s+/, '').replace(/^\s*\d+[.)]\s+/, '').trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) return fallback;
+
+  let summary = lines[0];
+  if (summary.length < 36 && lines.length > 1) {
+    summary = `${summary} — ${lines[1]}`;
+  }
+  summary = summary.replace(/\s+/g, ' ').trim();
+  if (summary.length > 120) {
+    const truncated = summary.slice(0, 117);
+    const lastSpace = truncated.lastIndexOf(' ');
+    summary = (lastSpace > 60 ? truncated.slice(0, lastSpace) : truncated).trim() + '...';
+  }
+  return summary || fallback;
+}
+
+const KANJI_CHAR_REGEX = /[\u4e00-\u9faf\u3400-\u4dbf々]/;
+const HIRAGANA_CHAR_REGEX = /[ぁ-ん]/;
+
+function hasBoundedMatch(text: string, target: string, options?: { requireNonKanjiBefore?: boolean; requireNonKanjiAfter?: boolean; requireHiraganaAfter?: boolean }): boolean {
+  if (!text || !target) return false;
+  let startIdx = 0;
+  while (startIdx < text.length) {
+    const idx = text.indexOf(target, startIdx);
+    if (idx === -1) return false;
+    const prevChar = idx > 0 ? text[idx - 1] : '';
+    const nextChar = idx + target.length < text.length ? text[idx + target.length] : '';
+    const okBefore = !options?.requireNonKanjiBefore || !prevChar || !KANJI_CHAR_REGEX.test(prevChar);
+    const okAfter = !options?.requireNonKanjiAfter || !nextChar || !KANJI_CHAR_REGEX.test(nextChar);
+    const okHiragana = !options?.requireHiraganaAfter || (!!nextChar && HIRAGANA_CHAR_REGEX.test(nextChar));
+    if (okBefore && okAfter && okHiragana) return true;
+    startIdx = idx + 1;
+  }
+  return false;
+}
+
+function escapeRegexChars(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function getTopicVocabularyCards(
   word: IntensiveWord,
   deck: IntensiveWord[] = [],
@@ -146,40 +194,64 @@ export function getTopicVocabularyCards(
 
   const cleanWord = (word.word || "").trim();
   const cleanReading = (word.reading || "").trim();
+  const strippedWaveWord = cleanWord.replace(/^[〜～~]+|[〜～~]+$/g, '').trim();
+  const parenMatch = cleanWord.match(/[（(]([^）)]+)[）)]/);
+  const innerParenWord = parenMatch ? parenMatch[1].trim() : '';
+
+  const findInMainDeck = (wText?: string, rText?: string): KanjiCard | undefined => {
+    const w = (wText || '').trim();
+    const r = (rText || '').trim();
+    const candidates = [w, strippedWaveWord, innerParenWord].filter(Boolean);
+    return mainDeck.find((c) => {
+      const ck = (c.kanji || '').trim();
+      const cr = (c.reading || '').trim();
+      if (candidates.some((cand) => (ck && ck === cand) || (cr && cr === cand))) return true;
+      if (r && ((cr && cr === r) || (ck && ck === r))) return true;
+      return false;
+    });
+  };
 
   // 1. Primary Word: Direct match from mainDeck or create synthesized card
-  const directMatch = mainDeck.find(c => 
-    (c.kanji && c.kanji === cleanWord) ||
-    (c.reading && c.reading === cleanWord) ||
-    (cleanReading && (c.reading === cleanReading || c.kanji === cleanReading))
-  );
+  const directMatch = findInMainDeck(cleanWord, cleanReading);
+  const topicExamples = (word.examples || []).map((ex) => ({
+    id: ex.id,
+    sentence: ex.sentence,
+    reading: ex.reading,
+    translation: ex.translation,
+    audioUrl: ex.audioUrl || undefined,
+    hasAudio: ex.hasAudio || !!ex.audioUrl,
+  }));
 
-  const primaryCard: KanjiCard = directMatch ? { ...directMatch } : {
-    id: `topic-${word.id}`,
-    kanji: word.word,
-    reading: word.reading,
-    meaning: word.explanation || 'Từ vựng chuyên đề',
-    sinoVietnamese: '',
-    wordType: word.category || 'Chuyên đề',
-    kanjiExplanation: word.explanation || '',
-    romaji: word.romaji || '',
-    examples: (word.examples || []).map(ex => ({
-      id: ex.id,
-      sentence: ex.sentence,
-      reading: ex.reading,
-      translation: ex.translation,
-      audioUrl: ex.audioUrl || undefined,
-      hasAudio: ex.hasAudio || !!ex.audioUrl,
-    })),
-    forms: [],
-    interval: 0,
-    repetition: 0,
-    easeFactor: 2.5,
-    nextReviewDate: Date.now(),
-    createdAt: Date.now(),
-    audioUrl: word.audioUrl || undefined,
-    hasAudio: word.hasAudio || !!word.audioUrl,
-  };
+  const primaryCard: KanjiCard = directMatch
+    ? {
+        ...directMatch,
+        examples:
+          directMatch.examples && directMatch.examples.length > 0
+            ? directMatch.examples
+            : topicExamples,
+        kanjiExplanation: directMatch.kanjiExplanation || word.explanation || '',
+        audioUrl: directMatch.audioUrl || word.audioUrl || undefined,
+        hasAudio: directMatch.hasAudio || !!directMatch.audioUrl || word.hasAudio || !!word.audioUrl,
+      }
+    : {
+        id: `topic-${word.id}`,
+        kanji: word.word,
+        reading: word.reading,
+        meaning: extractTopicCardMeaning(word.explanation, 'Từ vựng chuyên đề'),
+        sinoVietnamese: '',
+        wordType: word.category || 'Chuyên đề',
+        kanjiExplanation: word.explanation || '',
+        romaji: word.romaji || '',
+        examples: topicExamples,
+        forms: [],
+        interval: 0,
+        repetition: 0,
+        easeFactor: 2.5,
+        nextReviewDate: Date.now(),
+        createdAt: Date.now(),
+        audioUrl: word.audioUrl || undefined,
+        hasAudio: word.hasAudio || !!word.audioUrl,
+      };
 
   cards.push(primaryCard);
   addedIds.add(primaryCard.id);
@@ -191,30 +263,35 @@ export function getTopicVocabularyCards(
     if (pairResult?.counterpart) {
       const cpKanji = pairResult.counterpart.kanji;
       const cpReading = pairResult.counterpart.reading;
-      
-      const cpMatch = mainDeck.find(c => 
-        (c.kanji && c.kanji === cpKanji) ||
-        (c.reading && (c.reading === cpReading || c.reading === cpKanji))
+
+      const cpMatch = mainDeck.find(
+        (c) =>
+          (c.kanji && c.kanji === cpKanji) ||
+          (c.reading && (c.reading === cpReading || c.reading === cpKanji))
       );
-      
+
       if (cpMatch && !addedIds.has(cpMatch.id)) {
         cards.push(cpMatch);
         addedIds.add(cpMatch.id);
         if (cpMatch.kanji) addedKanjis.add(cpMatch.kanji);
       } else if (!cpMatch) {
-        // Check if intensive deck has this word
-        const cpTopic = deck.find(w => w.word === cpKanji || w.reading === cpReading);
-        if (cpTopic && !addedIds.has(cpTopic.id)) {
+        const cpTopic = deck.find((w) => w.word === cpKanji || w.reading === cpReading);
+        if (cpTopic && !addedIds.has(`topic-${cpTopic.id}`) && !addedIds.has(`topic-pair-${cpTopic.id}`)) {
           cards.push({
             id: `topic-pair-${cpTopic.id}`,
             kanji: cpTopic.word,
             reading: cpTopic.reading,
-            meaning: cpTopic.explanation || `${pairResult.counterpart.transitivity === 'transitive' ? 'Tha động từ' : 'Tự động từ'} tương ứng`,
+            meaning: extractTopicCardMeaning(
+              cpTopic.explanation,
+              `${pairResult.counterpart.transitivity === 'transitive' ? 'Tha động từ' : 'Tự động từ'} tương ứng`
+            ),
             sinoVietnamese: '',
-            wordType: cpTopic.category || (pairResult.counterpart.transitivity === 'transitive' ? 'Tha động từ' : 'Tự động từ'),
+            wordType:
+              cpTopic.category ||
+              (pairResult.counterpart.transitivity === 'transitive' ? 'Tha động từ' : 'Tự động từ'),
             kanjiExplanation: cpTopic.explanation || '',
             romaji: cpTopic.romaji || '',
-            examples: (cpTopic.examples || []).map(ex => ({
+            examples: (cpTopic.examples || []).map((ex) => ({
               id: ex.id,
               sentence: ex.sentence,
               reading: ex.reading,
@@ -231,7 +308,7 @@ export function getTopicVocabularyCards(
             audioUrl: cpTopic.audioUrl || undefined,
             hasAudio: cpTopic.hasAudio || !!cpTopic.audioUrl,
           });
-          addedIds.add(cpTopic.id);
+          addedIds.add(`topic-pair-${cpTopic.id}`);
           if (cpTopic.word) addedKanjis.add(cpTopic.word);
         }
       }
@@ -240,36 +317,58 @@ export function getTopicVocabularyCards(
     // ignore
   }
 
-  // 3. Other words in the intensive deck sharing the exact same category
+  // 3. Other words in the intensive deck sharing the exact same custom sub-topic category
+  // Generic grammatical/built-in categories are NOT treated as a shared topic.
   const isGenericGrammarCategory = (cat?: string) => {
     if (!cat) return true;
-    const trimmed = cat.trim();
-    return trimmed.startsWith('Động từ') || trimmed.startsWith('Tính từ') || trimmed === 'Danh từ' || trimmed === 'Phó từ' || trimmed === 'Trợ từ';
+    const normalized = cat.trim().toLowerCase();
+    return (
+      normalized.startsWith('động từ') ||
+      normalized.startsWith('tính từ') ||
+      normalized.startsWith('trạng từ') ||
+      normalized === 'danh từ' ||
+      normalized === 'phó từ' ||
+      normalized === 'trợ từ' ||
+      normalized === 'ngữ pháp' ||
+      normalized === 'khác' ||
+      normalized === 'hội thoại' ||
+      normalized === 'chuyên đề' ||
+      normalized === 'từ vựng' ||
+      normalized === 'tự động từ' ||
+      normalized === 'tha động từ'
+    );
   };
 
   if (word.category && !isGenericGrammarCategory(word.category)) {
-    deck.forEach(otherWord => {
+    const targetCategory = word.category.trim().toLowerCase();
+    deck.forEach((otherWord) => {
       if (otherWord.id === word.id) return;
-      if (otherWord.category && otherWord.category.trim().toLowerCase() === word.category.trim().toLowerCase()) {
-        const otherMatch = mainDeck.find(c => 
-          (c.kanji && c.kanji === otherWord.word) || 
-          (c.reading && (c.reading === otherWord.reading || c.reading === otherWord.word))
+      if (otherWord.category && otherWord.category.trim().toLowerCase() === targetCategory) {
+        const otherMatch = mainDeck.find(
+          (c) =>
+            (c.kanji && c.kanji === otherWord.word) ||
+            (c.reading && (c.reading === otherWord.reading || c.reading === otherWord.word))
         );
-        if (otherMatch && !addedIds.has(otherMatch.id) && !addedKanjis.has(otherMatch.kanji)) {
+        if (otherMatch && !addedIds.has(otherMatch.id) && (!otherMatch.kanji || !addedKanjis.has(otherMatch.kanji))) {
           cards.push(otherMatch);
           addedIds.add(otherMatch.id);
           if (otherMatch.kanji) addedKanjis.add(otherMatch.kanji);
-        } else if (!otherMatch && !addedIds.has(otherWord.id) && !addedKanjis.has(otherWord.word)) {
+        } else if (
+          !otherMatch &&
+          !addedIds.has(`topic-${otherWord.id}`) &&
+          !addedIds.has(`topic-pair-${otherWord.id}`) &&
+          !addedKanjis.has(otherWord.word)
+        ) {
           cards.push({
             id: `topic-${otherWord.id}`,
             kanji: otherWord.word,
             reading: otherWord.reading,
-            meaning: otherWord.explanation,
+            meaning: extractTopicCardMeaning(otherWord.explanation, otherWord.word || 'Từ vựng chuyên đề'),
             sinoVietnamese: '',
             wordType: otherWord.category,
-            kanjiExplanation: otherWord.explanation,
+            kanjiExplanation: otherWord.explanation || '',
             romaji: otherWord.romaji || '',
-            examples: (otherWord.examples || []).map(ex => ({
+            examples: (otherWord.examples || []).map((ex) => ({
               id: ex.id,
               sentence: ex.sentence,
               reading: ex.reading,
@@ -286,23 +385,93 @@ export function getTopicVocabularyCards(
             audioUrl: otherWord.audioUrl || undefined,
             hasAudio: otherWord.hasAudio || !!otherWord.audioUrl,
           });
-          addedIds.add(otherWord.id);
+          addedIds.add(`topic-${otherWord.id}`);
           if (otherWord.word) addedKanjis.add(otherWord.word);
         }
       }
     });
   }
 
-  // 4. Vocabulary cards in mainDeck whose kanji appears in this topic's example sentences
-  if (word.examples && word.examples.length > 0) {
-    const allSentences = word.examples.map(ex => ex.sentence || '').join(' ');
-    mainDeck.forEach(c => {
+  // 4. Vocabulary cards in mainDeck appearing in this topic's example sentences or explanation
+  const rawSentencesText = (word.examples || [])
+    .map((ex) => `${ex.sentence || ''} ${ex.furigana || ''}`)
+    .join(' ')
+    .replace(/\[[^\]]*\]/g, '');
+  const cleanExplanationText = (word.explanation || '').replace(/\[[^\]]*\]/g, '');
+  const combinedSearchText = `${rawSentencesText} ${cleanExplanationText}`.trim();
+
+  if (combinedSearchText) {
+    mainDeck.forEach((c) => {
       if (addedIds.has(c.id) || (c.kanji && addedKanjis.has(c.kanji))) return;
-      // Require kanji length >= 2 to avoid single characters false-positives
-      if (c.kanji && c.kanji.length >= 2 && allSentences.includes(c.kanji)) {
+      const kanji = (c.kanji || '').trim();
+      const reading = (c.reading || '').trim();
+      let matched = false;
+
+      if (kanji) {
+        const hasKanji = KANJI_CHAR_REGEX.test(kanji);
+        if (kanji.length >= 2) {
+          if (hasKanji) {
+            matched = rawSentencesText.includes(kanji) || cleanExplanationText.includes(kanji);
+          } else if (kanji.length >= 3) {
+            matched = rawSentencesText.includes(kanji);
+          }
+        } else if (kanji.length === 1 && hasKanji) {
+          matched =
+            hasBoundedMatch(rawSentencesText, kanji, {
+              requireNonKanjiBefore: true,
+              requireNonKanjiAfter: true,
+            }) ||
+            hasBoundedMatch(cleanExplanationText, kanji, {
+              requireNonKanjiBefore: true,
+              requireNonKanjiAfter: true,
+            });
+        }
+
+        // Stem match for conjugated verbs/adjectives in example sentences (e.g. 食べます for 食べる)
+        if (!matched && rawSentencesText) {
+          const stem = kanji.replace(/[ぁ-ん]+$/, '');
+          if (stem && stem !== kanji && KANJI_CHAR_REGEX.test(stem)) {
+            if (stem.length >= 2) {
+              matched = hasBoundedMatch(rawSentencesText, stem, {
+                requireNonKanjiAfter: true,
+              });
+            } else {
+              // 1-kanji stem (e.g. 書 from 書く): require non-kanji before & hiragana immediately after
+              matched = hasBoundedMatch(rawSentencesText, stem, {
+                requireNonKanjiBefore: true,
+                requireHiraganaAfter: true,
+              });
+            }
+          }
+        }
+      }
+
+      // Match explicit conjugated forms (e.g. 食べます, 寝なかった, 行った)
+      if (!matched && Array.isArray(c.forms) && c.forms.length > 0 && rawSentencesText) {
+        for (const form of c.forms) {
+          const val = (form.value || '').trim();
+          if (!val) continue;
+          const valHasKanji = KANJI_CHAR_REGEX.test(val);
+          if ((valHasKanji && val.length >= 2) || (!valHasKanji && val.length >= 3)) {
+            if (rawSentencesText.includes(val)) {
+              matched = true;
+              break;
+            }
+          }
+        }
+      }
+
+      // Fallback for kana-only cards (no kanji) of reasonable length in example sentences
+      if (!matched && !kanji && reading.length >= 3 && rawSentencesText.includes(reading)) {
+        // Check token isn't just substring of longer katakana/hiragana word where possible
+        const regex = new RegExp(`(?:^|[^ァ-ヶーぁ-ん])${escapeRegexChars(reading)}(?:$|[^ァ-ヶーぁ-ん])`);
+        matched = regex.test(rawSentencesText) || rawSentencesText.includes(reading);
+      }
+
+      if (matched) {
         cards.push(c);
         addedIds.add(c.id);
-        addedKanjis.add(c.kanji);
+        if (c.kanji) addedKanjis.add(c.kanji);
       }
     });
   }

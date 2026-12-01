@@ -87,22 +87,57 @@ export default function ReviewSession({
   const [autoPlayAudio, setAutoPlayAudio] = usePersistentState<boolean>('app_reviewsession_autoplay_audio', true);
   const [showShortcutHelp, setShowShortcutHelp] = useState(false);
 
-  // Sync reviewQueue when dueCards or deck changes
+  const deckRef = useRef<KanjiCard[]>(deck);
+  deckRef.current = deck;
+  const dueCardsRef = useRef<KanjiCard[]>(dueCards);
+  dueCardsRef.current = dueCards;
+
+  const sessionSignature = `${isTopicReview ? 'topic' : isDifficultReview ? 'diff' : isFreeStudy ? 'free' : 'srs'}::${(dueCards || []).map(c => c.id).join(',')}`;
+  const lastSyncedSignatureRef = useRef<string>('');
+
+  // Sync reviewQueue only when the incoming session cards actually change (not on background deck updates)
   useEffect(() => {
-    if (dueCards && dueCards.length > 0) {
-      setReviewQueue(dueCards);
-      if (isTopicReview) {
-        setTopicCurrentIndex(0);
-        setTopicFlippedState({});
+    if (sessionSignature !== lastSyncedSignatureRef.current) {
+      lastSyncedSignatureRef.current = sessionSignature;
+      if (dueCards && dueCards.length > 0) {
+        setReviewQueue(dueCards);
+        if (isTopicReview) {
+          setTopicCurrentIndex(0);
+          setTopicFlippedState({});
+          setSuccessCounts({});
+        }
+      } else if (!isTopicReview && deck && deck.length > 0) {
+        setReviewQueue(deck);
       }
-    } else if (deck && deck.length > 0 && reviewQueue.length === 0) {
-      setReviewQueue(deck);
     }
-  }, [dueCards, deck, isTopicReview]);
+  }, [sessionSignature, dueCards, deck, isTopicReview]);
+
+  // Keep existing cards inside reviewQueue synchronized with background deck updates without resetting index/order
+  useEffect(() => {
+    if (!deck || deck.length === 0) return;
+    const deckMap = new Map(deck.map(c => [c.id, c]));
+    setReviewQueue(prev => {
+      if (prev.length === 0) {
+        return !isTopicReview && (!dueCardsRef.current || dueCardsRef.current.length === 0) ? deck : prev;
+      }
+      let changed = false;
+      const next = prev.map(card => {
+        const updated = deckMap.get(card.id);
+        if (!updated || updated === card) return card;
+        changed = true;
+        return {
+          ...updated,
+          examples: updated.examples && updated.examples.length > 0 ? updated.examples : card.examples,
+          kanjiExplanation: updated.kanjiExplanation || card.kanjiExplanation,
+        };
+      });
+      return changed ? next : prev;
+    });
+  }, [deck, isTopicReview]);
 
   // Safe index calculation
   const safeIndex = reviewQueue.length > 0 ? Math.min(Math.max(0, currentIndexRaw), reviewQueue.length - 1) : 0;
-  const currentCard = reviewQueue[safeIndex] || deck[0];
+  const currentCard = reviewQueue[safeIndex] || (!isTopicReview ? deck[0] : undefined);
   const showAnswer = flippedState[safeIndex] || false;
   const setShowAnswer = (val: boolean) => setFlippedState(prev => ({ ...prev, [safeIndex]: val }));
 
@@ -199,7 +234,9 @@ export default function ReviewSession({
     return () => window.removeEventListener('tts-generated', handleTTSGenerated);
   }, []);
 
-  // Reset internal states when current index changes
+  // Reset internal states when current card/index changes (never re-shuffle on background deck updates)
+  const currentCardId = currentCard?.id;
+  const currentCardMeaning = currentCard?.meaning;
   useEffect(() => {
     setReadingInput('');
     setInputError(false);
@@ -208,36 +245,61 @@ export default function ReviewSession({
       cardContentRef.current.scrollTop = 0;
     }
 
-    if (isFreeStudy && currentCard) {
-      const correctAnswer = currentCard.meaning || '';
-      const pool = (dueCards && dueCards.length > 0) ? dueCards : deck;
-      const allOptions = Array.from(new Set(pool.map(c => c.meaning).filter(Boolean))) as string[];
-      
-      if (allOptions.length < 2) {
+    if (isFreeStudy && currentCardId) {
+      const correctAnswer = String(currentCardMeaning || '').trim();
+      if (!correctAnswer) {
         setExerciseType('flip');
+        setMcqOptions([]);
+        return;
+      }
+
+      const correctLower = correctAnswer.toLowerCase();
+      const seenLower = new Set<string>([correctLower]);
+      const distractorPool: string[] = [];
+
+      const collectFromList = (list: KanjiCard[]) => {
+        for (const c of list) {
+          const m = String(c?.meaning || '').trim();
+          if (!m) continue;
+          const lower = m.toLowerCase();
+          if (!seenLower.has(lower)) {
+            seenLower.add(lower);
+            distractorPool.push(m);
+          }
+        }
+      };
+
+      // Prioritize distractors from current session cards, then supplement from full mainDeck
+      collectFromList(dueCardsRef.current || []);
+      if (distractorPool.length < 12) {
+        collectFromList(deckRef.current || []);
+      }
+
+      if (distractorPool.length === 0) {
+        setExerciseType('flip');
+        setMcqOptions([]);
       } else {
         setExerciseType('mcq_meaning');
-        const wrongOptions = allOptions.filter(o => String(o || "").trim().toLowerCase() !== String(correctAnswer || "").trim().toLowerCase());
-        
-        for (let i = wrongOptions.length - 1; i > 0; i--) {
+        for (let i = distractorPool.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
-          [wrongOptions[i], wrongOptions[j]] = [wrongOptions[j], wrongOptions[i]];
+          [distractorPool[i], distractorPool[j]] = [distractorPool[j], distractorPool[i]];
         }
-        
-        const shuffledWrong = wrongOptions.slice(0, 9);
+
+        const shuffledWrong = distractorPool.slice(0, 3);
         const finalOptions = [correctAnswer, ...shuffledWrong];
-        
+
         for (let i = finalOptions.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
           [finalOptions[i], finalOptions[j]] = [finalOptions[j], finalOptions[i]];
         }
-        
+
         setMcqOptions(finalOptions);
       }
     } else {
       setExerciseType('flip');
+      setMcqOptions([]);
     }
-  }, [safeIndex, isFreeStudy, isDifficultReview, currentCard, dueCards, deck]);
+  }, [safeIndex, currentCardId, currentCardMeaning, isFreeStudy, isDifficultReview, isTopicReview]);
 
   // Auto-play audio when card flips to back (only if MP3 exists)
   useEffect(() => {
@@ -348,8 +410,19 @@ export default function ReviewSession({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showAnswer, isEditing, confirmingDeleteId, editingExampleId, isFreeStudy, currentCard, safeIndex, showShortcutHelp]);
 
-  // Loading state if deck is completely empty
+  // Empty or loading state if queue has no cards
   if (!currentCard && reviewQueue.length === 0) {
+    if (isTopicReview) {
+      return (
+        <div className="fixed inset-0 bg-theme-base z-50 flex flex-col items-center justify-center p-6 text-center">
+          <h3 className="text-lg font-serif font-bold text-theme-primary mb-2">Không còn từ vựng trong phiên ôn chuyên đề</h3>
+          <p className="text-xs text-theme-primary/60 max-w-sm mb-6">Tất cả thẻ trong chuyên đề này đã được bỏ khỏi phiên ôn hiện tại.</p>
+          <button onClick={onClose} className="px-6 py-2.5 rounded-xl bg-theme-accent text-theme-inverted text-xs font-bold uppercase tracking-wider cursor-pointer">
+            Quay lại Chuyên đề
+          </button>
+        </div>
+      );
+    }
     return (
       <div className="fixed inset-0 bg-theme-base z-50 flex flex-col items-center justify-center p-6 text-center">
         <div className="w-12 h-12 border-4 border-theme-subtle border-t-theme-accent rounded-full animate-spin mb-4" />
@@ -401,6 +474,8 @@ export default function ReviewSession({
           <div className="flex flex-col sm:flex-row gap-3">
             <button 
               onClick={() => {
+                setSuccessCounts({});
+                setReviewQueue(dueCards && dueCards.length > 0 ? dueCards : deck);
                 setCurrentIndex(0);
                 setFlippedState({});
               }}
@@ -466,7 +541,7 @@ export default function ReviewSession({
 
   const handleMcqSelect = (option: string) => {
     const field = exerciseType === 'mcq_meaning' ? 'meaning' : 'reading';
-    if (option === currentCard[field]) {
+    if (String(option || '').trim() === String(currentCard[field] || '').trim()) {
       setInputError(false);
       setWrongMcqOption(null);
       setShowAnswer(true);
@@ -477,6 +552,12 @@ export default function ReviewSession({
   };
 
   const handleDelete = () => {
+    if (currentCard.id.startsWith('topic-')) {
+      setReviewQueue(prev => prev.filter(c => c.id !== currentCard.id));
+      setShowAnswer(false);
+      notify.info('Đã bỏ thẻ này khỏi phiên ôn tập hiện tại.');
+      return;
+    }
     setConfirmingDeleteId(currentCard.id);
   };
 
@@ -687,9 +768,12 @@ export default function ReviewSession({
             <kbd className="hidden md:inline text-[10px] font-mono opacity-50 px-1 rounded bg-theme-base-alt">Esc</kbd>
           </button>
 
-          <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-xl bg-theme-base-alt border border-theme-subtle">
-            <span className={`w-2 h-2 rounded-full ${isDifficultReview ? 'bg-red-500' : isFreeStudy ? 'bg-blue-500' : 'bg-amber-500'}`} />
-            <span className="text-[11px] font-semibold text-theme-primary/80">{modeTitle}</span>
+          <div
+            className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-xl bg-theme-base-alt border border-theme-subtle max-w-[180px] md:max-w-[260px]"
+            title={modeTitle}
+          >
+            <span className={`w-2 h-2 rounded-full shrink-0 ${isDifficultReview ? 'bg-red-500' : isFreeStudy ? 'bg-blue-500' : 'bg-amber-500'}`} />
+            <span className="text-[11px] font-semibold text-theme-primary/80 truncate">{modeTitle}</span>
           </div>
         </div>
 
@@ -800,7 +884,9 @@ export default function ReviewSession({
                   className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-red-500/10 text-red-500 transition-colors cursor-pointer text-left w-full"
                 >
                   <Trash2 className="w-4 h-4" />
-                  <span className="font-medium">Xóa từ vựng này</span>
+                  <span className="font-medium">
+                    {currentCard?.id?.startsWith('topic-') ? 'Bỏ khỏi phiên ôn này' : 'Xóa từ vựng này'}
+                  </span>
                 </button>
               </div>
             )}
@@ -1181,6 +1267,7 @@ export default function ReviewSession({
                                                     e.id === ex.id ? { ...e, ...editExampleForm } : e
                                                   );
                                                   onUpdateCard(currentCard.id, { examples: updatedExamples });
+                                                  setReviewQueue(prev => prev.map(c => c.id === currentCard.id ? { ...c, examples: updatedExamples } : c));
                                                   setEditingExampleId(null);
                                                 }}
                                                 className="px-4 py-1.5 text-xs font-bold bg-theme-accent text-theme-inverted rounded-xl hover:brightness-110 cursor-pointer"
