@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *, .theme-hybrid .bg-theme-panel, .theme-hybrid .bg-theme-panel *, .theme-hybrid .bg-theme-panel\/95:not(.sm\:bg-transparent), .theme-hybrid .bg-theme-panel\/95:not(.sm\:bg-transparent) *, .theme-hybrid .bg-theme-panel\/90, .theme-hybrid .bg-theme-panel\/90 *, .theme-hybrid .bg-theme-panel\/85, .theme-hybrid .bg-theme-panel\/85 *, .theme-hybrid .bg-theme-panel\/70, .theme-hybrid .bg-theme-panel\/70 *, .theme-hybrid .bg-theme-panel\/40, .theme-hybrid .bg-theme-panel\/40 *, .theme-hybrid .via-theme-panel, .theme-hybrid .via-theme-panel *, .theme-hybrid .from-theme-panel, .theme-hybrid .from-theme-panel *));
 
 @theme {
   --font-sans: "Be Vietnam Pro", "Noto Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Yu Gothic", sans-serif;
@@ -495,6 +495,160 @@
 }
 
 /* ========================================================
+   Light-Dark Hybrid UI (Mixed Theme: Light Canvas + Dark Cards)
+   WCAG 2.2 AAA calibrated on both light canvas and dark surfaces
+   ======================================================== */
+.theme-hybrid {
+  --text-success: #116434;
+  --text-danger: #b91c1c;
+
+  --badge-blue-bg: #dbeafe;
+  --badge-blue-text: #1e40af;
+  --badge-blue-border: #93c5fd;
+
+  --badge-purple-bg: #f3e8ff;
+  --badge-purple-text: #6b21a8;
+  --badge-purple-border: #d8b4fe;
+
+  --badge-pink-bg: #fce7f3;
+  --badge-pink-text: #9d174d;
+  --badge-pink-border: #f9a8d4;
+
+  --badge-emerald-bg: #d1fae5;
+  --badge-emerald-text: #065f46;
+  --badge-emerald-border: #6ee7b7;
+
+  --badge-amber-bg: #fef3c7;
+  --badge-amber-text: #92400e;
+  --badge-amber-border: #fcd34d;
+
+  --badge-orange-bg: #ffedd5;
+  --badge-orange-text: #9a3412;
+  --badge-orange-border: #fdba74;
+
+  --badge-cyan-bg: #cffafe;
+  --badge-cyan-text: #155e75;
+  --badge-cyan-border: #67e8f9;
+
+  --badge-indigo-bg: #e0e7ff;
+  --badge-indigo-text: #3730a3;
+  --badge-indigo-border: #a5b4fc;
+
+  /* Light Outer Canvas */
+  --bg-base: #f1f4f9;
+  --bg-base-alt: #e7ecf3;
+  --bg-panel: #161c28;
+  --bg-hover: #dce3ee;
+  --bg-active: #ccd5e4;
+  --bg-active-alt: #bac6d9;
+
+  --border-subtle: #c5d0df;
+  --border-strong: #536175;
+
+  --text-primary: #111827;
+  --text-muted: #3b4658;
+  --text-accent-dark: #0a3760;
+  --text-inverted: #ffffff;
+  --text-japanese: #1e3a8a;
+
+  --accent: #0f4c81;
+  --accent-hover: #0a3760;
+  --accent-light: #1d66a6;
+}
+
+/* Dark Cards & Surfaces inside Light-Dark Hybrid */
+.theme-hybrid .bg-theme-panel,
+.theme-hybrid .bg-theme-panel\/95:not(.sm\:bg-transparent),
+.theme-hybrid .bg-theme-panel\/90,
+.theme-hybrid .bg-theme-panel\/85,
+.theme-hybrid .bg-theme-panel\/70,
+.theme-hybrid .bg-theme-panel\/40,
+.theme-hybrid .via-theme-panel,
+.theme-hybrid .from-theme-panel {
+  --text-success: #4ade80;
+  --text-danger: #fca5a5;
+
+  --badge-blue-bg: rgba(30, 58, 138, 0.48);
+  --badge-blue-text: #bfdbfe;
+  --badge-blue-border: rgba(96, 165, 250, 0.48);
+
+  --badge-purple-bg: rgba(88, 28, 135, 0.48);
+  --badge-purple-text: #e9d5ff;
+  --badge-purple-border: rgba(192, 132, 252, 0.48);
+
+  --badge-pink-bg: rgba(131, 24, 67, 0.48);
+  --badge-pink-text: #fbcfe8;
+  --badge-pink-border: rgba(244, 114, 182, 0.48);
+
+  --badge-emerald-bg: rgba(6, 78, 59, 0.48);
+  --badge-emerald-text: #a7f3d0;
+  --badge-emerald-border: rgba(52, 211, 153, 0.48);
+
+  --badge-amber-bg: rgba(120, 53, 15, 0.5);
+  --badge-amber-text: #fde68a;
+  --badge-amber-border: rgba(251, 191, 36, 0.5);
+
+  --badge-orange-bg: rgba(124, 45, 18, 0.5);
+  --badge-orange-text: #fed7aa;
+  --badge-orange-border: rgba(251, 146, 60, 0.5);
+
+  --badge-cyan-bg: rgba(12, 74, 110, 0.48);
+  --badge-cyan-text: #bae6fd;
+  --badge-cyan-border: rgba(56, 189, 248, 0.48);
+
+  --badge-indigo-bg: rgba(49, 46, 129, 0.48);
+  --badge-indigo-text: #c7d2fe;
+  --badge-indigo-border: rgba(129, 140, 248, 0.48);
+
+  --bg-panel: #161c28;
+  --bg-base: #1e2636;
+  --bg-base-alt: #232d40;
+  --bg-hover: #2b364d;
+  --bg-active: #35435e;
+  --bg-active-alt: #425374;
+
+  --border-subtle: #313d54;
+  --border-strong: #7687a6;
+
+  --text-primary: #f1f5f9;
+  --text-muted: #b5c2d6;
+  --text-accent-dark: #0c4a6e;
+  --text-inverted: #0b111d;
+  --text-japanese: #93e2ff;
+
+  --accent: #76d0ff;
+  --accent-hover: #a6e1ff;
+  --accent-light: #d0f0ff;
+
+  color: var(--text-primary);
+}
+
+.theme-hybrid .bg-theme-panel\/40 {
+  background-color: #1c2331;
+}
+
+@media (max-width: 639px) {
+  .theme-hybrid .bg-theme-panel\/95.sm\:bg-transparent {
+    --text-success: #4ade80;
+    --text-danger: #fca5a5;
+    --bg-panel: #161c28;
+    --bg-base: #1e2636;
+    --bg-base-alt: #232d40;
+    --bg-hover: #2b364d;
+    --border-subtle: #313d54;
+    --border-strong: #7687a6;
+    --text-primary: #f1f5f9;
+    --text-muted: #b5c2d6;
+    --text-inverted: #0b111d;
+    --accent: #76d0ff;
+    color: var(--text-primary);
+  }
+  .theme-hybrid .bg-theme-panel\/95.sm\:bg-transparent .text-rose-700 {
+    color: #fda4af;
+  }
+}
+
+/* ========================================================
    Global Contrast Safeguards Across ALL Themes
    ======================================================== */
 
@@ -555,6 +709,10 @@ textarea:focus-visible,
   outline: 2px solid var(--accent) !important;
   outline-offset: 2px;
   box-shadow: 0 0 0 4px var(--bg-panel);
+}
+
+.theme-hybrid :is(button, a[href], input, select, textarea, [role="button"], [role="radio"], [role="tab"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  box-shadow: 0 0 0 4px var(--bg-base);
 }
 
 /* Furigana crisp legibility across all themes */

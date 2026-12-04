@@ -129,7 +129,7 @@ const ViewLoader = () => (
   </div>
 );
 
-export type AppTheme = 'matcha' | 'washi' | 'charcoal' | 'ocean' | 'sepia' | 'dark' | 'light';
+export type AppTheme = 'matcha' | 'washi' | 'hybrid' | 'charcoal' | 'ocean' | 'sepia' | 'dark' | 'light';
 
 export interface ThemeOption {
   id: AppTheme;
@@ -162,6 +162,16 @@ export const THEME_OPTIONS: ThemeOption[] = [
     panelHex: '#fdfbf7',
     textHex: '#1f1914',
     accentHex: '#883211',
+  },
+  {
+    id: 'hybrid',
+    name: 'Nền sáng thẻ tối (Light-Dark Hybrid)',
+    badge: 'Mixed Theme',
+    description: 'Giao diện tổng thể sáng thanh thoát kết hợp các thẻ nội dung nền tối tương phản cao',
+    bgHex: '#e7ecf3',
+    panelHex: '#161c28',
+    textHex: '#f1f5f9',
+    accentHex: '#76d0ff',
   },
   {
     id: 'charcoal',
@@ -222,7 +232,7 @@ export default function App() {
   // Theme state with eye-friendly modes
   const [theme, setTheme] = useState<AppTheme>(() => {
     const saved = localStorage.getItem('app_theme');
-    if (saved === 'matcha' || saved === 'washi' || saved === 'charcoal' || saved === 'ocean' || saved === 'sepia' || saved === 'dark' || saved === 'light') {
+    if (saved === 'matcha' || saved === 'washi' || saved === 'hybrid' || saved === 'charcoal' || saved === 'ocean' || saved === 'sepia' || saved === 'dark' || saved === 'light') {
       return saved as AppTheme;
     }
     if (saved === 'dim') return 'ocean';
@@ -245,6 +255,7 @@ export default function App() {
     document.documentElement.classList.remove(
       'theme-matcha',
       'theme-washi',
+      'theme-hybrid',
       'theme-charcoal',
       'theme-ocean',
       'theme-sepia',
@@ -1493,13 +1504,28 @@ export default function App() {
                     <div className="flex items-center justify-between w-full gap-2">
                       {/* Swatch & Preview */}
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          aria-hidden="true"
-                          className="w-9 h-9 rounded-lg border-2 border-theme-strong shrink-0 flex items-center justify-center font-serif text-sm font-bold shadow-xs"
-                          style={{ backgroundColor: opt.bgHex, color: opt.textHex }}
-                        >
-                          漢
-                        </div>
+                        {opt.id === 'hybrid' ? (
+                          <div
+                            aria-hidden="true"
+                            className="w-9 h-9 rounded-lg border-2 border-theme-strong shrink-0 p-1 flex items-center justify-center shadow-xs"
+                            style={{ backgroundColor: opt.bgHex }}
+                          >
+                            <span
+                              className="w-full h-full rounded-[5px] flex items-center justify-center font-serif text-xs font-bold"
+                              style={{ backgroundColor: opt.panelHex, color: opt.textHex }}
+                            >
+                              漢
+                            </span>
+                          </div>
+                        ) : (
+                          <div
+                            aria-hidden="true"
+                            className="w-9 h-9 rounded-lg border-2 border-theme-strong shrink-0 flex items-center justify-center font-serif text-sm font-bold shadow-xs"
+                            style={{ backgroundColor: opt.bgHex, color: opt.textHex }}
+                          >
+                            漢
+                          </div>
+                        )}
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-theme-primary break-words leading-snug">
                             {opt.name.split(' (')[0]}
