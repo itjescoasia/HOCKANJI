@@ -151,7 +151,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
     bgHex: '#f2f6f2',
     panelHex: '#ffffff',
     textHex: '#0f2418',
-    accentHex: '#1b693f',
+    accentHex: '#145c35',
   },
   {
     id: 'washi',
@@ -161,7 +161,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
     bgHex: '#f6f2e9',
     panelHex: '#fdfbf7',
     textHex: '#1f1914',
-    accentHex: '#9c401c',
+    accentHex: '#883211',
   },
   {
     id: 'charcoal',
@@ -199,7 +199,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
     bgHex: '#f8f8f7',
     panelHex: '#ffffff',
     textHex: '#18181b',
-    accentHex: '#8c5a10',
+    accentHex: '#754907',
   },
   {
     id: 'dark',
@@ -231,6 +231,8 @@ export default function App() {
 
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement>(null);
+  const themeDialogRef = useRef<HTMLDivElement>(null);
+  const prevThemeMenuOpenRef = useRef(false);
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
@@ -296,6 +298,47 @@ export default function App() {
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [isThemeMenuOpen, isMobileMenuOpen, isMoreMenuOpen, isAccountDropdownOpen, isAddModalOpen, setIsAddModalOpen]);
+
+  // WCAG 2.2 focus management & Tab trap for Theme Selection Modal
+  useEffect(() => {
+    if (isThemeMenuOpen) {
+      const raf = requestAnimationFrame(() => {
+        const activeBtn = document.getElementById(`theme-opt-${theme}`);
+        activeBtn?.focus();
+      });
+
+      const handleTrapKeyDown = (e: KeyboardEvent) => {
+        if (e.key !== 'Tab' || !themeDialogRef.current) return;
+        const focusables = Array.from(
+          themeDialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      };
+
+      document.addEventListener('keydown', handleTrapKeyDown);
+      prevThemeMenuOpenRef.current = true;
+      return () => {
+        cancelAnimationFrame(raf);
+        document.removeEventListener('keydown', handleTrapKeyDown);
+      };
+    } else if (prevThemeMenuOpenRef.current) {
+      prevThemeMenuOpenRef.current = false;
+      requestAnimationFrame(() => {
+        document.getElementById('btn-theme-toggle')?.focus();
+      });
+    }
+  }, [isThemeMenuOpen]);
 
   useEffect(() => {
     const calculateTimeUntilMidnight = () => {
@@ -384,11 +427,13 @@ export default function App() {
   const [isSentenceReviewOpen, setIsSentenceReviewOpen] = usePersistentState('app_isSentenceReviewOpen', false);
 
   const [topicVocabReviewCards, setTopicVocabReviewCards] = useState<KanjiCard[] | null>(null);
+  const [topicVocabAllCards, setTopicVocabAllCards] = useState<KanjiCard[] | null>(null);
   const [topicVocabReviewTitle, setTopicVocabReviewTitle] = useState<string>('');
   const [isTopicVocabReviewOpen, setIsTopicVocabReviewOpen] = useState(false);
 
-  const handleStartTopicVocabReview = (cards: KanjiCard[], title?: string) => {
+  const handleStartTopicVocabReview = (cards: KanjiCard[], title?: string, allCards?: KanjiCard[]) => {
     setTopicVocabReviewCards(cards);
+    setTopicVocabAllCards(allCards || cards);
     setTopicVocabReviewTitle(title || '');
     setIsTopicVocabReviewOpen(true);
   };
@@ -623,7 +668,17 @@ export default function App() {
     if (!card) return;
     const currentScore = card.freeStudyScore || 0;
     const newScore = isRemember ? currentScore + 1 : currentScore - 1;
-    updateCard(id, { freeStudyScore: newScore });
+    const updates: Partial<KanjiCard> = {
+      freeStudyScore: newScore,
+      lastFreeStudyAt: Date.now(),
+    };
+    const currentDiffScore = card.difficultScore || 0;
+    if (isRemember && currentDiffScore < 0) {
+      updates.difficultScore = Math.min(0, Math.floor(currentDiffScore / 2) + 1);
+    } else if (!isRemember) {
+      updates.difficultScore = currentDiffScore - 1;
+    }
+    updateCard(id, updates);
   };
 
   const handleDifficultReview = (id: string, isRemember: boolean) => {
@@ -870,15 +925,19 @@ export default function App() {
                 className={`min-h-[40px] min-w-[40px] px-2.5 rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${
                   isThemeMenuOpen
                     ? 'bg-theme-hover text-theme-accent border-theme-accent shadow-xs'
-                    : 'bg-theme-panel text-theme-primary/80 hover:text-theme-accent border-theme-subtle hover:bg-theme-hover'
+                    : 'bg-theme-panel text-theme-primary hover:text-theme-accent border-theme-strong hover:bg-theme-hover'
                 }`}
                 title="Chế độ màu nền & Bảo vệ mắt"
+                aria-label="Chế độ màu nền và bảo vệ mắt"
+                aria-haspopup="dialog"
                 aria-expanded={isThemeMenuOpen}
+                aria-controls="theme-selection-menu"
               >
                 <Palette className="w-4 h-4 text-theme-accent shrink-0" />
                 <span
-                  className="w-3 h-3 rounded-full border border-black/20 dark:border-white/20 shrink-0 shadow-xs"
-                  style={{ backgroundColor: THEME_OPTIONS.find(t => t.id === theme)?.accentHex || '#1b693f' }}
+                  aria-hidden="true"
+                  className="w-3 h-3 rounded-full border border-theme-strong shrink-0 shadow-xs"
+                  style={{ backgroundColor: THEME_OPTIONS.find(t => t.id === theme)?.accentHex || '#145c35' }}
                 />
               </button>
             </div>
@@ -1134,6 +1193,12 @@ export default function App() {
             <ReviewSession 
               deck={deck} 
               dueCards={topicVocabReviewCards}
+              allTopicCards={topicVocabAllCards || undefined}
+              onReviewAllTopicCards={() => {
+                if (topicVocabAllCards && topicVocabAllCards.length > 0) {
+                  setTopicVocabReviewCards(topicVocabAllCards);
+                }
+              }}
               onReview={handleReviewCard}
               onFreeStudyReview={handleFreeStudyReview}
               onClose={() => setIsTopicVocabReviewOpen(false)}
@@ -1351,21 +1416,29 @@ export default function App() {
         >
           <div
             id="theme-selection-menu"
+            ref={themeDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="theme-selection-title"
+            aria-describedby="theme-selection-desc"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl bg-theme-panel border border-theme-subtle rounded-2xl shadow-2xl p-4 sm:p-6 flex flex-col max-h-[85dvh] overflow-hidden"
+            className="w-full max-w-xl bg-theme-panel border-2 border-theme-strong rounded-2xl shadow-2xl p-4 sm:p-6 flex flex-col max-h-[85dvh] overflow-hidden"
           >
             {/* Header */}
-            <div className="flex items-center justify-between pb-3 mb-3 border-b border-theme-subtle shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-theme-accent/10 border border-theme-accent/30 text-theme-accent">
+            <div className="flex items-center justify-between pb-3 mb-3 border-b border-theme-subtle shrink-0 gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-2 rounded-xl bg-theme-accent/15 border border-theme-accent/40 text-theme-accent shrink-0" aria-hidden="true">
                   <Palette className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="text-sm sm:text-base font-bold text-theme-primary flex items-center gap-2">
-                    <span>Chế độ màu nền & Bảo vệ mắt</span>
+                <div className="min-w-0">
+                  <h3 id="theme-selection-title" className="text-sm sm:text-base font-bold text-theme-primary flex items-center gap-2 flex-wrap">
+                    <span>Chế độ màu nền &amp; Bảo vệ mắt</span>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-theme-accent/15 text-theme-accent border border-theme-accent/40">
+                      WCAG 2.2 AAA
+                    </span>
                   </h3>
-                  <p className="text-xs text-theme-primary/60 mt-0.5">
-                    Bấm chọn để xem trước màu nền ngay trên trang
+                  <p id="theme-selection-desc" className="text-xs text-theme-muted mt-0.5">
+                    Chọn bảng màu chuẩn tương phản cao, bảo vệ mắt và hỗ trợ điều hướng bàn phím
                   </p>
                 </div>
               </div>
@@ -1373,71 +1446,95 @@ export default function App() {
                 id="btn-close-theme-menu"
                 type="button"
                 onClick={() => setIsThemeMenuOpen(false)}
-                className="p-2 text-theme-primary/50 hover:text-theme-primary hover:bg-theme-hover rounded-lg transition-colors cursor-pointer"
-                title="Đóng bảng màu"
+                aria-label="Đóng bảng chọn màu nền"
+                className="min-h-[40px] min-w-[40px] p-2 text-theme-muted hover:text-theme-primary hover:bg-theme-hover rounded-lg border border-transparent hover:border-theme-strong transition-colors cursor-pointer flex items-center justify-center shrink-0"
+                title="Đóng bảng màu (Esc)"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
 
             {/* Options Grid */}
-            <div className="overflow-y-auto space-y-2.5 sm:space-y-0 sm:grid sm:grid-cols-2 sm:gap-2.5 pr-1 custom-scrollbar my-1">
-              {THEME_OPTIONS.map((opt) => {
+            <div
+              role="radiogroup"
+              aria-labelledby="theme-selection-title"
+              className="overflow-y-auto space-y-2.5 sm:space-y-0 sm:grid sm:grid-cols-2 sm:gap-3 p-1 custom-scrollbar my-1"
+            >
+              {THEME_OPTIONS.map((opt, idx) => {
                 const isSelected = theme === opt.id;
+                const handleRadioKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    const nextOpt = THEME_OPTIONS[(idx + 1) % THEME_OPTIONS.length];
+                    setTheme(nextOpt.id);
+                    document.getElementById(`theme-opt-${nextOpt.id}`)?.focus();
+                  } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    const prevOpt = THEME_OPTIONS[(idx - 1 + THEME_OPTIONS.length) % THEME_OPTIONS.length];
+                    setTheme(prevOpt.id);
+                    document.getElementById(`theme-opt-${prevOpt.id}`)?.focus();
+                  }
+                };
                 return (
                   <button
                     key={opt.id}
                     id={`theme-opt-${opt.id}`}
                     type="button"
+                    role="radio"
+                    aria-checked={isSelected}
                     onClick={() => setTheme(opt.id)}
-                    className={`w-full text-left p-3 rounded-xl border transition-all flex flex-col justify-between gap-2 cursor-pointer relative ${
+                    onKeyDown={handleRadioKeyDown}
+                    className={`w-full min-h-[44px] text-left p-3.5 rounded-xl border-2 transition-all flex flex-col justify-between gap-2 cursor-pointer relative ${
                       isSelected
-                        ? 'border-theme-accent bg-theme-accent/15 ring-2 ring-theme-accent/30 shadow-sm'
-                        : 'border-theme-subtle/80 bg-theme-base/50 hover:border-theme-accent/60 hover:bg-theme-hover'
+                        ? 'border-theme-accent bg-theme-accent/15 shadow-sm'
+                        : 'border-theme-strong bg-theme-base/60 hover:border-theme-accent hover:bg-theme-hover'
                     }`}
                   >
                     <div className="flex items-center justify-between w-full gap-2">
                       {/* Swatch & Preview */}
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div
-                          className="w-8 h-8 rounded-lg border border-black/15 dark:border-white/20 shrink-0 flex items-center justify-center font-serif text-sm font-bold shadow-xs"
+                          aria-hidden="true"
+                          className="w-9 h-9 rounded-lg border-2 border-theme-strong shrink-0 flex items-center justify-center font-serif text-sm font-bold shadow-xs"
                           style={{ backgroundColor: opt.bgHex, color: opt.textHex }}
                         >
                           漢
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-theme-primary truncate">
+                          <div className="text-xs font-bold text-theme-primary break-words leading-snug">
                             {opt.name.split(' (')[0]}
                           </div>
-                          <div className="text-[10px] text-theme-primary/50 truncate">
-                            {opt.name.includes('(') ? `(${opt.name.split('(')[1]}` : ''}
-                          </div>
+                          {opt.name.includes('(') && (
+                            <div className="text-[11px] text-theme-muted break-words leading-tight">
+                              ({opt.name.split('(')[1]}
+                            </div>
+                          )}
                         </div>
                       </div>
 
                       {isSelected ? (
-                        <div className="w-5 h-5 rounded-full bg-theme-accent text-theme-inverted flex items-center justify-center shrink-0 shadow-xs">
-                          <Check className="w-3 h-3 stroke-[3]" />
+                        <div aria-hidden="true" className="w-6 h-6 rounded-full bg-theme-accent text-theme-inverted flex items-center justify-center shrink-0 shadow-xs">
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
                         </div>
                       ) : (
-                        <div className="w-5 h-5 rounded-full border border-theme-subtle shrink-0" />
+                        <div aria-hidden="true" className="w-6 h-6 rounded-full border-2 border-theme-strong shrink-0 bg-theme-panel" />
                       )}
                     </div>
 
                     {/* Badge & Description */}
                     <div className="w-full">
                       {opt.badge && (
-                        <div className="mb-1">
-                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-sm tracking-wider inline-block ${
+                        <div className="mb-1.5">
+                          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md tracking-wide inline-block border ${
                             opt.badge.includes('Khuyên dùng')
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                              : 'bg-theme-accent/15 text-theme-accent border border-theme-accent/30'
+                              ? 'bg-theme-panel text-theme-success border-theme-success/60'
+                              : 'bg-theme-panel text-theme-accent border-theme-accent/60'
                           }`}>
                             {opt.badge}
                           </span>
                         </div>
                       )}
-                      <p className="text-[11px] text-theme-primary/60 leading-tight">
+                      <p className="text-xs text-theme-muted leading-snug">
                         {opt.description}
                       </p>
                     </div>
@@ -1447,17 +1544,17 @@ export default function App() {
             </div>
 
             {/* Footer */}
-            <div className="pt-3 mt-2 border-t border-theme-subtle flex items-center justify-between shrink-0">
-              <span className="text-[11px] text-theme-primary/50 hidden sm:inline">
+            <div className="pt-3 mt-2 border-t border-theme-subtle flex items-center justify-between shrink-0 gap-3">
+              <span className="text-xs text-theme-muted hidden sm:inline">
                 Đã tự động lưu lựa chọn của bạn
               </span>
               <button
                 id="btn-apply-theme"
                 type="button"
                 onClick={() => setIsThemeMenuOpen(false)}
-                className="w-full sm:w-auto min-h-[42px] px-5 py-2 bg-theme-accent text-theme-inverted font-bold text-xs uppercase tracking-wider rounded-lg hover:bg-theme-accent-hover transition-colors cursor-pointer shadow-xs ml-auto"
+                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-theme-accent text-theme-inverted font-bold text-xs uppercase tracking-wider rounded-lg hover:bg-theme-accent-hover transition-colors cursor-pointer shadow-xs ml-auto"
               >
-                Áp dụng & Đóng
+                Áp dụng &amp; Đóng
               </button>
             </div>
           </div>

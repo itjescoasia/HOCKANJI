@@ -43,6 +43,8 @@ import { getWordTypeBadgeStyle, WordTypeBadges } from './VocabList';
 interface ReviewSessionProps {
   deck?: KanjiCard[];
   dueCards: KanjiCard[];
+  allTopicCards?: KanjiCard[];
+  onReviewAllTopicCards?: () => void;
   onReview: (id: string, grade: ReviewGrade) => void;
   onFreeStudyReview?: (id: string, isRemember: boolean) => void;
   onClose: () => void;
@@ -54,9 +56,46 @@ interface ReviewSessionProps {
   topicTitle?: string;
 }
 
+function getInitialCardTargetReps(card: KanjiCard, isTopicReview: boolean): number {
+  if (!isTopicReview) return 3;
+  const interval = card.interval || 0;
+  const repetition = card.repetition || 0;
+  const freeScore = card.freeStudyScore || 0;
+  const diffScore = card.difficultScore || 0;
+
+  if (
+    card.isForgotten ||
+    card.manualStatus === 'learning' ||
+    diffScore < 0 ||
+    freeScore < 0 ||
+    interval <= 1 ||
+    repetition === 0
+  ) {
+    return 3;
+  }
+
+  if (interval >= 14 || freeScore >= 2 || card.manualStatus === 'mastered') {
+    return 1;
+  }
+
+  return 2;
+}
+
+function buildTargetRepsMap(cards: KanjiCard[], isTopicReview: boolean): Record<string, number> {
+  const map: Record<string, number> = {};
+  for (const c of cards) {
+    if (c?.id && map[c.id] === undefined) {
+      map[c.id] = getInitialCardTargetReps(c, isTopicReview);
+    }
+  }
+  return map;
+}
+
 export default function ReviewSession({
   deck = [],
   dueCards = [],
+  allTopicCards,
+  onReviewAllTopicCards,
   onReview,
   onFreeStudyReview,
   onClose,
@@ -101,6 +140,7 @@ export default function ReviewSession({
       lastSyncedSignatureRef.current = sessionSignature;
       if (dueCards && dueCards.length > 0) {
         setReviewQueue(dueCards);
+        setTargetRepsMap(buildTargetRepsMap(dueCards, isTopicReview));
         if (isTopicReview) {
           setTopicCurrentIndex(0);
           setTopicFlippedState({});
@@ -108,6 +148,7 @@ export default function ReviewSession({
         }
       } else if (!isTopicReview && deck && deck.length > 0) {
         setReviewQueue(deck);
+        setTargetRepsMap(buildTargetRepsMap(deck, false));
       }
     }
   }, [sessionSignature, dueCards, deck, isTopicReview]);
@@ -142,6 +183,9 @@ export default function ReviewSession({
   const setShowAnswer = (val: boolean) => setFlippedState(prev => ({ ...prev, [safeIndex]: val }));
 
   const [successCounts, setSuccessCounts] = useState<Record<string, number>>({});
+  const [targetRepsMap, setTargetRepsMap] = useState<Record<string, number>>(() =>
+    buildTargetRepsMap(dueCards && dueCards.length > 0 ? dueCards : deck, isTopicReview)
+  );
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<Partial<KanjiCard>>({});
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
@@ -453,17 +497,34 @@ export default function ReviewSession({
             Phiên Học Đã Hoàn Thành!
           </h2>
 
-          <p className="text-theme-primary/70 mb-8 text-xs sm:text-sm leading-relaxed max-w-sm mx-auto">
+          <p className="text-theme-primary/70 mb-6 text-xs sm:text-sm leading-relaxed max-w-sm mx-auto">
             {isTopicReview 
-              ? <>Bạn đã ôn tập xong toàn bộ <strong>{reviewQueue.length} từ vựng</strong> trong chuyên đề này!</>
+              ? <>Bạn đã ôn tập xong toàn bộ <strong>{Object.keys(targetRepsMap).length || reviewQueue.length} từ vựng</strong> ưu tiên trong chuyên đề này!</>
               : <>Bạn đã ôn tập xong toàn bộ <strong>{reviewQueue.length} từ vựng</strong> trong phiên này. Sự kiên trì mỗi ngày là chìa khóa để phản xạ tự nhiên.</>
             }
           </p>
 
+          {isTopicReview && allTopicCards && allTopicCards.length > (dueCards?.length || 0) && (
+            <div className="mb-6 px-3.5 py-2.5 rounded-2xl bg-theme-base-alt border border-theme-subtle text-xs text-theme-primary/75 flex flex-col sm:flex-row items-center justify-between gap-2">
+              <span>
+                Đã tự động giãn bớt <strong>{allTopicCards.length - (dueCards?.length || 0)}</strong> từ đã thuộc vững.
+              </span>
+              {onReviewAllTopicCards && (
+                <button
+                  type="button"
+                  onClick={onReviewAllTopicCards}
+                  className="text-theme-accent hover:underline font-bold shrink-0 cursor-pointer"
+                >
+                  Ôn toàn bộ ({allTopicCards.length} từ)
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3 mb-8 bg-theme-base-alt/70 p-4 rounded-2xl border border-theme-subtle">
             <div className="text-center p-2">
               <div className="text-3xl font-serif font-bold text-theme-accent">{reviewQueue.length}</div>
-              <div className="text-[11px] text-theme-primary/60 uppercase tracking-wider font-medium mt-1">Từ đã ôn tập</div>
+              <div className="text-[11px] text-theme-primary/60 uppercase tracking-wider font-medium mt-1">Lượt đã ôn tập</div>
             </div>
             <div className="text-center p-2">
               <div className="text-3xl font-serif font-bold text-emerald-600 dark:text-emerald-400">100%</div>
@@ -474,8 +535,10 @@ export default function ReviewSession({
           <div className="flex flex-col sm:flex-row gap-3">
             <button 
               onClick={() => {
+                const initialList = dueCards && dueCards.length > 0 ? dueCards : deck;
                 setSuccessCounts({});
-                setReviewQueue(dueCards && dueCards.length > 0 ? dueCards : deck);
+                setReviewQueue(initialList);
+                setTargetRepsMap(buildTargetRepsMap(initialList, isTopicReview));
                 setCurrentIndex(0);
                 setFlippedState({});
               }}
@@ -489,7 +552,7 @@ export default function ReviewSession({
               className="flex-1 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-bold py-3.5 px-4 rounded-2xl uppercase tracking-wider text-xs transition-all shadow-md cursor-pointer flex items-center justify-center gap-2"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Trở về Trang Chủ</span>
+              <span>{isTopicReview ? 'Quay lại Chuyên đề' : 'Trở về Trang Chủ'}</span>
             </button>
           </div>
         </div>
@@ -506,10 +569,11 @@ export default function ReviewSession({
   const handleFreeStudyRemember = () => {
     if (onFreeStudyReview) onFreeStudyReview(currentCard.id, true);
     
+    const targetReps = targetRepsMap[currentCard.id] ?? getInitialCardTargetReps(currentCard, isTopicReview);
     const count = (successCounts[currentCard.id] || 0) + 1;
     setSuccessCounts(prev => ({ ...prev, [currentCard.id]: count }));
 
-    if (count < 3) {
+    if (count < targetReps) {
       setReviewQueue(prev => {
         const newQueue = [...prev];
         const offset = count === 1 ? 4 : 6;
@@ -525,7 +589,14 @@ export default function ReviewSession({
 
   const handleFreeStudyForgot = () => {
     if (onFreeStudyReview) onFreeStudyReview(currentCard.id, false);
-    setReviewQueue(prev => [...prev, currentCard]);
+    // Forgotten mid-session -> enforce full 3-step active recall & insert soon for immediate correction
+    setTargetRepsMap(prev => ({ ...prev, [currentCard.id]: 3 }));
+    setReviewQueue(prev => {
+      const newQueue = [...prev];
+      const insertIndex = Math.min(newQueue.length, safeIndex + 3);
+      newQueue.splice(insertIndex, 0, currentCard);
+      return newQueue;
+    });
     setFlippedState(fs => ({ ...fs, [safeIndex + 1]: false }));
     setCurrentIndex(prev => prev + 1);
   };
@@ -719,12 +790,20 @@ export default function ReviewSession({
     }
   };
 
-  const totalGoal = (dueCards && dueCards.length > 0 ? dueCards.length : deck.length) * 3;
-  const currentProgress = Object.values(successCounts).reduce((acc: number, count: number) => acc + Math.min(count, 3), 0) as number;
+  const sessionSourceCards = dueCards && dueCards.length > 0 ? dueCards : deck;
+  const totalGoal = sessionSourceCards.reduce((sum, c) => {
+    const t = targetRepsMap[c.id] ?? getInitialCardTargetReps(c, isTopicReview);
+    return sum + t;
+  }, 0);
+  const currentProgress = Object.entries(successCounts).reduce((acc: number, [id, count]: [string, number]) => {
+    const t = targetRepsMap[id] ?? 3;
+    return acc + Math.min(count, t);
+  }, 0);
   const progressPercent = isFreeStudy 
     ? (totalGoal > 0 ? (currentProgress / totalGoal) * 100 : 0)
     : (reviewQueue.length > 0 ? ((safeIndex) / reviewQueue.length) * 100 : 0);
   const currentCardProgress = successCounts[currentCard?.id] || 0;
+  const currentCardTargetReps = currentCard ? (targetRepsMap[currentCard.id] ?? getInitialCardTargetReps(currentCard, isTopicReview)) : 3;
 
   const startEdit = () => {
     setEditForm(currentCard);
@@ -873,6 +952,22 @@ export default function ReviewSession({
                   </span>
                 </button>
 
+                {isTopicReview && allTopicCards && allTopicCards.length > (dueCards?.length || 0) && onReviewAllTopicCards && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      onReviewAllTopicCards();
+                    }}
+                    className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-theme-hover text-theme-accent transition-colors cursor-pointer text-left w-full"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Layers className="w-4 h-4" />
+                      <span className="font-medium">Ôn tất cả từ ({allTopicCards.length})</span>
+                    </div>
+                  </button>
+                )}
+
                 <div className="h-px bg-theme-subtle/60 my-0.5" />
 
                 <button
@@ -968,9 +1063,29 @@ export default function ReviewSession({
                       </button>
 
                       <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-theme-primary/60">
+                        {isTopicReview && (
+                          <span
+                            className={`text-[10px] font-sans font-semibold px-2 py-0.5 rounded-md border ${
+                              currentCardTargetReps === 1
+                                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                                : currentCardTargetReps === 2
+                                  ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25'
+                                  : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
+                            }`}
+                            title={
+                              currentCardTargetReps === 1
+                                ? 'Từ đã nhớ: chỉ kiểm tra nhanh 1 lần'
+                                : currentCardTargetReps === 2
+                                  ? 'Từ đang củng cố: nhắc lại 2 lần'
+                                  : 'Từ mới hoặc hay quên: ôn kỹ 3 lần'
+                            }
+                          >
+                            {currentCardTargetReps === 1 ? 'Đã nhớ (1 lần)' : currentCardTargetReps === 2 ? 'Củng cố (2 lần)' : 'Ôn kỹ (3 lần)'}
+                          </span>
+                        )}
                         {isFreeStudy && (
-                          <div className="flex items-center gap-1 mr-2">
-                            {[0, 1, 2].map(i => (
+                          <div className="flex items-center gap-1 mr-1">
+                            {Array.from({ length: currentCardTargetReps }, (_, i) => (
                               <span 
                                 key={i} 
                                 className={`w-1.5 h-1.5 rounded-full ${i < currentCardProgress ? 'bg-theme-accent' : 'bg-theme-subtle'}`} 
@@ -1668,7 +1783,13 @@ export default function ReviewSession({
                       <kbd className="hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 font-bold">2</kbd>
                     </div>
                     <span className="text-[10px] sm:text-[11px] opacity-90 font-medium leading-none">
-                      {isFreeStudy ? 'Đã thuộc từ này (+ điểm)' : 'Ghi nhận thuộc (3 - 4 ngày)'}
+                      {isTopicReview
+                        ? currentCardProgress + 1 >= currentCardTargetReps
+                          ? 'Hoàn tất từ này trong phiên (+ điểm)'
+                          : `Nhớ thêm ${currentCardTargetReps - (currentCardProgress + 1)} lần nữa`
+                        : isFreeStudy
+                          ? 'Đã thuộc từ này (+ điểm)'
+                          : 'Ghi nhận thuộc (3 - 4 ngày)'}
                     </span>
                   </button>
                 </div>

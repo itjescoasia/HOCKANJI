@@ -47,6 +47,7 @@ export interface KanjiCard {
   aiAutoFilledAt?: number;
   freeStudyScore?: number;
   difficultScore?: number;
+  lastFreeStudyAt?: number;
   isForgotten?: boolean;
   forgottenAt?: number;
   forgottenCount?: number;
