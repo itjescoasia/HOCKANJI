@@ -50,10 +50,36 @@ interface DepartingCardItem {
   uid: number;
   card: KanjiCard;
   displayIndex: number;
-  direction: 'next' | 'prev';
+  phase: 'fling' | 'tuck';
+  startX: number;
+  startY: number;
+  startRotate: number;
+  startScale: number;
 }
 
 const VISIBLE_DEPTH = 4;
+
+// iOS-style critically-damped springs (swift response, zero robotic bounce)
+const IOS_STACK_SPRING = {
+  type: 'spring' as const,
+  stiffness: 260,
+  damping: 30,
+  mass: 0.85,
+};
+
+const IOS_FLING_TRANSITION = {
+  type: 'spring' as const,
+  stiffness: 380,
+  damping: 32,
+  mass: 0.65,
+};
+
+const IOS_TUCK_TRANSITION = {
+  type: 'spring' as const,
+  stiffness: 230,
+  damping: 29,
+  mass: 0.92,
+};
 
 export default function CardShuffleDeck({
   cards,
@@ -78,38 +104,78 @@ export default function CardShuffleDeck({
   const [isAutoPlay, setIsAutoPlay] = useState(false);
   const [isHovering, setIsHovering] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [isNarrow, setIsNarrow] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
   const [departingCards, setDepartingCards] = useState<DepartingCardItem[]>([]);
   const [incomingPrevId, setIncomingPrevId] = useState<string | null>(null);
   const uidCounterRef = useRef(0);
+  const timersRef = useRef<number[]>([]);
   const stageRef = useRef<HTMLDivElement>(null);
 
   const dragX = useMotionValue(0);
   const dragY = useMotionValue(0);
-  const dragRotate = useTransform(dragX, [-220, 0, 220], [-15, 0, 15]);
-  const dragScale = useTransform(dragX, [-220, 0, 220], [0.95, 1, 0.95]);
+  const dragRotate = useTransform(dragX, [-220, 0, 220], [-13, 0, 13]);
+  const dragScale = useTransform(dragX, [-220, 0, 220], [0.96, 1, 0.96]);
+
+  useEffect(() => {
+    const onResize = () => setIsNarrow(window.innerWidth < 640);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+      timersRef.current = [];
+    };
+  }, []);
 
   const total = cards.length;
   const safeIndex = total > 0 ? ((activeIndex % total) + total) % total : 0;
 
-  const spawnDeparting = useCallback((card: KanjiCard, displayIndex: number, direction: 'next' | 'prev') => {
-    const uid = ++uidCounterRef.current;
-    setDepartingCards((prev) => [...prev.slice(-3), { uid, card, displayIndex, direction }]);
-    window.setTimeout(() => {
-      setDepartingCards((prev) => prev.filter((item) => item.uid !== uid));
-    }, 560);
-  }, []);
+  const spawnDeparting = useCallback(
+    (card: KanjiCard, displayIndex: number, startX = 0, startY = 0, startRotate = 0, startScale = 1) => {
+      const uid = ++uidCounterRef.current;
+      setDepartingCards((prev) => [
+        ...prev.slice(-3),
+        { uid, card, displayIndex, phase: 'fling', startX, startY, startRotate, startScale },
+      ]);
 
-  const goNext = useCallback(() => {
-    if (total <= 1) return;
-    const current = cards[safeIndex];
-    if (current && !prefersReducedMotion) {
-      spawnDeparting(current, safeIndex, 'next');
-    }
-    setIncomingPrevId(null);
-    dragX.set(0);
-    dragY.set(0);
-    onChangeIndex((safeIndex + 1) % total);
-  }, [total, cards, safeIndex, prefersReducedMotion, spawnDeparting, dragX, dragY, onChangeIndex]);
+      const tuckTimer = window.setTimeout(() => {
+        setDepartingCards((prev) =>
+          prev.map((item) => (item.uid === uid ? { ...item, phase: 'tuck' } : item))
+        );
+      }, 175);
+
+      const cleanupTimer = window.setTimeout(() => {
+        setDepartingCards((prev) => prev.filter((item) => item.uid !== uid));
+      }, 620);
+
+      timersRef.current.push(tuckTimer, cleanupTimer);
+    },
+    []
+  );
+
+  const goNext = useCallback(
+    (fromDrag = false) => {
+      if (total <= 1) return;
+      const current = cards[safeIndex];
+      const startX = fromDrag ? dragX.get() : 0;
+      const startY = fromDrag ? dragY.get() : 0;
+      const startRotate = fromDrag ? dragRotate.get() : 0;
+      const startScale = fromDrag ? dragScale.get() : 1;
+
+      if (current && !prefersReducedMotion) {
+        spawnDeparting(current, safeIndex, startX, startY, startRotate, startScale);
+      }
+      setIncomingPrevId(null);
+      dragX.set(0);
+      dragY.set(0);
+      onChangeIndex((safeIndex + 1) % total);
+    },
+    [total, cards, safeIndex, prefersReducedMotion, spawnDeparting, dragX, dragY, dragRotate, dragScale, onChangeIndex]
+  );
 
   const goPrev = useCallback(() => {
     if (total <= 1) return;
@@ -123,7 +189,7 @@ export default function CardShuffleDeck({
     onChangeIndex(prevIdx);
   }, [total, cards, safeIndex, prefersReducedMotion, dragX, dragY, onChangeIndex]);
 
-  // Clear departing queue if cards list changes dramatically (e.g. search filter)
+  // Clear transient flight states if filtered deck size changes
   useEffect(() => {
     setDepartingCards([]);
     setIncomingPrevId(null);
@@ -133,12 +199,12 @@ export default function CardShuffleDeck({
   useEffect(() => {
     if (!isAutoPlay || isHovering || isDragging || isModalOpen || total <= 1) return;
     const timer = window.setInterval(() => {
-      goNext();
+      goNext(false);
     }, 3600);
     return () => window.clearInterval(timer);
   }, [isAutoPlay, isHovering, isDragging, isModalOpen, total, goNext]);
 
-  // Keyboard navigation (ArrowLeft / ArrowRight / Space audio / Enter details)
+  // Keyboard navigation (ArrowLeft / ArrowRight / Space audio)
   useEffect(() => {
     if (isModalOpen || total === 0) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -155,7 +221,7 @@ export default function CardShuffleDeck({
 
       if (e.key === 'ArrowRight') {
         e.preventDefault();
-        goNext();
+        goNext(false);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         goPrev();
@@ -174,16 +240,15 @@ export default function CardShuffleDeck({
   const handleDragEnd = (_event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     setIsDragging(false);
     const { offset, velocity } = info;
-    if (offset.x < -75 || velocity.x < -380 || offset.y > 95) {
-      goNext();
-    } else if (offset.x > 75 || velocity.x > 380) {
+    if (offset.x < -68 || velocity.x < -340 || offset.y > 88) {
+      goNext(true);
+    } else if (offset.x > 68 || velocity.x > 340) {
       goPrev();
     }
   };
 
   if (total === 0) return null;
 
-  const activeCard = cards[safeIndex];
   const stackCount = Math.min(VISIBLE_DEPTH, total);
   const stackSlots = Array.from({ length: stackCount }, (_, depth) => {
     const idx = (safeIndex + depth) % total;
@@ -194,7 +259,7 @@ export default function CardShuffleDeck({
     };
   });
 
-  // Ensure front card renders last or uses explicit zIndex so it always sits cleanly on top
+  // Render back-to-front while keeping explicit zIndex
   const renderSlots = [...stackSlots].reverse();
 
   const renderCardMetaLine = (card: KanjiCard, displayIndex: number) => {
@@ -266,7 +331,7 @@ export default function CardShuffleDeck({
                 type="button"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => onPlayAudio(e, card.kanji || card.reading, card.audioUrl)}
-                className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-all cursor-pointer border ${
+                className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 active:scale-95 cursor-pointer border ${
                   isPlayingThis
                     ? 'bg-theme-accent text-theme-inverted border-theme-accent scale-105'
                     : card.audioUrl
@@ -301,7 +366,7 @@ export default function CardShuffleDeck({
                       <button
                         type="button"
                         onClick={(e) => onPlayAudio(e, exampleText, exampleAudio)}
-                        className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                        className={`p-1.5 rounded-lg transition-transform duration-150 active:scale-90 cursor-pointer ${
                           exampleAudio
                             ? 'text-theme-accent hover:bg-theme-accent/15'
                             : 'text-theme-muted hover:text-theme-accent hover:bg-theme-hover'
@@ -314,7 +379,7 @@ export default function CardShuffleDeck({
                       <button
                         type="button"
                         onClick={(e) => onCopyWord(e, exampleText, `deck-ex-${card.id}`)}
-                        className="p-1.5 rounded-lg text-theme-muted hover:text-theme-accent hover:bg-theme-hover transition-colors cursor-pointer"
+                        className="p-1.5 rounded-lg text-theme-muted hover:text-theme-accent hover:bg-theme-hover transition-transform duration-150 active:scale-90 cursor-pointer"
                         title="Sao chép câu ví dụ"
                         aria-label="Sao chép câu ví dụ"
                       >
@@ -354,7 +419,7 @@ export default function CardShuffleDeck({
                 e.stopPropagation();
                 onViewCard(card);
               }}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover text-xs font-semibold inline-flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.97] cursor-pointer"
             >
               <Eye className="w-3.5 h-3.5" />
               <span>Xem chi tiết</span>
@@ -368,7 +433,7 @@ export default function CardShuffleDeck({
                   e.stopPropagation();
                   onStartSentenceReview('VI_TO_JA', [card], true, true);
                 }}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-theme-base-alt hover:bg-theme-hover border border-theme-subtle text-theme-primary text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-theme-base-alt hover:bg-theme-hover border border-theme-subtle text-theme-primary text-xs font-medium inline-flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.97] cursor-pointer"
                 title="Luyện dịch câu này"
               >
                 <Brain className="w-3.5 h-3.5 text-theme-accent" />
@@ -381,7 +446,7 @@ export default function CardShuffleDeck({
             <button
               type="button"
               onClick={(e) => onCopyWord(e, card.kanji || card.reading, `deck-word-${card.id}`)}
-              className="min-w-[36px] min-h-[36px] p-2 rounded-lg text-theme-muted hover:text-theme-accent hover:bg-theme-hover transition-colors cursor-pointer inline-flex items-center justify-center"
+              className="min-w-[36px] min-h-[36px] p-2 rounded-lg text-theme-muted hover:text-theme-accent hover:bg-theme-hover transition-transform duration-150 active:scale-90 cursor-pointer inline-flex items-center justify-center"
               title="Sao chép từ"
               aria-label="Sao chép từ"
             >
@@ -399,7 +464,7 @@ export default function CardShuffleDeck({
                   e.stopPropagation();
                   onEditCard(card);
                 }}
-                className="min-w-[36px] min-h-[36px] p-2 rounded-lg text-theme-muted hover:text-theme-accent hover:bg-theme-hover transition-colors cursor-pointer inline-flex items-center justify-center"
+                className="min-w-[36px] min-h-[36px] p-2 rounded-lg text-theme-muted hover:text-theme-accent hover:bg-theme-hover transition-transform duration-150 active:scale-90 cursor-pointer inline-flex items-center justify-center"
                 title="Chỉnh sửa từ"
                 aria-label="Chỉnh sửa từ"
               >
@@ -414,7 +479,7 @@ export default function CardShuffleDeck({
                   e.stopPropagation();
                   onDeleteCard(card);
                 }}
-                className="min-w-[36px] min-h-[36px] p-2 rounded-lg text-theme-muted hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer inline-flex items-center justify-center"
+                className="min-w-[36px] min-h-[36px] p-2 rounded-lg text-theme-muted hover:text-red-500 hover:bg-red-500/10 transition-transform duration-150 active:scale-90 cursor-pointer inline-flex items-center justify-center"
                 title="Xóa thẻ"
                 aria-label="Xóa thẻ"
               >
@@ -427,6 +492,11 @@ export default function CardShuffleDeck({
     );
   };
 
+  const fanStepX = isNarrow ? 9 : 15;
+  const fanStepY = isNarrow ? 4 : 5;
+  const fanStepRotate = isNarrow ? 2.2 : 3.0;
+  const flingX = isNarrow ? -135 : -215;
+
   return (
     <div
       ref={stageRef}
@@ -437,59 +507,69 @@ export default function CardShuffleDeck({
     >
       {/* Fanned Card Shuffle Deck Stage */}
       <div className="relative w-full max-w-[540px] mx-auto pt-3 pb-10 sm:pb-12 px-2 sm:px-6 overflow-visible">
-        <div className="relative w-full h-[430px] sm:h-[470px]">
-          {/* Departing Cards (Bottom-Left Fling & Smooth Tuck Behind Stack) */}
+        <div
+          className="relative w-full h-[430px] sm:h-[470px]"
+          style={{ perspective: 1400 }}
+        >
+          {/* Departing Cards: Two-stage continuous iOS spring (fling out -> tuck behind) */}
           {departingCards.map((item, idx) => {
-            const isNarrow = typeof window !== 'undefined' && window.innerWidth < 640;
             const rearDepth = Math.min(VISIBLE_DEPTH - 1, Math.max(1, total - 1));
-            const rearX = rearDepth * (isNarrow ? 9 : 16);
-            const rearY = rearDepth * 5;
-            const rearRotate = rearDepth * (isNarrow ? 2.4 : 3.2);
-            const rearScale = 1 - rearDepth * 0.045;
-            const flingX = isNarrow ? -145 : -230;
+            const rearX = rearDepth * fanStepX;
+            const rearY = rearDepth * fanStepY;
+            const rearRotate = rearDepth * fanStepRotate;
+            const rearScale = 1 - rearDepth * 0.042;
+            const isTucking = item.phase === 'tuck';
 
             return (
               <motion.div
                 key={`depart-${item.uid}`}
                 aria-hidden="true"
                 initial={{
-                  x: 0,
-                  y: 0,
-                  rotate: 0,
-                  scale: 1,
+                  x: item.startX,
+                  y: item.startY,
+                  rotate: item.startRotate,
+                  scale: item.startScale,
                   opacity: 1,
-                  zIndex: 60 + idx,
                 }}
-                animate={{
-                  x: [0, flingX, rearX],
-                  y: [0, 56, rearY],
-                  rotate: [0, -18, rearRotate],
-                  scale: [1, 0.92, rearScale],
-                  opacity: [1, 0.96, total > VISIBLE_DEPTH ? 0 : 0.55],
-                  zIndex: [60 + idx, 60 + idx, 4],
-                }}
-                transition={{
-                  duration: 0.52,
-                  times: [0, 0.44, 1],
-                  ease: [0.22, 1, 0.36, 1],
-                }}
+                animate={
+                  isTucking
+                    ? {
+                        x: rearX,
+                        y: rearY,
+                        rotate: rearRotate,
+                        scale: rearScale,
+                        opacity: total > VISIBLE_DEPTH ? 0 : 0.52,
+                      }
+                    : {
+                        x: flingX,
+                        y: 44,
+                        rotate: -15,
+                        scale: 0.94,
+                        opacity: 0.98,
+                      }
+                }
+                transition={isTucking ? IOS_TUCK_TRANSITION : IOS_FLING_TRANSITION}
                 className="pointer-events-none absolute inset-0 rounded-2xl bg-theme-panel border border-theme-subtle shadow-xl overflow-hidden"
-                style={{ transformOrigin: 'bottom left' }}
+                style={{
+                  zIndex: isTucking ? 4 : 60 + idx,
+                  transformOrigin: 'center bottom',
+                  willChange: 'transform, opacity',
+                }}
               >
                 {renderCardContent(item.card, item.displayIndex, false)}
               </motion.div>
             );
           })}
 
-          {/* Active Fanned Stack */}
+          {/* Active Fanned Stack (Outer handles silky spring stack transitions; Inner handles live gesture drag) */}
           {renderSlots.map(({ card, depth, idx }) => {
-            const isNarrow = typeof window !== 'undefined' && window.innerWidth < 640;
             const isFront = depth === 0;
-            const targetX = depth * (isNarrow ? 9 : 16);
-            const targetY = depth * 5;
-            const targetRotate = depth * (isNarrow ? 2.4 : 3.2);
-            const targetScale = 1 - depth * 0.045;
-            const targetOpacity = Math.max(0.45, 1 - depth * 0.14);
+            const targetX = depth * fanStepX;
+            const targetY = depth * fanStepY;
+            const targetRotate = depth * fanStepRotate;
+            const targetScale = 1 - depth * 0.042;
+            const isBeingFlungBehind = !isFront && departingCards.some((item) => item.card.id === card.id);
+            const targetOpacity = isBeingFlungBehind ? 0 : Math.max(0.46, 1 - depth * 0.135);
             const isIncomingPrev = isFront && incomingPrevId?.startsWith(`${card.id}-`);
 
             return (
@@ -498,17 +578,15 @@ export default function CardShuffleDeck({
                 style={{
                   zIndex: isFront ? 50 : 40 - depth * 8,
                   transformOrigin: 'center bottom',
-                  ...(isFront && !prefersReducedMotion
-                    ? { x: dragX, y: dragY, rotate: dragRotate, scale: dragScale }
-                    : {}),
+                  willChange: 'transform, opacity',
                 }}
                 initial={
                   isIncomingPrev && !prefersReducedMotion
                     ? {
-                        x: -220,
-                        y: 48,
-                        rotate: -16,
-                        scale: 0.92,
+                        x: flingX * 0.78,
+                        y: 34,
+                        rotate: -12,
+                        scale: 0.94,
                         opacity: 0.85,
                       }
                     : false
@@ -520,30 +598,42 @@ export default function CardShuffleDeck({
                   scale: targetScale,
                   opacity: targetOpacity,
                 }}
-                transition={{
-                  type: 'spring',
-                  stiffness: 310,
-                  damping: 26,
-                  mass: 0.85,
-                }}
-                drag={isFront && total > 1 && !prefersReducedMotion ? true : false}
-                dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
-                dragElastic={0.45}
-                onDragStart={() => setIsDragging(true)}
-                onDragEnd={handleDragEnd}
-                whileDrag={{ cursor: 'grabbing' }}
+                transition={IOS_STACK_SPRING}
                 onClick={() => {
                   if (!isFront && total > 1) {
                     onChangeIndex(idx);
                   }
                 }}
-                className={`absolute inset-0 rounded-2xl bg-theme-panel border overflow-hidden transition-colors ${
-                  isFront
-                    ? 'border-theme-strong/60 shadow-2xl shadow-black/15 dark:shadow-black/50 cursor-grab active:cursor-grabbing'
-                    : 'border-theme-subtle shadow-md cursor-pointer hover:border-theme-accent/45'
-                }`}
+                className="absolute inset-0"
               >
-                {renderCardContent(card, idx, isFront)}
+                <motion.div
+                  style={
+                    isFront && !prefersReducedMotion
+                      ? {
+                          x: dragX,
+                          y: dragY,
+                          rotate: dragRotate,
+                          scale: dragScale,
+                          transformOrigin: 'center bottom',
+                          willChange: 'transform',
+                        }
+                      : undefined
+                  }
+                  drag={isFront && total > 1 && !prefersReducedMotion}
+                  dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+                  dragElastic={0.38}
+                  dragTransition={{ bounceStiffness: 340, bounceDamping: 28 }}
+                  onDragStart={() => setIsDragging(true)}
+                  onDragEnd={handleDragEnd}
+                  whileDrag={{ cursor: 'grabbing' }}
+                  className={`w-full h-full rounded-2xl bg-theme-panel border overflow-hidden transition-colors duration-200 ${
+                    isFront
+                      ? 'border-theme-strong/60 shadow-[0_20px_44px_-14px_rgba(0,0,0,0.2)] dark:shadow-[0_24px_52px_-14px_rgba(0,0,0,0.62)] cursor-grab active:cursor-grabbing'
+                      : 'border-theme-subtle shadow-md cursor-pointer hover:border-theme-accent/45'
+                  }`}
+                >
+                  {renderCardContent(card, idx, isFront)}
+                </motion.div>
               </motion.div>
             );
           })}
@@ -558,7 +648,7 @@ export default function CardShuffleDeck({
               type="button"
               onClick={goPrev}
               disabled={total <= 1}
-              className="min-h-[40px] px-3.5 py-2 rounded-lg bg-theme-base-alt hover:bg-theme-hover border border-theme-subtle text-theme-primary disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[40px] px-3.5 py-2 rounded-lg bg-theme-base-alt hover:bg-theme-hover border border-theme-subtle text-theme-primary disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0"
               title="Thẻ trước (Phím mũi tên trái)"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -567,9 +657,9 @@ export default function CardShuffleDeck({
 
             <button
               type="button"
-              onClick={goNext}
+              onClick={() => goNext(false)}
               disabled={total <= 1}
-              className="min-h-[40px] px-3.5 py-2 rounded-lg bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[40px] px-3.5 py-2 rounded-lg bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0"
               title="Xào sang thẻ kế tiếp (Phím mũi tên phải hoặc kéo thẻ)"
             >
               <span>Tiếp</span>
@@ -582,7 +672,7 @@ export default function CardShuffleDeck({
               type="button"
               onClick={isShuffled ? onResetOrder : onShuffleOrder}
               disabled={total <= 1}
-              className={`min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 ${
                 isShuffled
                   ? 'bg-theme-accent/15 text-theme-accent border-theme-accent/40'
                   : 'bg-theme-base-alt hover:bg-theme-hover text-theme-primary border-theme-subtle'
@@ -597,7 +687,7 @@ export default function CardShuffleDeck({
               type="button"
               onClick={() => setIsAutoPlay((prev) => !prev)}
               disabled={total <= 1}
-              className={`min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 ${
                 isAutoPlay
                   ? 'bg-theme-accent text-theme-inverted border-theme-accent'
                   : 'bg-theme-base-alt hover:bg-theme-hover text-theme-primary border-theme-subtle'
