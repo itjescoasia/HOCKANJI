@@ -165,13 +165,13 @@ export const THEME_OPTIONS: ThemeOption[] = [
   },
   {
     id: 'hybrid',
-    name: 'Nền sáng thẻ tối (Light-Dark Hybrid)',
+    name: 'Nền sáng dịu thẻ than êm (Light-Dark Hybrid)',
     badge: 'Mixed Theme',
-    description: 'Giao diện tổng thể sáng thanh thoát kết hợp các thẻ nội dung nền tối tương phản cao',
-    bgHex: '#e7ecf3',
-    panelHex: '#161c28',
-    textHex: '#f1f5f9',
-    accentHex: '#76d0ff',
+    description: 'Nền xám đá ấm không chói kết hợp các thẻ xám than dịu mắt theo chuẩn WCAG 2.2 AAA',
+    bgHex: '#d9d4cb',
+    panelHex: '#303641',
+    textHex: '#f5f3ee',
+    accentHex: '#f7d68a',
   },
   {
     id: 'charcoal',
@@ -1431,9 +1431,8 @@ export default function App() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="theme-selection-title"
-            aria-describedby="theme-selection-desc"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl bg-theme-panel border-2 border-theme-strong rounded-2xl shadow-2xl p-4 sm:p-6 flex flex-col max-h-[85dvh] overflow-hidden"
+            className="w-full max-w-lg bg-theme-panel border-2 border-theme-strong rounded-2xl shadow-2xl p-4 sm:p-5 flex flex-col max-h-[85dvh] overflow-hidden"
           >
             {/* Header */}
             <div className="flex items-center justify-between pb-3 mb-3 border-b border-theme-subtle shrink-0 gap-2">
@@ -1441,17 +1440,9 @@ export default function App() {
                 <div className="p-2 rounded-xl bg-theme-accent/15 border border-theme-accent/40 text-theme-accent shrink-0" aria-hidden="true">
                   <Palette className="w-5 h-5" />
                 </div>
-                <div className="min-w-0">
-                  <h3 id="theme-selection-title" className="text-sm sm:text-base font-bold text-theme-primary flex items-center gap-2 flex-wrap">
-                    <span>Chế độ màu nền &amp; Bảo vệ mắt</span>
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-theme-accent/15 text-theme-accent border border-theme-accent/40">
-                      WCAG 2.2 AAA
-                    </span>
-                  </h3>
-                  <p id="theme-selection-desc" className="text-xs text-theme-muted mt-0.5">
-                    Chọn bảng màu chuẩn tương phản cao, bảo vệ mắt và hỗ trợ điều hướng bàn phím
-                  </p>
-                </div>
+                <h3 id="theme-selection-title" className="text-sm sm:text-base font-bold text-theme-primary truncate">
+                  Chế độ màu nền &amp; Bảo vệ mắt
+                </h3>
               </div>
               <button
                 id="btn-close-theme-menu"
@@ -1469,7 +1460,7 @@ export default function App() {
             <div
               role="radiogroup"
               aria-labelledby="theme-selection-title"
-              className="overflow-y-auto space-y-2.5 sm:space-y-0 sm:grid sm:grid-cols-2 sm:gap-3 p-1 custom-scrollbar my-1"
+              className="overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-0.5 custom-scrollbar"
             >
               {THEME_OPTIONS.map((opt, idx) => {
                 const isSelected = theme === opt.id;
@@ -1495,92 +1486,68 @@ export default function App() {
                     aria-checked={isSelected}
                     onClick={() => setTheme(opt.id)}
                     onKeyDown={handleRadioKeyDown}
-                    className={`w-full min-h-[44px] text-left p-3.5 rounded-xl border-2 transition-all flex flex-col justify-between gap-2 cursor-pointer relative ${
+                    className={`w-full min-h-[56px] text-left px-3 py-2.5 rounded-xl border-2 transition-all flex items-center justify-between gap-2.5 cursor-pointer ${
                       isSelected
                         ? 'border-theme-accent bg-theme-accent/15 shadow-sm'
                         : 'border-theme-strong bg-theme-base/60 hover:border-theme-accent hover:bg-theme-hover'
                     }`}
                   >
-                    <div className="flex items-center justify-between w-full gap-2">
-                      {/* Swatch & Preview */}
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        {opt.id === 'hybrid' ? (
-                          <div
-                            aria-hidden="true"
-                            className="w-9 h-9 rounded-lg border-2 border-theme-strong shrink-0 p-1 flex items-center justify-center shadow-xs"
-                            style={{ backgroundColor: opt.bgHex }}
-                          >
-                            <span
-                              className="w-full h-full rounded-[5px] flex items-center justify-center font-serif text-xs font-bold"
-                              style={{ backgroundColor: opt.panelHex, color: opt.textHex }}
-                            >
-                              漢
-                            </span>
-                          </div>
-                        ) : (
-                          <div
-                            aria-hidden="true"
-                            className="w-9 h-9 rounded-lg border-2 border-theme-strong shrink-0 flex items-center justify-center font-serif text-sm font-bold shadow-xs"
-                            style={{ backgroundColor: opt.bgHex, color: opt.textHex }}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {opt.id === 'hybrid' ? (
+                        <div
+                          aria-hidden="true"
+                          className="w-9 h-9 rounded-lg border-2 border-theme-strong shrink-0 p-1 flex items-center justify-center shadow-xs"
+                          style={{ backgroundColor: opt.bgHex }}
+                        >
+                          <span
+                            className="w-full h-full rounded-[5px] flex items-center justify-center font-serif text-xs font-bold"
+                            style={{ backgroundColor: opt.panelHex, color: opt.textHex }}
                           >
                             漢
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-theme-primary break-words leading-snug">
-                            {opt.name.split(' (')[0]}
-                          </div>
-                          {opt.name.includes('(') && (
-                            <div className="text-[11px] text-theme-muted break-words leading-tight">
-                              ({opt.name.split('(')[1]}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {isSelected ? (
-                        <div aria-hidden="true" className="w-6 h-6 rounded-full bg-theme-accent text-theme-inverted flex items-center justify-center shrink-0 shadow-xs">
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                        </div>
-                      ) : (
-                        <div aria-hidden="true" className="w-6 h-6 rounded-full border-2 border-theme-strong shrink-0 bg-theme-panel" />
-                      )}
-                    </div>
-
-                    {/* Badge & Description */}
-                    <div className="w-full">
-                      {opt.badge && (
-                        <div className="mb-1.5">
-                          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md tracking-wide inline-block border ${
-                            opt.badge.includes('Khuyên dùng')
-                              ? 'bg-theme-panel text-theme-success border-theme-success/60'
-                              : 'bg-theme-panel text-theme-accent border-theme-accent/60'
-                          }`}>
-                            {opt.badge}
                           </span>
                         </div>
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className="w-9 h-9 rounded-lg border-2 border-theme-strong shrink-0 flex items-center justify-center font-serif text-sm font-bold shadow-xs"
+                          style={{ backgroundColor: opt.bgHex, color: opt.textHex }}
+                        >
+                          漢
+                        </div>
                       )}
-                      <p className="text-xs text-theme-muted leading-snug">
-                        {opt.description}
-                      </p>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-theme-primary break-words leading-snug">
+                          {opt.name.split(' (')[0]}
+                        </div>
+                        {opt.name.includes('(') && (
+                          <div className="text-[11px] text-theme-muted break-words leading-tight">
+                            ({opt.name.split('(')[1]}
+                          </div>
+                        )}
+                      </div>
                     </div>
+
+                    {isSelected ? (
+                      <div aria-hidden="true" className="w-5 h-5 rounded-full bg-theme-accent text-theme-inverted flex items-center justify-center shrink-0 shadow-xs">
+                        <Check className="w-3 h-3 stroke-[3]" />
+                      </div>
+                    ) : (
+                      <div aria-hidden="true" className="w-5 h-5 rounded-full border-2 border-theme-strong shrink-0 bg-theme-panel" />
+                    )}
                   </button>
                 );
               })}
             </div>
 
             {/* Footer */}
-            <div className="pt-3 mt-2 border-t border-theme-subtle flex items-center justify-between shrink-0 gap-3">
-              <span className="text-xs text-theme-muted hidden sm:inline">
-                Đã tự động lưu lựa chọn của bạn
-              </span>
+            <div className="pt-3 mt-3 border-t border-theme-subtle flex items-center justify-end shrink-0">
               <button
                 id="btn-apply-theme"
                 type="button"
                 onClick={() => setIsThemeMenuOpen(false)}
-                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-theme-accent text-theme-inverted font-bold text-xs uppercase tracking-wider rounded-lg hover:bg-theme-accent-hover transition-colors cursor-pointer shadow-xs ml-auto"
+                className="w-full sm:w-auto min-h-[42px] px-5 py-2 bg-theme-accent text-theme-inverted font-bold text-xs uppercase tracking-wider rounded-lg hover:bg-theme-accent-hover transition-colors cursor-pointer shadow-xs"
               >
-                Áp dụng &amp; Đóng
+                Xong
               </button>
             </div>
           </div>

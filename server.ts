@@ -8,7 +8,7 @@ import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import OpenAI from 'openai';
 import Groq from 'groq-sdk';
 import { jsonrepair } from 'jsonrepair';
@@ -49,38 +49,104 @@ async function startServer() {
     }
   }));
 
+  const GEMINI_FREE_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
   const modelCooldownMap = new Map<string, { until: number; quotaType: 'daily' | 'minute' }>();
 
-  async function generateGeminiContentWithFallback(ai: GoogleGenAI, promptText: string): Promise<string> {
-    const candidateModels = [
-      'gemini-4-hydrogen',
+  function parseQuotaCooldownInfo(err: any): { quotaType: 'daily' | 'minute'; cooldownMs: number } {
+    const rawParts = [
+      err?.message || '',
+      typeof err?.body === 'string' ? err.body : '',
+      err?.errorDetails ? JSON.stringify(err.errorDetails) : '',
+      String(err || '')
     ];
+    const combined = rawParts.join(' ');
+    const lower = combined.toLowerCase();
+
+    const retryMatch = combined.match(/retry\s+in\s+(\d+(?:\.\d+)?)s/i) || combined.match(/"retryDelay"\s*:\s*"(\d+)s"/i);
+    const retrySec = retryMatch ? Math.ceil(parseFloat(retryMatch[1])) : 0;
+
+    const hasMinuteSignal = /perminute|per_minute|per minute|\brpm\b|\btpm\b|requests_per_minute|tokens_per_minute/.test(lower);
+    const hasDailySignal = /perday|per_day|per day|\brpd\b|requests_per_day/.test(lower);
+
+    // "FreeTier" appears in BOTH per-minute and per-day Google quota strings; only treat as daily when daily signal or no minute/retry signal.
+    const isDaily = hasDailySignal && !hasMinuteSignal
+      ? true
+      : hasMinuteSignal
+        ? false
+        : retrySec > 0 && retrySec <= 120
+          ? false
+          : true;
+
+    const cooldownMs = isDaily
+      ? 15 * 60 * 1000
+      : Math.min(Math.max((retrySec || 60) * 1000, 15 * 1000), 75 * 1000);
+
+    return { quotaType: isDaily ? 'daily' : 'minute', cooldownMs };
+  }
+
+  function buildQuotaErrorFromCooldowns(): any {
+    const now = Date.now();
+    const activeCooldowns = GEMINI_FREE_MODELS
+      .map(m => ({ model: m, entry: modelCooldownMap.get(m) }))
+      .filter((x): x is { model: (typeof GEMINI_FREE_MODELS)[number]; entry: { until: number; quotaType: 'daily' | 'minute' } } =>
+        Boolean(x.entry && now < x.entry.until)
+      );
+
+    const minuteEntries = activeCooldowns.filter(x => x.entry.quotaType === 'minute');
+    if (minuteEntries.length > 0) {
+      const earliestUntil = Math.min(...minuteEntries.map(x => x.entry.until));
+      const retryAfterSeconds = Math.max(5, Math.ceil((earliestUntil - now) / 1000));
+      const err: any = new Error(
+        `Đã chạm giới hạn tốc độ phút (${minuteEntries.map(x => x.model).join(', ')}). Hệ thống có thể tự đợi ${retryAfterSeconds} giây rồi chạy tiếp.`
+      );
+      err.status = 429;
+      err.quotaType = 'minute';
+      err.retryAfterSeconds = retryAfterSeconds;
+      err.model = minuteEntries[0].model;
+      return err;
+    }
+
+    const err: any = new Error(
+      'Đã hết hạn mức ngày của các model miễn phí (gemini-4-hydrogen & gemini-3.1-flash-lite). Các từ đã làm xong đã được lưu để chạy tiếp sau.'
+    );
+    err.status = 429;
+    err.quotaType = 'daily';
+    err.model = 'gemini-4-hydrogen / gemini-3.1-flash-lite';
+    return err;
+  }
+
+  async function generateGeminiContentWithMeta(
+    ai: GoogleGenAI,
+    promptText: string
+  ): Promise<{ text: string; modelUsed: string }> {
     let lastErr: any = null;
+    let sawQuota = false;
     const now = Date.now();
 
-    for (const model of candidateModels) {
+    for (const model of GEMINI_FREE_MODELS) {
       const cooldown = modelCooldownMap.get(model);
       if (cooldown && now < cooldown.until) {
-        const cooldownErr: any = new Error(
-          cooldown.quotaType === 'daily'
-            ? 'Đã hết hạn mức ngày của gemini-4-hydrogen (429). Hệ thống đã dừng — các từ đã làm xong đã được lưu để hôm sau chạy tiếp.'
-            : 'Đã chạm giới hạn tốc độ phút của gemini-4-hydrogen (429). Vui lòng đợi khoảng 1 phút rồi chạy tiếp.'
-        );
-        cooldownErr.status = 429;
-        cooldownErr.quotaType = cooldown.quotaType;
-        throw cooldownErr;
+        sawQuota = true;
+        continue;
       }
+
+      const thinkingLevel = model === 'gemini-3.1-flash-lite'
+        ? ThinkingLevel.MINIMAL
+        : ThinkingLevel.LOW;
 
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const response = await ai.models.generateContent({
             model,
             contents: promptText,
-            config: { responseMimeType: 'application/json' }
+            config: {
+              responseMimeType: 'application/json',
+              thinkingConfig: { thinkingLevel }
+            }
           });
           if (response && response.text) {
             modelCooldownMap.delete(model);
-            return response.text;
+            return { text: response.text, modelUsed: model };
           }
         } catch (err: any) {
           lastErr = err;
@@ -95,39 +161,139 @@ async function startServer() {
           }
 
           if (isQuota) {
-            const isDailyQuota = errMsg.includes('PerDay') || errMsg.includes('FreeTier');
-            const quotaType: 'daily' | 'minute' = isDailyQuota ? 'daily' : 'minute';
+            sawQuota = true;
+            const { quotaType, cooldownMs } = parseQuotaCooldownInfo(err);
             modelCooldownMap.set(model, {
-              until: Date.now() + (isDailyQuota ? 15 * 60 * 1000 : 60 * 1000),
+              until: Date.now() + cooldownMs,
               quotaType
             });
-            err.status = 429;
-            err.quotaType = quotaType;
-            throw err;
+            // Move immediately to fallback model (e.g. gemini-3.1-flash-lite)
+            break;
           }
 
           if (is503) {
             if (attempt === 0) {
-              await new Promise(r => setTimeout(r, 1200));
+              await new Promise(r => setTimeout(r, 900));
               continue;
             }
-            err.status = 503;
-            throw err;
+            // Try fallback model on persistent 503
+            break;
           }
 
           if (attempt === 0) {
-            await new Promise(r => setTimeout(r, 600));
+            await new Promise(r => setTimeout(r, 500));
           }
         }
       }
     }
+
+    if (sawQuota) {
+      throw buildQuotaErrorFromCooldowns();
+    }
     if (!lastErr) {
-      const cooldownErr: any = new Error('Đã hết hạn mức của gemini-4-hydrogen (429). Hệ thống đã dừng — các từ đã làm xong đã được lưu để hôm sau chạy tiếp.');
-      cooldownErr.status = 429;
-      cooldownErr.quotaType = 'daily';
-      throw cooldownErr;
+      throw buildQuotaErrorFromCooldowns();
     }
     throw lastErr;
+  }
+
+  async function generateGeminiContentWithFallback(ai: GoogleGenAI, promptText: string): Promise<string> {
+    const { text } = await generateGeminiContentWithMeta(ai, promptText);
+    return text;
+  }
+
+  function parseJsonFlexible(rawText: string): any {
+    const cleaned = rawText.replace(/^\s*```json\s*/i, '').replace(/\s*```\s*$/i, '').trim();
+    try {
+      return JSON.parse(cleaned);
+    } catch {
+      try {
+        return JSON.parse(jsonrepair(cleaned));
+      } catch (e2) {
+        const startObj = cleaned.indexOf('{');
+        const endObj = cleaned.lastIndexOf('}');
+        if (startObj !== -1 && endObj !== -1 && endObj > startObj) {
+          return JSON.parse(jsonrepair(cleaned.substring(startObj, endObj + 1)));
+        }
+        const startArr = cleaned.indexOf('[');
+        const endArr = cleaned.lastIndexOf(']');
+        if (startArr !== -1 && endArr !== -1 && endArr > startArr) {
+          return JSON.parse(jsonrepair(cleaned.substring(startArr, endArr + 1)));
+        }
+        throw e2;
+      }
+    }
+  }
+
+  function normalizeVocabEntry(parsedData: any, fallbackWord: string) {
+    if (!parsedData || typeof parsedData !== 'object') return null;
+
+    if (Array.isArray(parsedData.forms)) {
+      parsedData.forms = parsedData.forms.map((f: any) => ({
+        id: f.id || crypto.randomUUID(),
+        name: f.name || '',
+        value: f.value || '',
+        reading: f.reading || '',
+        romaji: f.romaji || '',
+        meaning: f.meaning || ''
+      }));
+    } else {
+      parsedData.forms = [];
+    }
+
+    if (Array.isArray(parsedData.examples)) {
+      parsedData.examples = parsedData.examples.map((ex: any) => ({
+        id: ex.id || crypto.randomUUID(),
+        sentence: ex.sentence || '',
+        furigana: ex.furigana || '',
+        reading: ex.reading || '',
+        romaji: ex.romaji || '',
+        translation: ex.translation || ''
+      }));
+    } else {
+      parsedData.examples = [];
+    }
+
+    const cleanWord = String(fallbackWord || '').trim();
+    if (!parsedData.kanji) {
+      parsedData.kanji = cleanWord;
+    }
+
+    const checkKanji = String(parsedData.kanji || cleanWord).trim();
+    const checkReading = String(parsedData.reading || '').trim();
+    if (checkKanji === '乾かす' || checkReading === 'かわかす' || checkKanji.endsWith('かす') || checkKanji === '沸かす' || checkKanji === '冷やす') {
+      if (parsedData.wordType?.startsWith('Động từ')) {
+        if (!parsedData.wordType.includes('Tha động từ') && !parsedData.wordType.includes('Tự động từ')) {
+          parsedData.wordType = `${parsedData.wordType} (Tha động từ)`;
+        }
+      } else if (!parsedData.wordType) {
+        parsedData.wordType = 'Động từ nhóm I (Tha động từ)';
+      }
+    } else if (checkKanji === '乾く' || checkReading === 'かわく' || checkKanji === '沸く') {
+      if (parsedData.wordType?.startsWith('Động từ')) {
+        if (!parsedData.wordType.includes('Tha động từ') && !parsedData.wordType.includes('Tự động từ')) {
+          parsedData.wordType = `${parsedData.wordType} (Tự động từ)`;
+        }
+      } else if (!parsedData.wordType) {
+        parsedData.wordType = 'Động từ nhóm I (Tự động từ)';
+      }
+    } else if (checkKanji === '寝る' || checkReading === 'ねる') {
+      if (!parsedData.wordType || parsedData.wordType === 'Động từ') {
+        parsedData.wordType = 'Động từ nhóm II (Tự động từ)';
+      } else if (!parsedData.wordType.includes('Tha động từ') && !parsedData.wordType.includes('Tự động từ')) {
+        parsedData.wordType = `${parsedData.wordType} (Tự động từ)`;
+      }
+    }
+
+    parsedData.forms = ensureCompleteForms({
+      word: parsedData.kanji || cleanWord,
+      reading: parsedData.reading,
+      romaji: parsedData.romaji,
+      meaning: parsedData.meaning,
+      wordType: parsedData.wordType,
+      forms: parsedData.forms
+    });
+
+    return parsedData;
   }
 
   app.post('/api/generate-vocab', async (req, res) => {
@@ -243,9 +409,9 @@ Vui lòng trả về thông tin dưới dạng JSON hợp lệ, tuân thủ đú
 }`;
       
       let text = '';
+      let modelUsed = 'gemini-4-hydrogen';
       let success = false;
-      let lastError = null;
-      let geminiHitQuota = false;
+      let lastError: any = null;
       if (process.env.GEMINI_API_KEY && !success) {
         try {
           const ai = new GoogleGenAI({
@@ -256,17 +422,17 @@ Vui lòng trả về thông tin dưới dạng JSON hợp lệ, tuân thủ đú
               }
             }
           });
-          text = await generateGeminiContentWithFallback(ai, prompt);
+          const resMeta = await generateGeminiContentWithMeta(ai, prompt);
+          text = resMeta.text;
+          modelUsed = resMeta.modelUsed;
           success = true;
         } catch (e: any) {
           e.provider = 'Gemini';
           lastError = e;
-          const rawMsg = e?.message || String(e || '');
-          geminiHitQuota = e?.status === 429 || rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('Quota exceeded') || rawMsg.includes('rate limit');
         }
       }
 
-      if (process.env.OPENAI_API_KEY && !success && !geminiHitQuota) {
+      if (process.env.OPENAI_API_KEY && !success) {
         try {
           const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
           const chatCompletion = await openai.chat.completions.create({
@@ -275,6 +441,7 @@ Vui lòng trả về thông tin dưới dạng JSON hợp lệ, tuân thủ đú
             response_format: { type: "json_object" },
           });
           text = chatCompletion.choices[0]?.message?.content || '';
+          modelUsed = 'gpt-4o-mini';
           success = true;
         } catch (e: any) {
           e.provider = 'OpenAI';
@@ -282,7 +449,7 @@ Vui lòng trả về thông tin dưới dạng JSON hợp lệ, tuân thủ đú
           if (!e.message.includes('429')) console.error('OpenAI failed:', e.message);
         }
       }
-      if (process.env.GROQ_API_KEY && !success && !geminiHitQuota) {
+      if (process.env.GROQ_API_KEY && !success) {
         try {
           const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
           const chatCompletion = await groq.chat.completions.create({
@@ -291,6 +458,7 @@ Vui lòng trả về thông tin dưới dạng JSON hợp lệ, tuân thủ đú
             response_format: { type: "json_object" },
           });
           text = chatCompletion.choices[0]?.message?.content || '';
+          modelUsed = 'llama-3.3-70b-versatile';
           success = true;
         } catch (e: any) {
           e.provider = 'Groq';
@@ -301,19 +469,21 @@ Vui lòng trả về thông tin dưới dạng JSON hợp lệ, tuân thủ đú
 
       if (!success) {
         const rawMsg = lastError?.message || String(lastError || 'Không thể kết nối AI');
-        const isQuota = geminiHitQuota || lastError?.status === 429 || rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('Quota exceeded') || rawMsg.includes('rate limit');
+        const isQuota = lastError?.status === 429 || rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('Quota exceeded') || rawMsg.includes('rate limit');
         const isAuth = lastError?.status === 403 || lastError?.status === 401 || rawMsg.includes('PERMISSION_DENIED') || rawMsg.includes('API_KEY_INVALID');
         const is503 = lastError?.status === 503 || rawMsg.includes('503') || rawMsg.includes('high demand') || rawMsg.includes('UNAVAILABLE');
 
         if (isQuota) {
           const isMinute = lastError?.quotaType === 'minute';
+          const retryAfterSeconds = lastError?.retryAfterSeconds || (isMinute ? 60 : undefined);
           return res.status(429).json({
             error: isMinute
-              ? 'Đã chạm giới hạn tốc độ của gemini-4-hydrogen (429). Hệ thống đã dừng — đợi khoảng 1 phút hoặc hôm sau chạy tiếp nhé.'
-              : 'Đã hết hạn mức của gemini-4-hydrogen (429). Hệ thống đã dừng — các từ đã làm xong đã được lưu để hôm sau chạy tiếp.',
+              ? `Đã chạm giới hạn tốc độ phút (${lastError?.model || 'Gemini'}). Đợi khoảng ${retryAfterSeconds || 60} giây để hệ thống tự chạy tiếp.`
+              : 'Đã hết hạn mức ngày của các model miễn phí (429). Các từ đã làm xong đã được lưu — bạn có thể kiểm tra/nâng cấp API Key trả phí trong Settings > Secrets để tăng hạn mức.',
             code: 'QUOTA_EXHAUSTED',
-            model: 'gemini-4-hydrogen',
-            quotaType: lastError?.quotaType || 'daily'
+            model: lastError?.model || 'gemini-4-hydrogen',
+            quotaType: lastError?.quotaType || 'daily',
+            retryAfterSeconds
           });
         }
         if (isAuth) {
@@ -334,92 +504,10 @@ Vui lòng trả về thông tin dưới dạng JSON hợp lệ, tuân thủ đú
         });
       }
 
-      let parsedData: any = null;
-      text = text.replace(/^\s*```json\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-      try {
-        parsedData = JSON.parse(text);
-      } catch (e) {
-        try {
-          parsedData = JSON.parse(jsonrepair(text));
-        } catch (e2) {
-          const start = text.indexOf('{');
-          const end = text.lastIndexOf('}');
-          if (start !== -1 && end !== -1) {
-            parsedData = JSON.parse(jsonrepair(text.substring(start, end + 1)));
-          } else {
-            throw e2;
-          }
-        }
-      }
-
+      const parsedData = normalizeVocabEntry(parseJsonFlexible(text), String(word || ''));
       if (parsedData) {
-        // Guarantee UUIDs for forms
-        if (Array.isArray(parsedData.forms)) {
-          parsedData.forms = parsedData.forms.map((f: any) => ({
-            id: f.id || crypto.randomUUID(),
-            name: f.name || '',
-            value: f.value || '',
-            reading: f.reading || '',
-            romaji: f.romaji || '',
-            meaning: f.meaning || ''
-          }));
-        } else {
-          parsedData.forms = [];
-        }
-
-        // Guarantee UUIDs for examples
-        if (Array.isArray(parsedData.examples)) {
-          parsedData.examples = parsedData.examples.map((ex: any) => ({
-            id: ex.id || crypto.randomUUID(),
-            sentence: ex.sentence || '',
-            furigana: ex.furigana || '',
-            reading: ex.reading || '',
-            romaji: ex.romaji || '',
-            translation: ex.translation || ''
-          }));
-        }
-
-        // Specific guarantee for transitivity and complete forms (including 寝なかった, 眠らなかった, 朝だ, etc.)
-        const cleanWord = String(word || '').trim();
-
-        // Guarantee transitivity detection for verbs (especially 乾かす, 乾く, 寝る, etc.)
-        const checkKanji = String(parsedData.kanji || cleanWord).trim();
-        const checkReading = String(parsedData.reading || '').trim();
-        if (checkKanji === '乾かす' || checkReading === 'かわかす' || checkKanji.endsWith('かす') || checkKanji === '沸かす' || checkKanji === '冷やす') {
-          if (parsedData.wordType?.startsWith('Động từ')) {
-            if (!parsedData.wordType.includes('Tha động từ') && !parsedData.wordType.includes('Tự động từ')) {
-              parsedData.wordType = `${parsedData.wordType} (Tha động từ)`;
-            }
-          } else if (!parsedData.wordType) {
-            parsedData.wordType = 'Động từ nhóm I (Tha động từ)';
-          }
-        } else if (checkKanji === '乾く' || checkReading === 'かわく' || checkKanji === '沸く') {
-          if (parsedData.wordType?.startsWith('Động từ')) {
-            if (!parsedData.wordType.includes('Tha động từ') && !parsedData.wordType.includes('Tự động từ')) {
-              parsedData.wordType = `${parsedData.wordType} (Tự động từ)`;
-            }
-          } else if (!parsedData.wordType) {
-            parsedData.wordType = 'Động từ nhóm I (Tự động từ)';
-          }
-        } else if (checkKanji === '寝る' || checkReading === 'ねる') {
-          if (!parsedData.wordType || parsedData.wordType === 'Động từ') {
-            parsedData.wordType = 'Động từ nhóm II (Tự động từ)';
-          } else if (!parsedData.wordType.includes('Tha động từ') && !parsedData.wordType.includes('Tự động từ')) {
-            parsedData.wordType = `${parsedData.wordType} (Tự động từ)`;
-          }
-        }
-
-        // Comprehensive & robust guarantee for ALL forms (especially 寝なかった for 寝る, 眠らなかった for 眠る, 朝だ for 朝, etc.)
-        parsedData.forms = ensureCompleteForms({
-          word: parsedData.kanji || cleanWord,
-          reading: parsedData.reading,
-          romaji: parsedData.romaji,
-          meaning: parsedData.meaning,
-          wordType: parsedData.wordType,
-          forms: parsedData.forms
-        });
+        parsedData._modelUsed = modelUsed;
       }
-
       res.json(parsedData);
     } catch (error: any) {
       let errorMsg = error?.message || 'Failed to generate vocabulary data';
@@ -427,14 +515,212 @@ Vui lòng trả về thông tin dưới dạng JSON hợp lệ, tuân thủ đú
       const is503 = error?.status === 503 || errorMsg.includes('503') || errorMsg.includes('high demand') || errorMsg.includes('UNAVAILABLE');
       if (isQuota) {
         return res.status(429).json({
-          error: 'Đã hết hạn mức gọi AI (429). Vui lòng đợi hoặc kiểm tra API Key / gói trả phí trong Settings > Secrets.',
-          code: 'QUOTA_EXHAUSTED'
+          error: 'Đã hết hạn mức gọi AI (429). Vui lòng đợi hoặc kiểm tra API Key trong Settings > Secrets.',
+          code: 'QUOTA_EXHAUSTED',
+          quotaType: error?.quotaType || 'daily',
+          retryAfterSeconds: error?.retryAfterSeconds
         });
       }
       if (is503) {
         return res.status(503).json({
           error: 'Hệ thống AI đang quá tải, vui lòng thử lại sau ít phút (503).',
           code: 'UNAVAILABLE'
+        });
+      }
+      res.status(500).json({ error: errorMsg, code: 'AI_FAILED' });
+    }
+  });
+
+  app.post('/api/generate-vocab-batch', async (req, res) => {
+    try {
+      const rawWords = Array.isArray(req.body?.words) ? req.body.words : [];
+      const words: string[] = rawWords
+        .map((w: any) => String(w || '').trim())
+        .filter(Boolean)
+        .slice(0, 5);
+
+      if (words.length === 0) {
+        return res.status(400).json({ error: 'Danh sách từ vựng trống.' });
+      }
+
+      if (!process.env.GEMINI_API_KEY && !process.env.OPENAI_API_KEY && !process.env.GROQ_API_KEY) {
+        return res.status(500).json({ error: 'API_KEY is missing. Vui lòng thiết lập GEMINI_API_KEY, OPENAI_API_KEY hoặc GROQ_API_KEY trong Settings.' });
+      }
+
+      const wordsListText = words.map((w, idx) => `${idx + 1}. "${w}"`).join('\n');
+      const prompt = `Bạn là chuyên gia ngôn ngữ tiếng Nhật. Hãy phân tích ĐỒNG THỜI ${words.length} từ vựng/ngữ pháp tiếng Nhật dưới đây trong MỘT phản hồi JSON duy nhất để tiết kiệm lượt gọi API.
+
+DANH SÁCH TỪ CẦN PHÂN TÍCH (giữ đúng thứ tự):
+${wordsListText}
+
+QUY TẮC BẮT BUỘC (chỉ dùng văn bản thuần túy, KHÔNG dùng Markdown):
+1. "kanji": Giữ nguyên chính xác từng từ đầu vào ở danh sách trên.
+2. "reading": Cách đọc Hiragana chuẩn của từ.
+3. "romaji": Cách đọc Romaji tương ứng.
+4. "sinoVietnamese": Âm Hán Việt của TẤT CẢ chữ Hán có trong từ (bắt buộc nếu có Kanji; để trống nếu thuần Hiragana/Katakana).
+5. "meaning": Nghĩa tiếng Việt ngắn gọn, chính xác.
+6. "kanjiExplanation": Nếu từ có Kanji, giải thích ngắn gọn cấu tạo bộ thủ / ý nghĩa từng chữ Hán. Nếu không có Kanji thì để trống.
+7. "wordType": CHỌN 1 GIÁ TRỊ: 'Danh từ', 'Động từ nhóm I (Tha động từ)', 'Động từ nhóm I (Tự động từ)', 'Động từ nhóm I', 'Động từ nhóm II (Tha động từ)', 'Động từ nhóm II (Tự động từ)', 'Động từ nhóm II', 'Động từ nhóm III (Tha động từ)', 'Động từ nhóm III (Tự động từ)', 'Động từ nhóm III', 'Tính từ i', 'Tính từ na', 'Trạng từ', 'Ngữ pháp', 'Khác'. Với động từ, BẮT BUỘC ghi rõ Tha động từ hoặc Tự động từ nếu xác định được.
+8. "forms": Mảng các thể chia cơ bản quan trọng (hệ thống backend sẽ bổ sung nốt các biến thể chuẩn cho Động từ/Tính từ/Danh từ, nhưng với thể đặc biệt hoặc dạng đã chia như Thể lịch sự, Thể て, Thể ない, Thể quá khứ た, Thể khả năng, Thể bị động, Thể sai khiến, ~たい, [Danh từ]だ... hãy điền đầy đủ { name, value, reading, romaji, meaning }).
+9. "examples": Mỗi từ BẮT BUỘC tạo 8 đến 10 câu ví dụ tự nhiên, đúng ngữ pháp, xếp từ dễ đến khó, có chủ ngữ và ngữ cảnh rõ ràng. Mỗi ví dụ gồm { sentence, furigana (dạng 漢字[かんじ]), reading, romaji, translation }.
+
+Trả về JSON hợp lệ theo đúng cấu trúc:
+{
+  "items": [
+    {
+      "kanji": "từ gốc đầu vào",
+      "reading": "...",
+      "romaji": "...",
+      "sinoVietnamese": "...",
+      "meaning": "...",
+      "kanjiExplanation": "...",
+      "wordType": "...",
+      "forms": [
+        { "name": "...", "value": "...", "reading": "...", "romaji": "...", "meaning": "..." }
+      ],
+      "examples": [
+        { "sentence": "...", "furigana": "...", "reading": "...", "romaji": "...", "translation": "..." }
+      ]
+    }
+  ]
+}`;
+
+      let text = '';
+      let modelUsed = 'gemini-4-hydrogen';
+      let success = false;
+      let lastError: any = null;
+
+      if (process.env.GEMINI_API_KEY && !success) {
+        try {
+          const ai = new GoogleGenAI({
+            apiKey: process.env.GEMINI_API_KEY,
+            httpOptions: {
+              headers: {
+                'User-Agent': 'aistudio-build'
+              }
+            }
+          });
+          const resMeta = await generateGeminiContentWithMeta(ai, prompt);
+          text = resMeta.text;
+          modelUsed = resMeta.modelUsed;
+          success = true;
+        } catch (e: any) {
+          e.provider = 'Gemini';
+          lastError = e;
+        }
+      }
+
+      if (process.env.OPENAI_API_KEY && !success) {
+        try {
+          const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+          const chatCompletion = await openai.chat.completions.create({
+            messages: [{ role: 'user', content: prompt }],
+            model: 'gpt-4o-mini',
+            response_format: { type: 'json_object' }
+          });
+          text = chatCompletion.choices[0]?.message?.content || '';
+          modelUsed = 'gpt-4o-mini';
+          success = true;
+        } catch (e: any) {
+          e.provider = 'OpenAI';
+          lastError = e;
+        }
+      }
+
+      if (process.env.GROQ_API_KEY && !success) {
+        try {
+          const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+          const chatCompletion = await groq.chat.completions.create({
+            messages: [{ role: 'user', content: prompt }],
+            model: 'llama-3.3-70b-versatile',
+            response_format: { type: 'json_object' }
+          });
+          text = chatCompletion.choices[0]?.message?.content || '';
+          modelUsed = 'llama-3.3-70b-versatile';
+          success = true;
+        } catch (e: any) {
+          e.provider = 'Groq';
+          lastError = e;
+        }
+      }
+
+      if (!success) {
+        const rawMsg = lastError?.message || String(lastError || 'Không thể kết nối AI');
+        const isQuota = lastError?.status === 429 || rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('Quota exceeded') || rawMsg.includes('rate limit');
+        const isAuth = lastError?.status === 403 || lastError?.status === 401 || rawMsg.includes('PERMISSION_DENIED') || rawMsg.includes('API_KEY_INVALID');
+        const is503 = lastError?.status === 503 || rawMsg.includes('503') || rawMsg.includes('high demand') || rawMsg.includes('UNAVAILABLE');
+
+        if (isQuota) {
+          const isMinute = lastError?.quotaType === 'minute';
+          const retryAfterSeconds = lastError?.retryAfterSeconds || (isMinute ? 60 : undefined);
+          return res.status(429).json({
+            error: isMinute
+              ? `Đã chạm giới hạn tốc độ phút (${lastError?.model || 'Gemini'}). Đợi khoảng ${retryAfterSeconds || 60} giây để chạy tiếp.`
+              : 'Đã hết hạn mức ngày của các model miễn phí (429). Các từ đã làm xong đã được lưu — bạn có thể kiểm tra/nâng cấp API Key trả phí trong Settings > Secrets để có hạn mức cao hơn.',
+            code: 'QUOTA_EXHAUSTED',
+            model: lastError?.model || 'gemini-4-hydrogen',
+            quotaType: lastError?.quotaType || 'daily',
+            retryAfterSeconds
+          });
+        }
+        if (isAuth) {
+          return res.status(403).json({
+            error: 'API Key không hợp lệ hoặc không có quyền truy cập. Vui lòng kiểm tra Settings > Secrets.',
+            code: 'API_KEY_ERROR'
+          });
+        }
+        if (is503) {
+          return res.status(503).json({
+            error: 'Hệ thống AI đang quá tải, vui lòng thử lại sau ít phút (503).',
+            code: 'UNAVAILABLE'
+          });
+        }
+        return res.status(500).json({
+          error: 'Không thể lấy dữ liệu hàng loạt từ AI lúc này. Vui lòng thử lại sau.',
+          code: 'AI_FAILED'
+        });
+      }
+
+      const parsed = parseJsonFlexible(text);
+      const rawItems = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.items)
+          ? parsed.items
+          : Array.isArray(parsed?.results)
+            ? parsed.results
+            : [];
+
+      const usedIndices = new Set<number>();
+      const normalizedByWord = words.map((w, idx) => {
+        // Prefer exact match on kanji
+        let matchedIdx = rawItems.findIndex((it: any, rIdx: number) =>
+          !usedIndices.has(rIdx) && String(it?.kanji || '').trim() === w
+        );
+        // Fallback to positional index if available and unused
+        if (matchedIdx === -1 && !usedIndices.has(idx) && rawItems[idx]) {
+          matchedIdx = idx;
+        }
+        if (matchedIdx === -1) {
+          return { word: w, data: null };
+        }
+        usedIndices.add(matchedIdx);
+        const normalized = normalizeVocabEntry(rawItems[matchedIdx], w);
+        return { word: w, data: normalized };
+      });
+
+      res.json({
+        items: normalizedByWord,
+        modelUsed
+      });
+    } catch (error: any) {
+      const errorMsg = error?.message || 'Failed to generate batch vocabulary data';
+      const isQuota = error?.status === 429 || errorMsg.includes('429') || errorMsg.includes('RESOURCE_EXHAUSTED') || errorMsg.includes('Quota exceeded');
+      if (isQuota) {
+        return res.status(429).json({
+          error: 'Đã hết hạn mức gọi AI (429). Vui lòng đợi hoặc kiểm tra API Key trong Settings > Secrets.',
+          code: 'QUOTA_EXHAUSTED',
+          quotaType: error?.quotaType || 'daily',
+          retryAfterSeconds: error?.retryAfterSeconds
         });
       }
       res.status(500).json({ error: errorMsg, code: 'AI_FAILED' });

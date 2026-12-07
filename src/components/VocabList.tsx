@@ -416,6 +416,8 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
     currentWord: string;
     finished: boolean;
     stoppedByQuota?: boolean;
+    activeModel?: string;
+    waitingSeconds?: number;
     errorMessage?: string;
   }>({ total: 0, current: 0, succeeded: 0, failed: 0, currentWord: '', finished: false, stoppedByQuota: false });
   const stopBatchRef = useRef(false);
@@ -465,7 +467,18 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
   const openBatchModal = () => {
     setBatchScope(missingDataCards.length > 0 ? 'missing' : 'never_ai');
     setBatchLimit('all');
-    setBatchProgress({ total: 0, current: 0, succeeded: 0, failed: 0, currentWord: '', finished: false, stoppedByQuota: false, errorMessage: undefined });
+    setBatchProgress({
+      total: 0,
+      current: 0,
+      succeeded: 0,
+      failed: 0,
+      currentWord: '',
+      finished: false,
+      stoppedByQuota: false,
+      activeModel: undefined,
+      waitingSeconds: undefined,
+      errorMessage: undefined
+    });
     setIsStoppingBatch(false);
     setShowBatchModal(true);
   };
@@ -496,6 +509,9 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
           const fatalErr: any = new Error((data && data.error) || 'Lỗi lấy dữ liệu từ AI');
           fatalErr.status = res.status;
           fatalErr.code = data?.code;
+          fatalErr.quotaType = data?.quotaType;
+          fatalErr.retryAfterSeconds = data?.retryAfterSeconds;
+          fatalErr.model = data?.model;
           throw fatalErr;
         }
       } catch (fetchErr: any) {
@@ -513,7 +529,114 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
     const err: any = new Error((data && data.error) || 'Lỗi lấy dữ liệu từ AI');
     err.status = res?.status || 500;
     err.code = data?.code;
+    err.quotaType = data?.quotaType;
+    err.retryAfterSeconds = data?.retryAfterSeconds;
     throw err;
+  };
+
+  const fetchVocabBatchFromAI = async (wordsToQuery: string[]): Promise<{ items: Array<{ word: string; data: any }>; modelUsed?: string }> => {
+    let res: Response | null = null;
+    let data: any = null;
+
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        res = await fetch(getApiEndpoint('/api/generate-vocab-batch'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ words: wordsToQuery })
+        });
+        const parsed = await safeFetchJson(res);
+        data = parsed.data || { error: parsed.error };
+        if (parsed.ok && Array.isArray(data?.items)) {
+          return { items: data.items, modelUsed: data.modelUsed };
+        }
+        if (res.status === 429 || res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
+          const fatalErr: any = new Error((data && data.error) || 'Lỗi lấy dữ liệu từ AI');
+          fatalErr.status = res.status;
+          fatalErr.code = data?.code;
+          fatalErr.quotaType = data?.quotaType;
+          fatalErr.retryAfterSeconds = data?.retryAfterSeconds;
+          fatalErr.model = data?.model;
+          throw fatalErr;
+        }
+      } catch (fetchErr: any) {
+        if (fetchErr?.status === 429 || fetchErr?.status === 400 || fetchErr?.status === 401 || fetchErr?.status === 403 || fetchErr?.status === 404) {
+          throw fetchErr;
+        }
+        if (attempt === 2) throw fetchErr;
+      }
+
+      if (attempt < 2) {
+        await new Promise(r => setTimeout(r, 900));
+      }
+    }
+
+    const err: any = new Error((data && data.error) || 'Lỗi lấy dữ liệu hàng loạt từ AI');
+    err.status = res?.status || 500;
+    err.code = data?.code;
+    err.quotaType = data?.quotaType;
+    err.retryAfterSeconds = data?.retryAfterSeconds;
+    throw err;
+  };
+
+  const applyAiResultToCard = async (card: KanjiCard, wordToQuery: string, data: any) => {
+    if (!onUpdate) return;
+    const existingForms = card.forms || [];
+    let incomingForms = Array.isArray(data.forms)
+      ? data.forms.map((f: any) => {
+          const prevMatch = existingForms.find(
+            (ef) => (ef.name && f.name && ef.name === f.name) || (ef.value && f.value && ef.value === f.value)
+          );
+          return {
+            ...f,
+            id: prevMatch?.id || f.id || crypto.randomUUID(),
+            ...(prevMatch?.audioUrl ? { audioUrl: prevMatch.audioUrl, hasAudio: true } : {}),
+          };
+        })
+      : existingForms;
+
+    incomingForms = ensureCompleteForms({
+      word: wordToQuery || data.kanji || '',
+      reading: card.reading?.trim() || data.reading || '',
+      romaji: card.romaji?.trim() || data.romaji || '',
+      meaning: card.meaning?.trim() || data.meaning || '',
+      wordType: card.wordType?.trim() || data.wordType || '',
+      forms: incomingForms
+    });
+
+    const existingExamples = card.examples || [];
+    const incomingExamples =
+      Array.isArray(data.examples) && data.examples.length > 0
+        ? data.examples.map((ex: any) => {
+            const prevMatch = existingExamples.find(
+              (ee) => ee.sentence && ex.sentence && ee.sentence.trim() === ex.sentence.trim()
+            );
+            return {
+              ...(prevMatch || {}),
+              ...ex,
+              id: prevMatch?.id || ex.id || crypto.randomUUID(),
+              ...(prevMatch?.audioUrl ? { audioUrl: prevMatch.audioUrl, hasAudio: true } : {}),
+            };
+          })
+        : existingExamples;
+
+    const updates: Partial<KanjiCard> = {
+      reading: card.reading?.trim() ? card.reading : (data.reading ?? card.reading ?? ''),
+      romaji: card.romaji?.trim() ? card.romaji : (data.romaji ?? card.romaji ?? ''),
+      meaning: card.meaning?.trim() ? card.meaning : (data.meaning ?? card.meaning ?? ''),
+      sinoVietnamese: card.sinoVietnamese?.trim()
+        ? card.sinoVietnamese
+        : (data.sinoVietnamese ?? card.sinoVietnamese ?? ''),
+      kanjiExplanation: card.kanjiExplanation?.trim()
+        ? card.kanjiExplanation
+        : (data.kanjiExplanation ?? card.kanjiExplanation ?? ''),
+      wordType: card.wordType?.trim() ? card.wordType : (data.wordType ?? card.wordType ?? ''),
+      forms: incomingForms,
+      examples: incomingExamples,
+      aiAutoFilledAt: Date.now()
+    };
+
+    await onUpdate(card.id, updates);
   };
 
   const runBatchAutoFillAI = async () => {
@@ -525,6 +648,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
       return;
     }
 
+    const CHUNK_SIZE = 5; // 5 từ trong 1 lượt gọi API giúp tăng gấp ~5 lần số từ mỗi ngày
     stopBatchRef.current = false;
     setIsStoppingBatch(false);
     setIsBatchRunning(true);
@@ -536,147 +660,184 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
       currentWord: queue[0].kanji || queue[0].reading || '',
       finished: false,
       stoppedByQuota: false,
+      activeModel: 'gemini-4-hydrogen',
+      waitingSeconds: undefined,
       errorMessage: undefined
     });
 
     let succeeded = 0;
     let failed = 0;
+    let processedCount = 0;
     let consecutiveErrors = 0;
+    let minuteWaitsUsed = 0;
     let stoppedByQuota = false;
+    let activeModel = 'gemini-4-hydrogen';
     let fatalErrorMsg: string | undefined;
 
-    for (let i = 0; i < queue.length; i++) {
+    for (let startIdx = 0; startIdx < queue.length; startIdx += CHUNK_SIZE) {
       if (stopBatchRef.current) break;
-      const card = queue[i];
-      const wordToQuery = (card.kanji || card.reading || '').trim();
-      setBatchProgress({
-        total: queue.length,
-        current: i + 1,
-        succeeded,
-        failed,
-        currentWord: wordToQuery,
-        finished: false,
-        stoppedByQuota: false,
-        errorMessage: undefined
-      });
 
-      if (!wordToQuery) {
-        failed++;
-        continue;
-      }
-
-      try {
-        const data = await fetchVocabFromAI(wordToQuery);
-        consecutiveErrors = 0;
-
-        const existingForms = card.forms || [];
-        let incomingForms = Array.isArray(data.forms)
-          ? data.forms.map((f: any) => {
-              const prevMatch = existingForms.find(
-                (ef) => (ef.name && f.name && ef.name === f.name) || (ef.value && f.value && ef.value === f.value)
-              );
-              return {
-                ...f,
-                id: prevMatch?.id || f.id || crypto.randomUUID(),
-                ...(prevMatch?.audioUrl ? { audioUrl: prevMatch.audioUrl, hasAudio: true } : {}),
-              };
-            })
-          : existingForms;
-
-        incomingForms = ensureCompleteForms({
-          word: wordToQuery || data.kanji || '',
-          reading: card.reading?.trim() || data.reading || '',
-          romaji: card.romaji?.trim() || data.romaji || '',
-          meaning: card.meaning?.trim() || data.meaning || '',
-          wordType: card.wordType?.trim() || data.wordType || '',
-          forms: incomingForms
+      const chunkCards = queue.slice(startIdx, startIdx + CHUNK_SIZE);
+      const validEntries = chunkCards
+        .map(card => ({ card, word: (card.kanji || card.reading || '').trim() }))
+        .filter(item => {
+          if (!item.word) {
+            failed++;
+            processedCount++;
+            return false;
+          }
+          return true;
         });
 
-        const existingExamples = card.examples || [];
-        const incomingExamples =
-          Array.isArray(data.examples) && data.examples.length > 0
-            ? data.examples.map((ex: any) => {
-                const prevMatch = existingExamples.find(
-                  (ee) => ee.sentence && ex.sentence && ee.sentence.trim() === ex.sentence.trim()
-                );
-                return {
-                  ...(prevMatch || {}),
-                  ...ex,
-                  id: prevMatch?.id || ex.id || crypto.randomUUID(),
-                  ...(prevMatch?.audioUrl ? { audioUrl: prevMatch.audioUrl, hasAudio: true } : {}),
-                };
-              })
-            : existingExamples;
+      if (validEntries.length === 0) continue;
 
-        const updates: Partial<KanjiCard> = {
-          reading: card.reading?.trim() ? card.reading : (data.reading ?? card.reading ?? ''),
-          romaji: card.romaji?.trim() ? card.romaji : (data.romaji ?? card.romaji ?? ''),
-          meaning: card.meaning?.trim() ? card.meaning : (data.meaning ?? card.meaning ?? ''),
-          sinoVietnamese: card.sinoVietnamese?.trim()
-            ? card.sinoVietnamese
-            : (data.sinoVietnamese ?? card.sinoVietnamese ?? ''),
-          kanjiExplanation: card.kanjiExplanation?.trim()
-            ? card.kanjiExplanation
-            : (data.kanjiExplanation ?? card.kanjiExplanation ?? ''),
-          wordType: card.wordType?.trim() ? card.wordType : (data.wordType ?? card.wordType ?? ''),
-          forms: incomingForms,
-          examples: incomingExamples,
-          aiAutoFilledAt: Date.now()
-        };
-
-        await onUpdate(card.id, updates);
-        succeeded++;
-      } catch (err: any) {
-        const isQuota = err?.status === 429 || err?.code === 'QUOTA_EXHAUSTED';
-        const isAuth = err?.status === 403 || err?.status === 401 || err?.code === 'API_KEY_ERROR';
-
-        if (isQuota) {
-          stoppedByQuota = true;
-          fatalErrorMsg = err?.message || 'Đã hết hạn mức của gemini-4-hydrogen. Hệ thống đã dừng — các từ đã làm xong đã được lưu để hôm sau chạy tiếp.';
-          setBatchProgress({
-            total: queue.length,
-            current: i,
-            succeeded,
-            failed,
-            currentWord: wordToQuery,
-            finished: false,
-            stoppedByQuota: true,
-            errorMessage: fatalErrorMsg
-          });
-          break;
-        }
-
-        failed++;
-        consecutiveErrors++;
-        if (isAuth || consecutiveErrors >= 3) {
-          fatalErrorMsg = err?.message || 'Đã tạm dừng do AI gặp lỗi kết nối.';
-          setBatchProgress({
-            total: queue.length,
-            current: i + 1,
-            succeeded,
-            failed,
-            currentWord: wordToQuery,
-            finished: false,
-            stoppedByQuota: false,
-            errorMessage: fatalErrorMsg
-          });
-          break;
-        }
-      }
-
+      const chunkPreviewLabel = validEntries.map(v => v.word).join(', ');
       setBatchProgress({
         total: queue.length,
-        current: i + 1,
+        current: processedCount,
         succeeded,
         failed,
-        currentWord: wordToQuery,
+        currentWord: chunkPreviewLabel,
         finished: false,
         stoppedByQuota: false,
+        activeModel,
+        waitingSeconds: undefined,
         errorMessage: undefined
       });
 
-      if (i < queue.length - 1 && !stopBatchRef.current) {
-        await new Promise(r => setTimeout(r, 600));
+      let chunkResult: { items: Array<{ word: string; data: any }>; modelUsed?: string } | null = null;
+      let chunkDone = false;
+
+      while (!chunkDone && !stopBatchRef.current) {
+        try {
+          chunkResult = await fetchVocabBatchFromAI(validEntries.map(v => v.word));
+          if (chunkResult.modelUsed) activeModel = chunkResult.modelUsed;
+          consecutiveErrors = 0;
+          chunkDone = true;
+        } catch (err: any) {
+          const isQuota = err?.status === 429 || err?.code === 'QUOTA_EXHAUSTED';
+          const isAuth = err?.status === 403 || err?.status === 401 || err?.code === 'API_KEY_ERROR';
+
+          if (isQuota && err?.quotaType === 'minute' && minuteWaitsUsed < 3) {
+            minuteWaitsUsed++;
+            const waitSec = Math.min(Math.max(Number(err?.retryAfterSeconds) || 60, 15), 75);
+            for (let secLeft = waitSec; secLeft > 0; secLeft--) {
+              if (stopBatchRef.current) break;
+              setBatchProgress({
+                total: queue.length,
+                current: processedCount,
+                succeeded,
+                failed,
+                currentWord: chunkPreviewLabel,
+                finished: false,
+                stoppedByQuota: false,
+                activeModel,
+                waitingSeconds: secLeft,
+                errorMessage: undefined
+              });
+              await new Promise(r => setTimeout(r, 1000));
+            }
+            setBatchProgress(prev => ({ ...prev, waitingSeconds: undefined }));
+            continue;
+          }
+
+          if (isQuota) {
+            stoppedByQuota = true;
+            fatalErrorMsg =
+              err?.message ||
+              'Đã hết hạn mức ngày của các model miễn phí (429). Các từ đã làm xong đã được lưu để chạy tiếp sau.';
+            setBatchProgress({
+              total: queue.length,
+              current: processedCount,
+              succeeded,
+              failed,
+              currentWord: chunkPreviewLabel,
+              finished: false,
+              stoppedByQuota: true,
+              activeModel,
+              waitingSeconds: undefined,
+              errorMessage: fatalErrorMsg
+            });
+            break;
+          }
+
+          consecutiveErrors++;
+          if (isAuth || consecutiveErrors >= 3) {
+            fatalErrorMsg = err?.message || 'Đã tạm dừng do AI gặp lỗi kết nối.';
+            setBatchProgress({
+              total: queue.length,
+              current: processedCount,
+              succeeded,
+              failed,
+              currentWord: chunkPreviewLabel,
+              finished: false,
+              stoppedByQuota: false,
+              activeModel,
+              waitingSeconds: undefined,
+              errorMessage: fatalErrorMsg
+            });
+            break;
+          }
+
+          // Fallback: if batch parse failed transiently, mark this chunk skipped and continue
+          failed += validEntries.length;
+          processedCount += validEntries.length;
+          chunkDone = true;
+        }
+      }
+
+      if (stoppedByQuota || fatalErrorMsg || stopBatchRef.current) break;
+
+      if (chunkResult) {
+        for (let idx = 0; idx < validEntries.length; idx++) {
+          if (stopBatchRef.current) break;
+          const { card, word } = validEntries[idx];
+          let itemData = chunkResult.items[idx]?.data || chunkResult.items.find(it => it.word === word)?.data;
+
+          if (!itemData) {
+            try {
+              itemData = await fetchVocabFromAI(word);
+              if (itemData?._modelUsed) activeModel = itemData._modelUsed;
+            } catch (singleErr: any) {
+              const isQuota = singleErr?.status === 429 || singleErr?.code === 'QUOTA_EXHAUSTED';
+              if (isQuota) {
+                stoppedByQuota = true;
+                fatalErrorMsg = singleErr?.message || 'Đã hết hạn mức gọi AI (429).';
+                break;
+              }
+            }
+          }
+
+          if (itemData) {
+            try {
+              await applyAiResultToCard(card, word, itemData);
+              succeeded++;
+            } catch {
+              failed++;
+            }
+          } else {
+            failed++;
+          }
+          processedCount++;
+          setBatchProgress({
+            total: queue.length,
+            current: processedCount,
+            succeeded,
+            failed,
+            currentWord: word,
+            finished: false,
+            stoppedByQuota: false,
+            activeModel,
+            waitingSeconds: undefined,
+            errorMessage: undefined
+          });
+        }
+      }
+
+      if (stoppedByQuota || fatalErrorMsg) break;
+
+      if (startIdx + CHUNK_SIZE < queue.length && !stopBatchRef.current) {
+        await new Promise(r => setTimeout(r, 1500));
       }
     }
 
@@ -686,18 +847,21 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
     setIsBatchRunning(false);
     setBatchProgress(prev => ({
       ...prev,
+      current: processedCount,
       succeeded,
       failed,
       finished: true,
       stoppedByQuota,
+      activeModel,
+      waitingSeconds: undefined,
       errorMessage: fatalErrorMsg
     }));
 
     if (stoppedByQuota) {
       notify.info(
         succeeded > 0
-          ? `Đã lưu ${succeeded} từ bằng gemini-4-hydrogen và tạm dừng do hết hạn mức. Hôm sau bạn bấm chạy tiếp nhé!`
-          : 'Đã hết hạn mức gemini-4-hydrogen. Vui lòng đợi hoặc hôm sau chạy tiếp nhé!'
+          ? `Đã lưu ${succeeded} từ và tạm dừng do hết hạn mức ngày. Hôm sau bạn bấm chạy tiếp nhé!`
+          : 'Đã hết hạn mức ngày. Vui lòng đợi hoặc kiểm tra API Key trong Settings > Secrets.'
       );
     } else if (fatalErrorMsg) {
       notify.error(fatalErrorMsg);
@@ -1136,41 +1300,46 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
   };
 
   return (
-    <div className="max-w-5xl mx-auto py-4 sm:py-8 px-2 sm:px-4 w-full">
-      <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-3xl font-serif text-theme-primary font-bold mb-2 tracking-tight">Kho Từ Vựng</h2>
-          <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
-            <span className="text-theme-primary opacity-60 text-[11px] font-medium tracking-wide">
+    <div className="max-w-5xl mx-auto py-3 sm:py-5 px-2 sm:px-4 w-full">
+      <div className="mb-4 sm:mb-5 flex flex-col gap-3">
+        {/* Row 1: Title + Count & Action Buttons */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-baseline gap-3 flex-wrap">
+            <h2 className="text-2xl sm:text-3xl font-serif text-theme-primary font-bold tracking-tight whitespace-nowrap">
+              Kho Từ Vựng
+            </h2>
+            <span className="text-theme-primary opacity-65 text-xs font-medium tracking-wide">
               {hasActiveFilter ? `Hiển thị ${filteredDeck.length} / ${deck.length} từ` : `Tổng cộng ${deck.length} từ`}
             </span>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
             {hasActiveFilter && (
               <button
                 type="button"
                 onClick={handleClearAllFilters}
-                className="text-xs font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 rounded-lg transition-all flex items-center gap-1.5 border border-amber-500/30 cursor-pointer shadow-xs"
+                className="text-xs font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border border-amber-500/30 cursor-pointer shadow-xs"
                 title="Bấm để hiển thị lại toàn bộ từ vựng"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>Xem tất cả ({deck.length} từ)</span>
               </button>
             )}
-            <div className="h-4 w-px bg-theme-subtle hidden sm:block"></div>
             <button
               onClick={handleExport}
-              className="text-xs font-medium text-theme-primary/60 hover:text-theme-accent bg-theme-base-alt hover:bg-theme-hover px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border border-theme-subtle hover:border-theme-accent/30 shadow-sm cursor-pointer"
+              className="text-xs font-medium text-theme-primary/70 hover:text-theme-accent bg-theme-panel hover:bg-theme-hover px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border border-theme-subtle hover:border-theme-accent/30 shadow-xs cursor-pointer"
             >
-              <Download className="w-3 h-3" /> Xuất Excel
+              <Download className="w-3.5 h-3.5" /> Xuất Excel
             </button>
             {onUpdate && deck.length > 0 && (
               <button
                 type="button"
                 onClick={openBatchModal}
                 disabled={isBatchRunning}
-                className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border shadow-sm cursor-pointer ${
+                className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border shadow-xs cursor-pointer ${
                   missingDataCards.length > 0 || neverAiFilledCards.length > 0
                     ? 'bg-theme-accent/10 text-theme-accent border-theme-accent/30 hover:bg-theme-accent hover:text-theme-inverted'
-                    : 'bg-theme-base-alt text-theme-primary/65 border-theme-subtle hover:border-theme-accent/30 hover:text-theme-accent'
+                    : 'bg-theme-panel text-theme-primary/70 border-theme-subtle hover:border-theme-accent/30 hover:text-theme-accent'
                 }`}
                 title="Chạy AI tự động điền hàng loạt cho các từ chưa có dữ liệu hoặc chưa từng chạy AI"
               >
@@ -1184,13 +1353,15 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                 </span>
               </button>
             )}
-            {isAdmin && <button
-          onClick={() => fileInputRef.current?.click()}
-              disabled={isImporting}
-              className="text-xs font-medium text-theme-primary/60 hover:text-theme-accent bg-theme-base-alt hover:bg-theme-hover px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border border-theme-subtle hover:border-theme-accent/30 shadow-sm cursor-pointer"
-            >
-              <Upload className="w-3 h-3" /> {isImporting ? 'Đang Import...' : 'Nhập Excel'}
-            </button>}
+            {isAdmin && (
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isImporting}
+                className="text-xs font-medium text-theme-primary/70 hover:text-theme-accent bg-theme-panel hover:bg-theme-hover px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border border-theme-subtle hover:border-theme-accent/30 shadow-xs cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" /> {isImporting ? 'Đang Import...' : 'Nhập Excel'}
+              </button>
+            )}
             <input
               type="file"
               accept=".xlsx, .xls"
@@ -1200,37 +1371,19 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
             />
           </div>
         </div>
-        
-        <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-4 items-stretch sm:items-center w-full sm:w-auto">
-          <select
-            value={audioFilter}
-            onChange={(e) => { setAudioFilter(e.target.value as any); setCurrentPage(1); }}
-            className="px-4 py-2.5 bg-theme-panel border border-theme-subtle text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-accent/50 focus:border-theme-accent transition-all rounded-xl text-sm w-full sm:w-auto min-w-[160px] shadow-sm cursor-pointer hover:border-theme-accent/50"
-          >
-            <option value="all">Tất cả trạng thái MP3</option>
-            <option value="has_audio">Đã có MP3</option>
-            <option value="no_audio">Chưa có MP3</option>
-          </select>
-          <select
-            value={filterType}
-            onChange={(e) => { setFilterType(e.target.value); setCurrentPage(1); }}
-            className="px-4 py-2.5 bg-theme-panel border border-theme-subtle text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-accent/50 focus:border-theme-accent transition-all rounded-xl text-sm w-full sm:w-auto min-w-[160px] shadow-sm cursor-pointer hover:border-theme-accent/50"
-          >
-            <option value="all">Tất cả loại từ</option>
-            {uniqueWordTypes.map((type, idx) => (
-              <option key={idx} value={type}>{type}</option>
-            ))}
-          </select>
-          <div className="relative w-full sm:w-auto">
-            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-              <Search className="h-4 w-4 text-theme-accent opacity-50" />
+
+        {/* Row 2: Full-width Search & Filters */}
+        <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center w-full">
+          <div className="relative flex-1 min-w-0">
+            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+              <Search className="h-4 w-4 text-theme-accent opacity-55" />
             </div>
             <input
               type="text"
               placeholder="Tìm kiếm tiếng Việt (có/không dấu), Hán Việt, Kanji..."
               value={search}
               onChange={e => { setSearch(e.target.value); setCurrentPage(1); }}
-              className="pl-11 pr-9 py-2.5 bg-theme-panel border border-theme-subtle text-theme-primary w-full sm:w-80 md:w-96 focus:outline-none focus:ring-2 focus:ring-theme-accent/50 focus:border-theme-accent transition-all rounded-xl placeholder:text-theme-primary/40 text-sm shadow-sm hover:border-theme-accent/50"
+              className="pl-10 pr-9 py-2.5 bg-theme-panel border border-theme-subtle text-theme-primary w-full focus:outline-none focus:ring-2 focus:ring-theme-accent/50 focus:border-theme-accent transition-all rounded-xl placeholder:text-theme-primary/40 text-sm shadow-sm hover:border-theme-accent/50"
             />
             {search && (
               <button
@@ -1242,6 +1395,27 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                 <X className="w-4 h-4" />
               </button>
             )}
+          </div>
+          <div className="grid grid-cols-2 sm:flex gap-2.5 shrink-0">
+            <select
+              value={audioFilter}
+              onChange={(e) => { setAudioFilter(e.target.value as any); setCurrentPage(1); }}
+              className="px-3.5 py-2.5 bg-theme-panel border border-theme-subtle text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-accent/50 focus:border-theme-accent transition-all rounded-xl text-sm w-full sm:w-auto sm:min-w-[155px] shadow-sm cursor-pointer hover:border-theme-accent/50"
+            >
+              <option value="all">Tất cả trạng thái MP3</option>
+              <option value="has_audio">Đã có MP3</option>
+              <option value="no_audio">Chưa có MP3</option>
+            </select>
+            <select
+              value={filterType}
+              onChange={(e) => { setFilterType(e.target.value); setCurrentPage(1); }}
+              className="px-3.5 py-2.5 bg-theme-panel border border-theme-subtle text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-accent/50 focus:border-theme-accent transition-all rounded-xl text-sm w-full sm:w-auto sm:min-w-[155px] shadow-sm cursor-pointer hover:border-theme-accent/50"
+            >
+              <option value="all">Tất cả loại từ</option>
+              {uniqueWordTypes.map((type, idx) => (
+                <option key={idx} value={type}>{type}</option>
+              ))}
+            </select>
           </div>
         </div>
       </div>
@@ -2671,7 +2845,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                 <div className="min-w-0">
                   <h3 className="text-base font-bold text-theme-primary truncate">AI tự động điền hàng loạt</h3>
                   <p className="text-xs text-theme-primary/60 truncate">
-                    gemini-4-hydrogen • Đã xong {deck.length - neverAiFilledCards.length} / {deck.length} từ
+                    {batchProgress.activeModel || 'gemini-4-hydrogen'} • Gom 5 từ/lượt • Đã xong {deck.length - neverAiFilledCards.length} / {deck.length} từ
                   </p>
                 </div>
               </div>
@@ -2743,7 +2917,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                           </span>
                         </div>
                         <p className="text-xs text-theme-primary/65 mt-1 leading-relaxed">
-                          Chạy bổ sung đầy đủ các thể chia và 10 câu ví dụ cho mọi từ chưa được đánh dấu đã chạy AI tự động điền.
+                          Chạy bổ sung đầy đủ các thể chia và câu ví dụ cho mọi từ chưa được đánh dấu đã chạy AI tự động điền.
                         </p>
                       </div>
                     </label>
@@ -2753,7 +2927,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-theme-primary/80">Số từ mỗi lần chạy</span>
-                      <span className="text-theme-primary/55">Mỗi ngày làm 1 ít cũng được</span>
+                      <span className="text-theme-primary/55">Tối ưu 5 từ / 1 lượt gọi API</span>
                     </div>
                     <div className="grid grid-cols-4 gap-2">
                       {([10, 20, 50, 'all'] as const).map((limitOption) => (
@@ -2773,26 +2947,40 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                     </div>
                   </div>
 
-                  <div className="p-3 rounded-xl bg-theme-base-alt/70 border border-theme-subtle text-xs text-theme-primary/70 leading-relaxed">
-                    Dùng model <strong>gemini-4-hydrogen</strong>. Nếu hết hạn mức trong ngày, hệ thống tự dừng ngay và giữ nguyên file MP3, tiến trình SRS cùng các từ đã điền để hôm sau bạn chạy tiếp.
+                  <div className="p-3.5 rounded-xl bg-theme-base-alt/70 border border-theme-subtle text-xs text-theme-primary/75 leading-relaxed space-y-1.5">
+                    <p>
+                      <strong>Tiết kiệm hạn mức gấp 5 lần:</strong> Gom 5 từ/lượt gọi và tự dự phòng sang <strong>gemini-3.1-flash-lite</strong> nếu <strong>gemini-4-hydrogen</strong> chạm giới hạn.
+                    </p>
+                    <p className="text-theme-primary/60">
+                      Nếu chạm giới hạn phút, hệ thống tự đợi vài chục giây rồi chạy tiếp. Để mở rộng hạn mức ngày cao hơn gói miễn phí, chọn API Key có bật thanh toán trong <strong>Settings &gt; Secrets</strong>.
+                    </p>
                   </div>
                 </>
               ) : (
                 <div className="space-y-4 py-1">
-                  <div className="flex items-center justify-between text-xs font-semibold">
-                    <span className="text-theme-primary/80 flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                    <span className="text-theme-primary/80 flex items-center gap-2 min-w-0">
                       {isBatchRunning ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin text-theme-accent shrink-0" />
-                          <span>
-                            {isStoppingBatch ? 'Đang dừng sau từ hiện tại...' : `Đang xử lý: `}
-                            {!isStoppingBatch && <strong className="text-theme-accent font-serif text-sm">{batchProgress.currentWord}</strong>}
-                          </span>
-                        </>
+                        batchProgress.waitingSeconds ? (
+                          <>
+                            <Clock className="w-4 h-4 text-amber-500 shrink-0 animate-pulse" />
+                            <span className="text-amber-600 dark:text-amber-300 truncate">
+                              Chạm giới hạn phút — tự chạy tiếp sau <strong>{batchProgress.waitingSeconds}s</strong>
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin text-theme-accent shrink-0" />
+                            <span className="truncate">
+                              {isStoppingBatch ? 'Đang dừng sau lượt hiện tại...' : 'Đang xử lý: '}
+                              {!isStoppingBatch && <strong className="text-theme-accent font-serif text-sm">{batchProgress.currentWord}</strong>}
+                            </span>
+                          </>
+                        )
                       ) : batchProgress.stoppedByQuota ? (
                         <>
                           <Clock className="w-4 h-4 text-amber-500 shrink-0" />
-                          <span className="text-amber-700 dark:text-amber-300">Đã tạm dừng do hết hạn mức</span>
+                          <span className="text-amber-700 dark:text-amber-300">Đã tạm dừng do hết hạn mức ngày</span>
                         </>
                       ) : (
                         <>
@@ -2801,14 +2989,14 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                         </>
                       )}
                     </span>
-                    <span className="text-theme-accent font-bold tabular-nums">
+                    <span className="text-theme-accent font-bold tabular-nums shrink-0">
                       {batchProgress.current} / {batchProgress.total}
                     </span>
                   </div>
 
                   <div className="w-full h-2.5 bg-theme-base-alt border border-theme-subtle rounded-full overflow-hidden">
                     <div
-                      className={`h-full transition-all duration-300 ${batchProgress.stoppedByQuota ? 'bg-amber-500' : 'bg-theme-accent'}`}
+                      className={`h-full transition-all duration-300 ${batchProgress.stoppedByQuota || batchProgress.waitingSeconds ? 'bg-amber-500' : 'bg-theme-accent'}`}
                       style={{
                         width: `${batchProgress.total > 0 ? Math.min(100, Math.round((batchProgress.current / batchProgress.total) * 100)) : 0}%`
                       }}
@@ -2831,13 +3019,18 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                   </div>
                   {batchProgress.errorMessage && (
                     <div
-                      className={`p-3 rounded-xl border text-xs leading-relaxed ${
+                      className={`p-3 rounded-xl border text-xs leading-relaxed space-y-1.5 ${
                         batchProgress.stoppedByQuota
                           ? 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200'
                           : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300'
                       }`}
                     >
-                      {batchProgress.errorMessage}
+                      <p>{batchProgress.errorMessage}</p>
+                      {batchProgress.stoppedByQuota && (
+                        <p className="opacity-85">
+                          Mẹo tăng hạn mức: Nếu dùng khóa miễn phí, hạn mức ngày bị giới hạn theo dự án Google AI Studio. Bạn có thể chuyển sang API Key có bật thanh toán (Pay-as-you-go) trong <strong>Settings &gt; Secrets</strong> để xử lý hàng trăm từ mỗi ngày.
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
