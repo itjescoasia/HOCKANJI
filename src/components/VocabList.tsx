@@ -14,7 +14,7 @@ import {
 } from '../utils/stringUtils';
 import Markdown from 'react-markdown';
 import { KanjiCard, KanjiExample } from '../types';
-import { Eye, Trash2, Search, Upload, Download, Edit2, Check, X, Plus, Volume2, Brain, Sparkles, Loader2, CheckCircle2, Circle, Shuffle, Copy, Flame, Zap, Clock } from 'lucide-react';
+import { Eye, Trash2, Search, Upload, Download, Edit2, Check, X, Plus, Volume2, Brain, Sparkles, Loader2, CheckCircle2, Circle, Shuffle, Copy, Flame, Zap, Clock, Layers, LayoutList } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db, auth, storage } from '../lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -24,6 +24,7 @@ import { scoreKanjiCardMatch } from '../utils/searchMatcher';
 import { renderExampleHighlight, RelatedHighlight, HighlightProvider, HighlightVietnamese } from '../utils/highlight';
 import { toRomaji } from 'wanakana';
 import AudioUpload from './AudioUpload';
+import CardShuffleDeck from './CardShuffleDeck';
 import { 
   getVerbTransitivity, 
   getBaseWordType, 
@@ -191,6 +192,9 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
   const deferredSearch = React.useDeferredValue(search);
   const [filterType, setFilterType] = usePersistentState('app_vocablist_filterType', 'all');
   const [audioFilter, setAudioFilter] = usePersistentState<'all' | 'has_audio' | 'no_audio'>('app_vocablist_audioFilter', 'all');
+  const [viewMode, setViewMode] = usePersistentState<'deck' | 'table'>('app_vocablist_viewMode', 'deck');
+  const [deckActiveIndex, setDeckActiveIndex] = usePersistentState<number>('app_vocablist_deckIndex', 0);
+  const [shuffledOrderIds, setShuffledOrderIds] = useState<string[] | null>(null);
   const [currentPage, setCurrentPage] = usePersistentState('app_vocablist_currentPage', 1);
   const itemsPerPage = 10;
   const [isImporting, setIsImporting] = useState(false);
@@ -1214,14 +1218,64 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
     return scoredList.map(item => item.card);
   }, [deck, deferredSearch, filterType, audioFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredDeck.length / itemsPerPage));
+  const orderedFilteredDeck = React.useMemo(() => {
+    if (!shuffledOrderIds || shuffledOrderIds.length === 0) return filteredDeck;
+    const rankMap = new Map<string, number>();
+    shuffledOrderIds.forEach((id, idx) => rankMap.set(id, idx));
+    return [...filteredDeck].sort((a, b) => {
+      const ra = rankMap.get(a.id);
+      const rb = rankMap.get(b.id);
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return 0;
+    });
+  }, [filteredDeck, shuffledOrderIds]);
+
+  const handleShuffleDeck = () => {
+    if (filteredDeck.length <= 1) return;
+    const ids = filteredDeck.map(c => c.id);
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    setShuffledOrderIds(ids);
+    setDeckActiveIndex(0);
+    setCurrentPage(1);
+    notify.info('Đã xào ngẫu nhiên thứ tự bộ thẻ!');
+  };
+
+  const handleResetDeckOrder = () => {
+    setShuffledOrderIds(null);
+    setDeckActiveIndex(0);
+    setCurrentPage(1);
+  };
+
+  const totalPages = Math.max(1, Math.ceil(orderedFilteredDeck.length / itemsPerPage));
   const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+  const safeDeckActiveIndex = orderedFilteredDeck.length > 0
+    ? Math.min(Math.max(0, deckActiveIndex), orderedFilteredDeck.length - 1)
+    : 0;
 
   React.useEffect(() => {
     if (currentPage > totalPages) {
       setCurrentPage(1);
     }
   }, [currentPage, totalPages]);
+
+  React.useEffect(() => {
+    if (orderedFilteredDeck.length > 0 && deckActiveIndex >= orderedFilteredDeck.length) {
+      setDeckActiveIndex(0);
+    }
+  }, [orderedFilteredDeck.length, deckActiveIndex]);
+
+  const handleSelectDeckIndex = React.useCallback((idx: number) => {
+    setDeckActiveIndex(idx);
+    const targetPage = Math.floor(idx / itemsPerPage) + 1;
+    if (targetPage !== safeCurrentPage) {
+      setCurrentPage(targetPage);
+    }
+  }, [itemsPerPage, safeCurrentPage]);
 
   const hasActiveFilter = Boolean(search?.trim() || filterType !== 'all' || audioFilter !== 'all');
 
@@ -1230,6 +1284,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
     setFilterType('all');
     setAudioFilter('all');
     setCurrentPage(1);
+    setDeckActiveIndex(0);
   };
 
   const uniqueWordTypes = React.useMemo(() => {
@@ -1300,7 +1355,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
   };
 
   return (
-    <div className="max-w-5xl mx-auto py-3 sm:py-5 px-2 sm:px-4 w-full">
+    <div className="max-w-6xl mx-auto py-3 sm:py-5 px-2 sm:px-4 w-full overflow-x-clip">
       <div className="mb-4 sm:mb-5 flex flex-col gap-3">
         {/* Row 1: Title + Count & Action Buttons */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -1308,17 +1363,47 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
             <h2 className="text-2xl sm:text-3xl font-serif text-theme-primary font-bold tracking-tight whitespace-nowrap">
               Kho Từ Vựng
             </h2>
-            <span className="text-theme-primary opacity-65 text-xs font-medium tracking-wide">
-              {hasActiveFilter ? `Hiển thị ${filteredDeck.length} / ${deck.length} từ` : `Tổng cộng ${deck.length} từ`}
+            <span className="text-theme-primary opacity-65 text-xs font-medium tracking-wide tabular-nums">
+              {hasActiveFilter ? `Hiển thị ${orderedFilteredDeck.length} / ${deck.length} từ` : `Tổng cộng ${deck.length} từ`}
             </span>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {/* View Mode Segmented Switcher */}
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-theme-base-alt border border-theme-subtle">
+              <button
+                type="button"
+                onClick={() => setViewMode('deck')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  viewMode === 'deck'
+                    ? 'bg-theme-panel text-theme-accent shadow-xs'
+                    : 'text-theme-muted hover:text-theme-primary'
+                }`}
+                title="Hiển thị kiểu Bộ thẻ xào (Card Shuffle Deck)"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Bộ thẻ xào</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  viewMode === 'table'
+                    ? 'bg-theme-panel text-theme-accent shadow-xs'
+                    : 'text-theme-muted hover:text-theme-primary'
+                }`}
+                title="Hiển thị dạng bảng danh sách"
+              >
+                <LayoutList className="w-3.5 h-3.5" />
+                <span>Bảng</span>
+              </button>
+            </div>
+
             {hasActiveFilter && (
               <button
                 type="button"
                 onClick={handleClearAllFilters}
-                className="text-xs font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border border-amber-500/30 cursor-pointer shadow-xs"
+                className="text-xs font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border border-amber-500/30 cursor-pointer shadow-xs whitespace-nowrap shrink-0"
                 title="Bấm để hiển thị lại toàn bộ từ vựng"
               >
                 <X className="w-3.5 h-3.5" />
@@ -1327,7 +1412,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
             )}
             <button
               onClick={handleExport}
-              className="text-xs font-medium text-theme-primary/70 hover:text-theme-accent bg-theme-panel hover:bg-theme-hover px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border border-theme-subtle hover:border-theme-accent/30 shadow-xs cursor-pointer"
+              className="text-xs font-medium text-theme-primary/70 hover:text-theme-accent bg-theme-panel hover:bg-theme-hover px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border border-theme-subtle hover:border-theme-accent/30 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" /> Xuất Excel
             </button>
@@ -1430,7 +1515,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
             Đang tải dữ liệu từ Cloud hoặc kho từ chưa có từ nào. Bạn có thể thêm từ vựng mới hoặc nhập file Excel.
           </p>
         </div>
-      ) : filteredDeck.length === 0 ? (
+      ) : orderedFilteredDeck.length === 0 ? (
         <div className="bg-theme-panel border border-theme-subtle p-12 text-center shadow-sm rounded-2xl">
           <div className="w-16 h-16 bg-amber-500/10 border-amber-500/20 flex items-center justify-center mx-auto mb-4 rounded-full text-amber-600 dark:text-amber-400">
             <Search className="w-7 h-7" />
@@ -1448,11 +1533,153 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
             <span>Xóa bộ lọc & Xem tất cả {deck.length} từ</span>
           </button>
         </div>
+      ) : viewMode === 'deck' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+          {/* Interactive Card Shuffle Deck Stage */}
+          <div className="lg:col-span-7 flex flex-col items-center">
+            <CardShuffleDeck
+              cards={orderedFilteredDeck}
+              allDeck={deck}
+              activeIndex={safeDeckActiveIndex}
+              onChangeIndex={handleSelectDeckIndex}
+              onShuffleOrder={handleShuffleDeck}
+              isShuffled={Boolean(shuffledOrderIds)}
+              onResetOrder={handleResetDeckOrder}
+              onViewCard={(c) => setViewingCard(c)}
+              onEditCard={startEdit}
+              onDeleteCard={async (c) => {
+                const ok = await confirmAction({
+                  title: 'Xóa thẻ từ vựng?',
+                  message: `Bạn có chắc chắn muốn xóa từ "${c.kanji || c.reading}" khỏi kho từ vựng không?`,
+                  confirmText: 'Xóa thẻ',
+                  danger: true,
+                });
+                if (ok && onRemove) {
+                  onRemove(c.id);
+                  notify.success('Đã xóa thẻ từ vựng.');
+                }
+              }}
+              onPlayAudio={playAudio}
+              activeAudioText={activeAudioText}
+              onCopyWord={handleCopySentence}
+              copiedKey={copiedSentenceKey}
+              onStartSentenceReview={onStartSentenceReview}
+              isAdmin={isAdmin}
+              isModalOpen={Boolean(viewingCard || editingId || showBatchModal)}
+            />
+          </div>
+
+          {/* Companion Word Index (Quick-Jump within Deck) */}
+          <aside className="lg:col-span-5 bg-theme-panel border border-theme-subtle rounded-2xl overflow-hidden shadow-sm">
+            <div className="px-4 py-3.5 border-b border-theme-subtle flex items-center justify-between gap-2 bg-theme-base-alt/40">
+              <h3 className="text-sm font-semibold text-theme-primary">
+                Thứ tự trong bộ thẻ
+              </h3>
+              <span className="text-xs font-mono tabular-nums text-theme-muted">
+                {(safeCurrentPage - 1) * itemsPerPage + 1}–{Math.min(safeCurrentPage * itemsPerPage, orderedFilteredDeck.length)} / {orderedFilteredDeck.length}
+              </span>
+            </div>
+
+            <div className="divide-y divide-theme-subtle/70">
+              {orderedFilteredDeck
+                .slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage)
+                .map((card, localIdx) => {
+                  const absoluteIdx = (safeCurrentPage - 1) * itemsPerPage + localIdx;
+                  const isActive = absoluteIdx === safeDeckActiveIndex;
+                  return (
+                    <div
+                      key={`idx-${card.id}`}
+                      onClick={() => handleSelectDeckIndex(absoluteIdx)}
+                      className={`px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                        isActive
+                          ? 'bg-theme-accent/12 text-theme-primary'
+                          : 'hover:bg-theme-hover/60 text-theme-primary'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <span
+                          className={`text-xs font-mono tabular-nums w-6 shrink-0 ${
+                            isActive ? 'text-theme-accent font-bold' : 'text-theme-muted'
+                          }`}
+                        >
+                          {String(absoluteIdx + 1).padStart(2, '0')}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline gap-2 flex-wrap">
+                            <span className={`font-serif text-base font-bold truncate ${isActive ? 'text-theme-accent' : 'text-theme-primary'}`}>
+                              {card.kanji || card.reading}
+                            </span>
+                            {card.reading && card.kanji && (
+                              <span className="text-xs text-theme-muted truncate">
+                                {card.reading}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-theme-muted truncate">
+                            {card.meaning}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={(e) => playAudio(e, card.kanji || card.reading, card.audioUrl)}
+                          className={`min-w-[34px] min-h-[34px] p-1.5 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
+                            card.audioUrl
+                              ? 'text-theme-accent hover:bg-theme-accent/15'
+                              : 'text-theme-muted hover:text-theme-accent hover:bg-theme-hover'
+                          }`}
+                          title={card.audioUrl ? 'Nghe phát âm' : 'Chưa có MP3'}
+                          aria-label="Nghe phát âm"
+                        >
+                          <Volume2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewingCard(card)}
+                          className="min-w-[34px] min-h-[34px] p-1.5 rounded-lg text-theme-muted hover:text-theme-accent hover:bg-theme-hover inline-flex items-center justify-center transition-colors cursor-pointer"
+                          title="Xem chi tiết"
+                          aria-label="Xem chi tiết"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+
+            {orderedFilteredDeck.length > itemsPerPage && (
+              <div className="p-3 border-t border-theme-subtle/70 bg-theme-base-alt/30 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={safeCurrentPage <= 1}
+                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-theme-panel border border-theme-subtle hover:bg-theme-hover disabled:opacity-45 text-xs font-semibold text-theme-primary transition-colors cursor-pointer"
+                >
+                  Trang trước
+                </button>
+                <span className="text-xs font-mono tabular-nums text-theme-muted">
+                  {safeCurrentPage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeCurrentPage >= totalPages}
+                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-theme-panel border border-theme-subtle hover:bg-theme-hover disabled:opacity-45 text-xs font-semibold text-theme-primary transition-colors cursor-pointer"
+                >
+                  Trang sau
+                </button>
+              </div>
+            )}
+          </aside>
+        </div>
       ) : (
         <div className="bg-theme-panel border border-theme-subtle overflow-hidden shadow-md sm:rounded-[20px] rounded-xl">
           {/* Mobile Card List (Visible on iPhone & mobile < md) */}
           <div className="block md:hidden divide-y divide-theme-subtle">
-            {filteredDeck.slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage).map((card) => {
+            {orderedFilteredDeck.slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage).map((card) => {
               const isEditingThis = editingId === card.id;
               return (
                 <div key={`mob-${card.id}`} className={`p-4 flex flex-col gap-2.5 transition-colors ${isEditingThis ? 'bg-theme-accent/5 ring-1 ring-inset ring-theme-accent/30' : 'hover:bg-theme-hover/40'}`}>
@@ -1596,7 +1823,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                 </tr>
               </thead>
               <tbody className="divide-y divide-theme-subtle">
-                {filteredDeck.slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage).map((card) => {
+                {orderedFilteredDeck.slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage).map((card) => {
                   const endOfToday = new Date();
                   endOfToday.setHours(23, 59, 59, 999);
                   const isDue = card.nextReviewDate <= endOfToday.getTime();
@@ -1753,10 +1980,10 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
               </tbody>
             </table>
           </div>
-          {filteredDeck.length > itemsPerPage && (
+          {orderedFilteredDeck.length > itemsPerPage && (
             <div className="p-3 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-theme-subtle/50 bg-theme-base-alt/30">
-              <div className="text-xs text-theme-muted text-center sm:text-left">
-                Hiển thị {(safeCurrentPage - 1) * itemsPerPage + 1} - {Math.min(safeCurrentPage * itemsPerPage, filteredDeck.length)} trong {filteredDeck.length} từ
+              <div className="text-xs text-theme-muted text-center sm:text-left tabular-nums">
+                Hiển thị {(safeCurrentPage - 1) * itemsPerPage + 1} - {Math.min(safeCurrentPage * itemsPerPage, orderedFilteredDeck.length)} trong {orderedFilteredDeck.length} từ
               </div>
               <div className="flex gap-2 w-full sm:w-auto justify-center">
                 <button

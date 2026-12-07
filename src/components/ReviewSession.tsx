@@ -1,5 +1,5 @@
 import React, { useState, useEffect, Fragment, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useMotionValue, useSpring, useMotionTemplate } from 'motion/react';
 import { KanjiCard, ReviewGrade } from '../types';
 import { usePersistentState } from '../hooks/usePersistentState';
 import { playAudioUrl } from '../utils/playTTS';
@@ -227,6 +227,41 @@ export default function ReviewSession({
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const cardContentRef = useRef<HTMLDivElement>(null);
+  const pointerTiltX = useMotionValue(0);
+  const pointerTiltY = useMotionValue(0);
+  const spotX = useMotionValue(50);
+  const spotY = useMotionValue(50);
+  const smoothTiltX = useSpring(pointerTiltX, { stiffness: 260, damping: 24 });
+  const smoothTiltY = useSpring(pointerTiltY, { stiffness: 260, damping: 24 });
+  const spotlightBg = useMotionTemplate`radial-gradient(420px circle at ${spotX}% ${spotY}%, rgba(255, 255, 255, 0.14), transparent 65%)`;
+  const [flippedCardKey, setFlippedCardKey] = useState<string | null>(null);
+  const activeCardKey = currentCard ? `${currentCard.id}-${safeIndex}` : '';
+  const isReturningToFront = !showAnswer && flippedCardKey === activeCardKey && activeCardKey !== '';
+
+  useEffect(() => {
+    if (showAnswer && activeCardKey) {
+      setFlippedCardKey(activeCardKey);
+    }
+  }, [showAnswer, activeCardKey]);
+
+  const handleCardMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (showAnswer) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const nx = (e.clientX - rect.left) / rect.width;
+    const ny = (e.clientY - rect.top) / rect.height;
+    pointerTiltX.set((0.5 - ny) * 6);
+    pointerTiltY.set((nx - 0.5) * 7);
+    spotX.set(nx * 100);
+    spotY.set(ny * 100);
+  };
+
+  const resetCardTilt = () => {
+    pointerTiltX.set(0);
+    pointerTiltY.set(0);
+    spotX.set(50);
+    spotY.set(50);
+  };
 
   // Close more menu when clicking outside
   useEffect(() => {
@@ -1009,304 +1044,389 @@ export default function ReviewSession({
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={`${currentCard.id}-${safeIndex}`}
-                  initial={{ opacity: 0, y: 14, scale: 0.985 }}
+                  initial={{ opacity: 0, y: 18, scale: 0.97 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -12, scale: 0.985 }}
-                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                  className="w-full relative group"
-                  style={{ perspective: 1600 }}
+                  exit={{ opacity: 0, y: -14, scale: 0.97 }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                  onMouseMove={handleCardMouseMove}
+                  onMouseLeave={resetCardTilt}
+                  className="w-full relative group pb-5"
+                  style={{ perspective: 1800 }}
                 >
+                  {/* Tactile Stacked Deck Edges Behind Active Card */}
+                  {!showAnswer && (
+                    <>
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-8 bottom-2 h-8 rounded-3xl bg-theme-panel/60 border border-theme-subtle/70 shadow-sm transition-transform duration-300 group-hover:translate-y-0.5"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-4 bottom-3.5 h-8 rounded-3xl bg-theme-panel/85 border border-theme-subtle/90 shadow-md transition-transform duration-300 group-hover:translate-y-0.5"
+                      />
+                    </>
+                  )}
+
+                  {/* Dynamic Desk Floor Shadow (narrows at 90deg edge-on, lands softly at 0/180deg) */}
                   <motion.div
+                    aria-hidden="true"
                     initial={false}
                     animate={{
-                      rotateY: showAnswer ? 180 : 0,
-                      scale: showAnswer ? [1, 1.03, 1] : 1,
+                      scaleX: showAnswer ? [1, 0.28, 1] : isReturningToFront ? [1, 0.32, 1] : 1,
+                      opacity: showAnswer ? [0.45, 0.16, 0.55] : isReturningToFront ? [0.4, 0.16, 0.4] : 0.4,
                     }}
                     transition={{
-                      rotateY: {
-                        type: 'spring',
-                        stiffness: 210,
-                        damping: 22,
-                        mass: 0.92,
-                      },
-                      scale: {
-                        duration: 0.5,
-                        times: [0, 0.45, 1],
-                        ease: 'easeInOut',
-                      },
+                      duration: 0.72,
+                      times: [0, 0.45, 1],
+                      ease: 'easeInOut',
                     }}
-                    style={{ transformStyle: 'preserve-3d' }}
-                    className="w-full grid grid-cols-1 relative"
+                    className="pointer-events-none absolute inset-x-10 bottom-0 h-5 rounded-full bg-black/25 dark:bg-black/60 blur-lg"
+                  />
+
+                  {/* Interactive Tilt Layer */}
+                  <motion.div
+                    style={{
+                      rotateX: showAnswer ? 0 : smoothTiltX,
+                      rotateY: showAnswer ? 0 : smoothTiltY,
+                      transformStyle: 'preserve-3d',
+                    }}
+                    className="w-full relative"
                   >
-                    {/* FRONT FACE */}
-                    <div
-                      onClick={() => {
-                        if (!(isFreeStudy && exerciseType !== 'flip')) {
-                          if (!showAnswer) {
-                            setShowAnswer(true);
+                    {/* Physical 3D Flipping Card (Locked identical height on both sides -> ZERO mid-flip height jump) */}
+                    <motion.div
+                      initial={false}
+                      animate={{
+                        rotateY: showAnswer ? 180 : 0,
+                        rotateX: showAnswer ? [0, 7, 0] : isReturningToFront ? [0, -5, 0] : 0,
+                        rotateZ: showAnswer ? [0, -1.8, 0] : isReturningToFront ? [0, 1.4, 0] : 0,
+                        scale: showAnswer ? [1, 0.93, 1.035, 1] : isReturningToFront ? [1, 0.94, 1.02, 1] : 1,
+                      }}
+                      transition={{
+                        rotateY: {
+                          type: 'spring',
+                          stiffness: 165,
+                          damping: 19,
+                          mass: 1.05,
+                        },
+                        rotateX: {
+                          duration: 0.68,
+                          times: [0, 0.42, 1],
+                          ease: 'easeInOut',
+                        },
+                        rotateZ: {
+                          duration: 0.68,
+                          times: [0, 0.42, 1],
+                          ease: 'easeInOut',
+                        },
+                        scale: {
+                          duration: 0.72,
+                          times: [0, 0.28, 0.68, 1],
+                          ease: [0.22, 1, 0.36, 1],
+                        },
+                      }}
+                      style={{ transformStyle: 'preserve-3d' }}
+                      className="w-full grid grid-cols-1 relative"
+                    >
+                      {/* FRONT FACE */}
+                      <div
+                        onClick={() => {
+                          if (!(isFreeStudy && exerciseType !== 'flip')) {
+                            if (!showAnswer) {
+                              resetCardTilt();
+                              setShowAnswer(true);
+                            }
                           }
-                        }
-                      }}
-                      style={{
-                        backfaceVisibility: 'hidden',
-                        WebkitBackfaceVisibility: 'hidden',
-                        transform: 'rotateY(0deg) translateZ(1px)',
-                      }}
-                      className={`w-full min-h-[300px] sm:min-h-[440px] max-h-[66dvh] sm:max-h-[76dvh] md:max-h-[82dvh] bg-theme-panel border border-theme-subtle rounded-3xl shadow-xl shadow-black/5 dark:shadow-black/40 overflow-hidden flex flex-col transition-shadow duration-300 ${
-                        showAnswer
-                          ? 'absolute inset-0 pointer-events-none select-none'
-                          : !(isFreeStudy && exerciseType !== 'flip')
-                            ? 'col-start-1 row-start-1 relative cursor-pointer hover:border-theme-accent/50 hover:shadow-2xl hover:shadow-theme-accent/10'
-                            : 'col-start-1 row-start-1 relative'
-                      }`}
-                    >
-                      {/* Subtle Top Ambient Aura */}
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-theme-accent/[0.06] to-transparent"
-                      />
-
-                      {/* Front Card Interior Header */}
-                      <div className="w-full px-3.5 sm:px-6 pt-3.5 sm:pt-5 pb-2.5 sm:pb-3 flex items-center justify-between flex-wrap gap-2 border-b border-theme-subtle/50 shrink-0 bg-theme-panel/95 relative z-10">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[10px] font-bold uppercase tracking-widest text-theme-accent">
-                            Mặt trước (Từ vựng)
-                          </span>
-                          <WordTypeBadges
-                            wordType={currentCard.wordType}
-                            kanji={currentCard.kanji}
-                            reading={currentCard.reading}
-                            meaning={currentCard.meaning}
+                        }}
+                        style={{
+                          backfaceVisibility: 'hidden',
+                          WebkitBackfaceVisibility: 'hidden',
+                          transform: 'rotateY(0deg) translateZ(1px)',
+                        }}
+                        className={`col-start-1 row-start-1 w-full h-[54dvh] min-h-[330px] max-h-[540px] sm:h-[60dvh] sm:min-h-[430px] sm:max-h-[600px] md:h-[63dvh] md:max-h-[640px] bg-theme-panel border border-theme-subtle rounded-3xl shadow-xl shadow-black/8 dark:shadow-black/45 overflow-hidden flex flex-col relative transition-colors duration-300 ${
+                          showAnswer
+                            ? 'pointer-events-none select-none'
+                            : !(isFreeStudy && exerciseType !== 'flip')
+                              ? 'cursor-pointer hover:border-theme-accent/55'
+                              : ''
+                        }`}
+                      >
+                        {/* Interactive Cursor Spotlight */}
+                        {!showAnswer && (
+                          <motion.div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+                            style={{ background: spotlightBg }}
                           />
-                        </div>
+                        )}
 
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={handleCopyCurrentWord}
-                            className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs ${
-                              copiedWord
-                                ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/40'
-                                : 'bg-theme-base-alt hover:bg-theme-hover text-theme-primary/80 hover:text-theme-accent border-theme-subtle'
-                            }`}
-                            title="Sao chép từ vựng (Phím C)"
-                          >
-                            {copiedWord ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-emerald-500 stroke-[3]" />
-                                <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[11px]">Đã chép từ</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span className="text-[11px]">Sao chép</span>
-                              </>
-                            )}
-                          </button>
-
-                          <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-theme-primary/60">
-                            {isTopicReview && (
-                              <span
-                                className={`text-[10px] font-sans font-semibold px-2 py-0.5 rounded-md border ${
-                                  currentCardTargetReps === 1
-                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
-                                    : currentCardTargetReps === 2
-                                      ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25'
-                                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
-                                }`}
-                                title={
-                                  currentCardTargetReps === 1
-                                    ? 'Từ đã nhớ: chỉ kiểm tra nhanh 1 lần'
-                                    : currentCardTargetReps === 2
-                                      ? 'Từ đang củng cố: nhắc lại 2 lần'
-                                      : 'Từ mới hoặc hay quên: ôn kỹ 3 lần'
-                                }
-                              >
-                                {currentCardTargetReps === 1 ? 'Đã nhớ (1 lần)' : currentCardTargetReps === 2 ? 'Củng cố (2 lần)' : 'Ôn kỹ (3 lần)'}
-                              </span>
-                            )}
-                            {isFreeStudy && (
-                              <div className="flex items-center gap-1 mr-1">
-                                {Array.from({ length: currentCardTargetReps }, (_, i) => (
-                                  <span
-                                    key={i}
-                                    className={`w-1.5 h-1.5 rounded-full ${i < currentCardProgress ? 'bg-theme-accent' : 'bg-theme-subtle'}`}
-                                  />
-                                ))}
-                              </div>
-                            )}
-                            <span className="text-theme-accent font-bold">{safeIndex + 1}</span>
-                            <span>/</span>
-                            <span>{reviewQueue.length}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Front Body */}
-                      <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-10 sm:py-8 flex flex-col items-center justify-center text-center relative z-10 custom-scrollbar">
-                        <div className="w-full flex-1 flex flex-col items-center justify-center text-center my-auto gap-5 py-2 sm:py-4">
-                          {/* Hero Kanji / Word */}
-                          <div className="flex flex-col items-center gap-3">
-                            <h1 className="text-5xl sm:text-7xl md:text-8xl font-serif text-theme-primary font-bold tracking-tight break-words max-w-full leading-tight select-text transition-transform duration-300 group-hover:scale-[1.02]">
-                              {primaryDisplayWord}
-                            </h1>
-
-                            {/* Audio Play Button */}
-                            {currentCard.audioUrl && (
-                              <div className="flex flex-col items-center mt-2">
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleSpeak(e, currentCard.kanji || currentCard.reading, currentCard.audioUrl)}
-                                  className="w-12 h-12 rounded-2xl flex items-center justify-center transition-all duration-200 cursor-pointer shadow-md bg-theme-accent text-theme-inverted hover:scale-105 shadow-theme-accent/20"
-                                  title="Nghe phát âm chuẩn MP3"
-                                >
-                                  <Volume2 className="w-6 h-6" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Flip instruction badge */}
-                          {!(isFreeStudy && exerciseType !== 'flip') && (
-                            <div className="mt-2 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-theme-base-alt border border-theme-subtle text-theme-primary/70 text-xs transition-colors group-hover:border-theme-accent/40 group-hover:text-theme-primary">
-                              <Repeat className="w-3.5 h-3.5 text-theme-accent shrink-0 transition-transform duration-500 group-hover:rotate-180" />
-                              <span>Chạm vào thẻ để lật xem đáp án <span className="hidden sm:inline opacity-60">(hoặc Space)</span></span>
-                            </div>
-                          )}
-
-                          {isFreeStudy && exerciseType !== 'flip' && (
-                            <div className="text-theme-accent text-xs font-bold uppercase tracking-widest mt-2">
-                              {exerciseType === 'mcq_meaning' ? 'Chọn nghĩa đúng của từ bên dưới' : 'Nhập cách đọc Hiragana bên dưới'}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* BACK FACE */}
-                    <div
-                      style={{
-                        backfaceVisibility: 'hidden',
-                        WebkitBackfaceVisibility: 'hidden',
-                        transform: 'rotateY(180deg) translateZ(1px)',
-                      }}
-                      className={`w-full min-h-[300px] sm:min-h-[440px] max-h-[66dvh] sm:max-h-[76dvh] md:max-h-[82dvh] bg-theme-panel border border-theme-accent/40 rounded-3xl shadow-2xl shadow-theme-accent/10 dark:shadow-black/50 overflow-hidden flex flex-col ${
-                        showAnswer
-                          ? 'col-start-1 row-start-1 relative pointer-events-auto'
-                          : 'absolute inset-0 pointer-events-none select-none'
-                      }`}
-                    >
-                      {/* Specular Light Sheen Sweep on Flip */}
-                      {showAnswer && (
+                        {/* Mid-Flip Shading Veil */}
                         <motion.div
-                          key={`sheen-${currentCard.id}-${safeIndex}-${showAnswer}`}
                           aria-hidden="true"
-                          initial={{ x: '-130%', opacity: 0.9 }}
-                          animate={{ x: '160%', opacity: 0 }}
-                          transition={{ duration: 0.85, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-                          className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 z-20"
-                          style={{
-                            background: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.22) 50%, transparent 100%)',
-                          }}
+                          initial={false}
+                          animate={{ opacity: showAnswer ? [0, 0.22, 0] : 0 }}
+                          transition={{ duration: 0.45 }}
+                          className="pointer-events-none absolute inset-0 bg-black z-20"
                         />
-                      )}
 
-                      {/* Back Top Radial Accent Glow */}
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-gradient-to-b from-theme-accent/[0.08] via-theme-accent/[0.02] to-transparent"
-                      />
+                        {/* Subtle Top Ambient Aura */}
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-theme-accent/[0.07] via-theme-accent/[0.02] to-transparent"
+                        />
 
-                      {/* Back Card Interior Header */}
-                      <div className="w-full px-3.5 sm:px-6 pt-3.5 sm:pt-5 pb-2.5 sm:pb-3 flex items-center justify-between flex-wrap gap-2 border-b border-theme-subtle/50 shrink-0 bg-theme-panel/95 relative z-10">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[10px] font-bold uppercase tracking-widest text-theme-accent flex items-center gap-1.5">
-                            <Sparkles className="w-3 h-3 shrink-0" />
-                            <span>Mặt sau (Đáp án &amp; Chi tiết)</span>
-                          </span>
-                          <WordTypeBadges
-                            wordType={currentCard.wordType}
-                            kanji={currentCard.kanji}
-                            reading={currentCard.reading}
-                            meaning={currentCard.meaning}
-                          />
+                        {/* Front Card Interior Header */}
+                        <div className="w-full px-3.5 sm:px-6 pt-3.5 sm:pt-5 pb-2.5 sm:pb-3 flex items-center justify-between flex-wrap gap-2 border-b border-theme-subtle/50 shrink-0 bg-theme-panel/95 relative z-10">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-theme-accent">
+                              Mặt trước (Từ vựng)
+                            </span>
+                            <WordTypeBadges
+                              wordType={currentCard.wordType}
+                              kanji={currentCard.kanji}
+                              reading={currentCard.reading}
+                              meaning={currentCard.meaning}
+                            />
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={handleCopyCurrentWord}
+                              className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs ${
+                                copiedWord
+                                  ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/40'
+                                  : 'bg-theme-base-alt hover:bg-theme-hover text-theme-primary/80 hover:text-theme-accent border-theme-subtle'
+                              }`}
+                              title="Sao chép từ vựng (Phím C)"
+                            >
+                              {copiedWord ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-500 stroke-[3]" />
+                                  <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[11px]">Đã chép từ</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span className="text-[11px]">Sao chép</span>
+                                </>
+                              )}
+                            </button>
+
+                            <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-theme-primary/60">
+                              {isTopicReview && (
+                                <span
+                                  className={`text-[10px] font-sans font-semibold px-2 py-0.5 rounded-md border ${
+                                    currentCardTargetReps === 1
+                                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                                      : currentCardTargetReps === 2
+                                        ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25'
+                                        : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
+                                  }`}
+                                  title={
+                                    currentCardTargetReps === 1
+                                      ? 'Từ đã nhớ: chỉ kiểm tra nhanh 1 lần'
+                                      : currentCardTargetReps === 2
+                                        ? 'Từ đang củng cố: nhắc lại 2 lần'
+                                        : 'Từ mới hoặc hay quên: ôn kỹ 3 lần'
+                                  }
+                                >
+                                  {currentCardTargetReps === 1 ? 'Đã nhớ (1 lần)' : currentCardTargetReps === 2 ? 'Củng cố (2 lần)' : 'Ôn kỹ (3 lần)'}
+                                </span>
+                              )}
+                              {isFreeStudy && (
+                                <div className="flex items-center gap-1 mr-1">
+                                  {Array.from({ length: currentCardTargetReps }, (_, i) => (
+                                    <span
+                                      key={i}
+                                      className={`w-1.5 h-1.5 rounded-full ${i < currentCardProgress ? 'bg-theme-accent' : 'bg-theme-subtle'}`}
+                                    />
+                                  ))}
+                                </div>
+                              )}
+                              <span className="text-theme-accent font-bold">{safeIndex + 1}</span>
+                              <span>/</span>
+                              <span>{reviewQueue.length}</span>
+                            </div>
+                          </div>
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setShowAnswer(false)}
-                            className="p-1.5 px-2.5 rounded-lg text-xs font-semibold border border-theme-subtle bg-theme-base-alt hover:bg-theme-hover text-theme-primary/80 hover:text-theme-accent transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
-                            title="Lật lại mặt trước"
-                          >
-                            <Repeat className="w-3.5 h-3.5" />
-                            <span className="text-[11px] hidden sm:inline">Mặt trước</span>
-                          </button>
+                        {/* Front Body */}
+                        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-10 sm:py-8 flex flex-col items-center justify-center text-center relative z-10 custom-scrollbar">
+                          <div className="w-full flex-1 flex flex-col items-center justify-center text-center my-auto gap-5 py-2 sm:py-4">
+                            {/* Hero Kanji / Word */}
+                            <div className="flex flex-col items-center gap-3">
+                              <h1 className="text-5xl sm:text-7xl md:text-8xl font-serif text-theme-primary font-bold tracking-tight break-words max-w-full leading-tight select-text transition-transform duration-300 group-hover:scale-[1.03]">
+                                {primaryDisplayWord}
+                              </h1>
 
-                          <button
-                            type="button"
-                            onClick={handleCopyCurrentWord}
-                            className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs ${
-                              copiedWord
-                                ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/40'
-                                : 'bg-theme-base-alt hover:bg-theme-hover text-theme-primary/80 hover:text-theme-accent border-theme-subtle'
-                            }`}
-                            title="Sao chép từ vựng (Phím C)"
-                          >
-                            {copiedWord ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-emerald-500 stroke-[3]" />
-                                <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[11px]">Đã chép từ</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span className="text-[11px]">Sao chép</span>
-                              </>
-                            )}
-                          </button>
+                              {/* Audio Play Button */}
+                              {currentCard.audioUrl && (
+                                <div className="flex flex-col items-center mt-2">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleSpeak(e, currentCard.kanji || currentCard.reading, currentCard.audioUrl)}
+                                    className="w-12 h-12 rounded-2xl flex items-center justify-center transition-all duration-200 cursor-pointer shadow-md bg-theme-accent text-theme-inverted hover:scale-105 shadow-theme-accent/20"
+                                    title="Nghe phát âm chuẩn MP3"
+                                  >
+                                    <Volume2 className="w-6 h-6" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
 
-                          <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-theme-primary/60">
-                            {isTopicReview && (
-                              <span
-                                className={`text-[10px] font-sans font-semibold px-2 py-0.5 rounded-md border ${
-                                  currentCardTargetReps === 1
-                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
-                                    : currentCardTargetReps === 2
-                                      ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25'
-                                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
-                                }`}
-                                title={
-                                  currentCardTargetReps === 1
-                                    ? 'Từ đã nhớ: chỉ kiểm tra nhanh 1 lần'
-                                    : currentCardTargetReps === 2
-                                      ? 'Từ đang củng cố: nhắc lại 2 lần'
-                                      : 'Từ mới hoặc hay quên: ôn kỹ 3 lần'
-                                }
-                              >
-                                {currentCardTargetReps === 1 ? 'Đã nhớ (1 lần)' : currentCardTargetReps === 2 ? 'Củng cố (2 lần)' : 'Ôn kỹ (3 lần)'}
-                              </span>
-                            )}
-                            {isFreeStudy && (
-                              <div className="flex items-center gap-1 mr-1">
-                                {Array.from({ length: currentCardTargetReps }, (_, i) => (
-                                  <span
-                                    key={i}
-                                    className={`w-1.5 h-1.5 rounded-full ${i < currentCardProgress ? 'bg-theme-accent' : 'bg-theme-subtle'}`}
-                                  />
-                                ))}
+                            {/* Flip instruction badge */}
+                            {!(isFreeStudy && exerciseType !== 'flip') && (
+                              <div className="mt-2 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-theme-base-alt border border-theme-subtle text-theme-primary/70 text-xs transition-colors group-hover:border-theme-accent/45 group-hover:text-theme-primary">
+                                <Repeat className="w-3.5 h-3.5 text-theme-accent shrink-0 transition-transform duration-500 group-hover:rotate-180" />
+                                <span>Chạm vào thẻ để lật xem đáp án <span className="hidden sm:inline opacity-60">(hoặc Space)</span></span>
                               </div>
                             )}
-                            <span className="text-theme-accent font-bold">{safeIndex + 1}</span>
-                            <span>/</span>
-                            <span>{reviewQueue.length}</span>
+
+                            {isFreeStudy && exerciseType !== 'flip' && (
+                              <div className="text-theme-accent text-xs font-bold uppercase tracking-widest mt-2">
+                                {exerciseType === 'mcq_meaning' ? 'Chọn nghĩa đúng của từ bên dưới' : 'Nhập cách đọc Hiragana bên dưới'}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </div>
 
-                      {/* Scrollable Back Card Body */}
-                      <div ref={cardContentRef} className="flex-1 overflow-y-auto px-4 py-4 sm:px-10 sm:py-8 flex flex-col items-center relative z-10 custom-scrollbar">
-                        <div className="w-full flex flex-col items-center text-center gap-6 py-2 my-auto">
+                      {/* BACK FACE */}
+                      <div
+                        style={{
+                          backfaceVisibility: 'hidden',
+                          WebkitBackfaceVisibility: 'hidden',
+                          transform: 'rotateY(180deg) translateZ(1px)',
+                        }}
+                        className={`col-start-1 row-start-1 w-full h-[54dvh] min-h-[330px] max-h-[540px] sm:h-[60dvh] sm:min-h-[430px] sm:max-h-[600px] md:h-[63dvh] md:max-h-[640px] bg-theme-panel border-2 border-theme-accent/45 rounded-3xl shadow-2xl shadow-theme-accent/15 dark:shadow-black/55 overflow-hidden flex flex-col relative ${
+                          showAnswer
+                            ? 'pointer-events-auto'
+                            : 'pointer-events-none select-none'
+                        }`}
+                      >
+                        {/* Specular Silk Light Sweep on Reveal */}
+                        {showAnswer && (
+                          <motion.div
+                            key={`sheen-${currentCard.id}-${safeIndex}-${showAnswer}`}
+                            aria-hidden="true"
+                            initial={{ x: '-140%', opacity: 0.95 }}
+                            animate={{ x: '170%', opacity: 0 }}
+                            transition={{ duration: 0.9, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                            className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 z-20"
+                            style={{
+                              background: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.26) 50%, transparent 100%)',
+                            }}
+                          />
+                        )}
+
+                        {/* Back Top Radial Accent Glow */}
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-theme-accent/[0.11] via-theme-accent/[0.03] to-transparent"
+                        />
+
+                        {/* Back Card Interior Header */}
+                        <div className="w-full px-3.5 sm:px-6 pt-3.5 sm:pt-5 pb-2.5 sm:pb-3 flex items-center justify-between flex-wrap gap-2 border-b border-theme-subtle/50 shrink-0 bg-theme-panel/95 relative z-10">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-theme-accent flex items-center gap-1.5">
+                              <Sparkles className="w-3 h-3 shrink-0" />
+                              <span>Mặt sau (Đáp án &amp; Chi tiết)</span>
+                            </span>
+                            <WordTypeBadges
+                              wordType={currentCard.wordType}
+                              kanji={currentCard.kanji}
+                              reading={currentCard.reading}
+                              meaning={currentCard.meaning}
+                            />
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowAnswer(false)}
+                              className="p-1.5 px-2.5 rounded-lg text-xs font-semibold border border-theme-subtle bg-theme-base-alt hover:bg-theme-hover text-theme-primary/80 hover:text-theme-accent transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                              title="Lật lại mặt trước"
+                            >
+                              <Repeat className="w-3.5 h-3.5" />
+                              <span className="text-[11px] hidden sm:inline">Mặt trước</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={handleCopyCurrentWord}
+                              className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs ${
+                                copiedWord
+                                  ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/40'
+                                  : 'bg-theme-base-alt hover:bg-theme-hover text-theme-primary/80 hover:text-theme-accent border-theme-subtle'
+                              }`}
+                              title="Sao chép từ vựng (Phím C)"
+                            >
+                              {copiedWord ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-500 stroke-[3]" />
+                                  <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[11px]">Đã chép từ</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span className="text-[11px]">Sao chép</span>
+                                </>
+                              )}
+                            </button>
+
+                            <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-theme-primary/60">
+                              {isTopicReview && (
+                                <span
+                                  className={`text-[10px] font-sans font-semibold px-2 py-0.5 rounded-md border ${
+                                    currentCardTargetReps === 1
+                                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                                      : currentCardTargetReps === 2
+                                        ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25'
+                                        : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
+                                  }`}
+                                  title={
+                                    currentCardTargetReps === 1
+                                      ? 'Từ đã nhớ: chỉ kiểm tra nhanh 1 lần'
+                                      : currentCardTargetReps === 2
+                                        ? 'Từ đang củng cố: nhắc lại 2 lần'
+                                        : 'Từ mới hoặc hay quên: ôn kỹ 3 lần'
+                                  }
+                                >
+                                  {currentCardTargetReps === 1 ? 'Đã nhớ (1 lần)' : currentCardTargetReps === 2 ? 'Củng cố (2 lần)' : 'Ôn kỹ (3 lần)'}
+                                </span>
+                              )}
+                              {isFreeStudy && (
+                                <div className="flex items-center gap-1 mr-1">
+                                  {Array.from({ length: currentCardTargetReps }, (_, i) => (
+                                    <span
+                                      key={i}
+                                      className={`w-1.5 h-1.5 rounded-full ${i < currentCardProgress ? 'bg-theme-accent' : 'bg-theme-subtle'}`}
+                                    />
+                                  ))}
+                                </div>
+                              )}
+                              <span className="text-theme-accent font-bold">{safeIndex + 1}</span>
+                              <span>/</span>
+                              <span>{reviewQueue.length}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Scrollable Back Card Body */}
+                        <div ref={cardContentRef} className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-10 sm:py-8 flex flex-col items-center relative z-10 custom-scrollbar">
+                          <motion.div
+                            initial={false}
+                            animate={{
+                              opacity: showAnswer ? 1 : 0,
+                              y: showAnswer ? 0 : 10,
+                            }}
+                            transition={{
+                              duration: 0.35,
+                              delay: showAnswer ? 0.18 : 0,
+                              ease: [0.22, 1, 0.36, 1],
+                            }}
+                            className="w-full flex flex-col items-center text-center gap-6 py-2 my-auto"
+                          >
                         
                         {/* Back Top: Kanji & Pronunciation Header */}
                         <div className="w-full flex flex-col items-center gap-3 pb-6 border-b border-theme-subtle/50">
@@ -1757,9 +1877,10 @@ export default function ReviewSession({
                           </div>
                         )}
 
+                          </motion.div>
                         </div>
                       </div>
-                    </div>
+                    </motion.div>
                   </motion.div>
                 </motion.div>
               </AnimatePresence>
@@ -1837,7 +1958,10 @@ export default function ReviewSession({
                 /* Big Reveal Answer Button */
                 <button
                   type="button"
-                  onClick={() => setShowAnswer(true)}
+                  onClick={() => {
+                    resetCardTilt();
+                    setShowAnswer(true);
+                  }}
                   className="w-full py-3.5 sm:py-4 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-bold text-sm sm:text-base uppercase tracking-wider rounded-2xl shadow-lg shadow-theme-accent/20 hover:scale-[1.01] active:scale-[0.99] transition-all flex items-center justify-center gap-3 cursor-pointer border border-theme-strong/30"
                 >
                   <span>Lật thẻ xem đáp án</span>
