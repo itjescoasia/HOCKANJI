@@ -1,5 +1,7 @@
-import { playTTS , playAudioUrl} from '../utils/playTTS';
-import React, { useMemo, useEffect, Fragment } from "react";
+import { playTTS , playAudioUrl, deleteCloudAudio, ttsCache } from '../utils/playTTS';
+import { resolveExampleAudioUrl, loadAudioContent, uploadResilientAudio } from '../utils/audioRegistry';
+import localforage from 'localforage';
+import React, { useMemo, useEffect, useState, useRef, Fragment } from "react";
 import { KanjiCard, IntensiveWord, IntensiveExample, FuriganaMode } from "../types";
 import { UserStats } from "../hooks/useStudyStats";
 import { getLocalDateString, getVietnamDate } from "../lib/dateUtils";
@@ -29,7 +31,11 @@ import {
   Flame,
   CheckCircle2,
   Headphones,
-  RotateCcw
+  RotateCcw,
+  Upload,
+  Music,
+  Loader2,
+  Trash2
 } from "lucide-react";
 import {
   PieChart,
@@ -58,6 +64,7 @@ interface DashboardProps {
   onStartSentenceReview?: (mode: "JA_TO_VI" | "VI_TO_JA", targetDeck?: any[] | null, forceAll?: boolean, isRandom?: boolean) => void;
   onNavigateAdd?: () => void;
   onRecordWordOfTheDay?: (id: string) => void;
+  onUpdateIntensiveWord?: (id: string, updates: Partial<IntensiveWord>) => void | Promise<void>;
   onNavigateToWord?: (word: string, isIntensive: boolean, id: string) => void;
   onNavigateToQuiz?: () => void;
   onNavigateToN4Vocab?: () => void;
@@ -79,6 +86,7 @@ export default function Dashboard({
   onStartSentenceReview,
   onNavigateAdd,
   onRecordWordOfTheDay,
+  onUpdateIntensiveWord,
   onNavigateToWord,
   onNavigateToQuiz,
   onNavigateToN4Vocab,
@@ -142,14 +150,46 @@ export default function Dashboard({
     return scoredResults.slice(0, 8);
   }, [deferredSearchQuery, deck, intensiveDeck]);
 
-  const playAudio = (e: React.MouseEvent, text: string, audioUrl?: string | null) => {
+  const wotdAudioInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingWotdAudio, setIsUploadingWotdAudio] = useState(false);
+  const [isDraggingWotdAudio, setIsDraggingWotdAudio] = useState(false);
+  const [resolvedWotdAudio, setResolvedWotdAudio] = useState<{
+    exampleId: string;
+    audioUrl: string | null;
+    audioContent: string | null;
+    fileName?: string;
+  } | null>(null);
+
+  const playAudio = async (e: React.MouseEvent, text: string, audioUrl?: string | null) => {
     e.stopPropagation();
-    if (audioUrl) {
-      playAudioUrl(audioUrl, text);
+    const playable =
+      (resolvedWotdAudio?.exampleId === sentenceOfTheDay?.example.id
+        ? resolvedWotdAudio.audioContent || resolvedWotdAudio.audioUrl
+        : null) || audioUrl;
+
+    if (playable) {
+      // Pass null for fallbackText so uploaded MP3 is never overridden by cached TTS
+      const el = await playAudioUrl(playable, null, false);
+      if (!el && sentenceOfTheDay) {
+        // Attempt recovery from resilient storage (localforage / Firestore) if primary URL failed
+        const fallbackResolved = await resolveExampleAudioUrl(
+          { ...sentenceOfTheDay.example, audioUrl: null },
+          sentenceOfTheDay.word.id,
+          deck
+        );
+        if (fallbackResolved) {
+          const content = await loadAudioContent(fallbackResolved);
+          if (content) {
+            await playAudioUrl(content, null, false);
+            return;
+          }
+        }
+        notify.warning('Không thể phát file MP3 này. Bạn hãy thử tải lên lại file MP3.');
+      }
       return;
     }
     // Tuyệt đối không phát bằng bộ phát âm thanh mặc định của google nếu chưa có file mp3 hoàn chỉnh
-    notify.warning('Mục này chưa có file MP3 phát âm hoàn chỉnh. Bạn hãy tải lên file MP3 chuẩn.');
+    notify.warning('Mục này chưa có file MP3. Hãy bấm "Tải lên MP3" để tải file của bạn.');
   };
 
   const isDue = dueCards.length > 0;
@@ -373,6 +413,142 @@ export default function Dashboard({
     }
   }, [sentenceOfTheDay, onRecordWordOfTheDay, stats, todayStr]);
 
+  // Resolve existing or cached MP3 audio for Sentence of the Day
+  useEffect(() => {
+    let active = true;
+    const resolveWotdAudio = async () => {
+      if (!sentenceOfTheDay) {
+        if (active) setResolvedWotdAudio(null);
+        return;
+      }
+      const { word, example } = sentenceOfTheDay;
+      const resolvedUrl = await resolveExampleAudioUrl(example, word.id, deck);
+      if (!active) return;
+
+      if (!resolvedUrl) {
+        setResolvedWotdAudio({ exampleId: example.id, audioUrl: null, audioContent: null });
+        return;
+      }
+
+      const content = await loadAudioContent(resolvedUrl);
+      if (!active) return;
+      setResolvedWotdAudio({
+        exampleId: example.id,
+        audioUrl: resolvedUrl,
+        audioContent: content,
+      });
+    };
+
+    resolveWotdAudio();
+    return () => {
+      active = false;
+    };
+  }, [
+    sentenceOfTheDay?.example.id,
+    sentenceOfTheDay?.example.audioUrl,
+    sentenceOfTheDay?.example.hasAudio,
+    sentenceOfTheDay?.word.id,
+    deck,
+  ]);
+
+  const handleWotdFileUpload = async (file: File) => {
+    if (!sentenceOfTheDay) return;
+    const isAudioFile =
+      file.type.startsWith('audio/') ||
+      /\.(mp3|wav|m4a|aac|ogg|flac|webm)$/i.test(file.name || '');
+
+    if (!isAudioFile) {
+      notify.warning('Vui lòng chọn đúng file âm thanh (.mp3, .m4a, .wav...)');
+      return;
+    }
+
+    if (file.size > 15 * 1024 * 1024) {
+      notify.warning('File âm thanh quá lớn (tối đa 15MB).');
+      return;
+    }
+
+    const { word, example } = sentenceOfTheDay;
+    setIsUploadingWotdAudio(true);
+    try {
+      const { audioUrl: uploadedUrl, audioContent } = await uploadResilientAudio(
+        file,
+        example.id,
+        word.id
+      );
+
+      if (onUpdateIntensiveWord) {
+        const updatedExamples = (word.examples || []).map((ex) =>
+          ex.id === example.id ? { ...ex, hasAudio: true, audioUrl: uploadedUrl } : ex
+        );
+        await onUpdateIntensiveWord(word.id, { examples: updatedExamples });
+      }
+
+      setResolvedWotdAudio({
+        exampleId: example.id,
+        audioUrl: uploadedUrl,
+        audioContent,
+        fileName: file.name,
+      });
+
+      notify.success(`Đã tải lên "${file.name}" và đang phát âm thanh!`);
+      await playAudioUrl(audioContent || uploadedUrl, null, false);
+    } catch (err) {
+      console.error('[Dashboard] Upload WOTD MP3 failed:', err);
+      notify.error('Không thể tải lên file MP3. Vui lòng thử lại.');
+    } finally {
+      setIsUploadingWotdAudio(false);
+    }
+  };
+
+  const handleWotdInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (e.target) {
+      e.target.value = '';
+    }
+    if (file) {
+      await handleWotdFileUpload(file);
+    }
+  };
+
+  const handleRemoveWotdAudio = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!sentenceOfTheDay) return;
+    const { word, example } = sentenceOfTheDay;
+    const targetUrl =
+      (resolvedWotdAudio?.exampleId === example.id ? resolvedWotdAudio.audioUrl : null) ||
+      example.audioUrl;
+
+    if (targetUrl) {
+      deleteCloudAudio(targetUrl).catch(() => {});
+    }
+
+    const cleanId = example.id.replace(/^example-/, '').replace(/^ex-/, '');
+    await localforage.removeItem(`audio_intensive_${word.id}_${example.id}`).catch(() => {});
+    await localforage.removeItem(`audio_intensive_${word.id}_${cleanId}`).catch(() => {});
+    await localforage.removeItem(`audio_intensive_${example.id}`).catch(() => {});
+    await ttsCache.removeItem(`intensive_${word.id}_${cleanId}`).catch(() => {});
+
+    if (onUpdateIntensiveWord) {
+      const updatedExamples = (word.examples || []).map((ex) =>
+        ex.id === example.id ? { ...ex, hasAudio: false, audioUrl: null } : ex
+      );
+      await onUpdateIntensiveWord(word.id, { examples: updatedExamples });
+    }
+
+    setResolvedWotdAudio({ exampleId: example.id, audioUrl: null, audioContent: null });
+    notify.info('Đã xóa file MP3 khỏi câu này.');
+  };
+
+  const activeWotdAudioUrl = sentenceOfTheDay
+    ? (resolvedWotdAudio?.exampleId === sentenceOfTheDay.example.id
+        ? resolvedWotdAudio.audioContent || resolvedWotdAudio.audioUrl
+        : null) || sentenceOfTheDay.example.audioUrl || null
+    : null;
+  const activeWotdFileName =
+    resolvedWotdAudio?.exampleId === sentenceOfTheDay?.example.id
+      ? resolvedWotdAudio.fileName
+      : undefined;
+
 
   return (
     <div className="max-w-5xl mx-auto py-4 sm:py-8 px-2 sm:px-4 w-full flex flex-col gap-6">
@@ -590,7 +766,40 @@ export default function Dashboard({
 
       {/* Sentence of the Day */}
       {sentenceOfTheDay && (
-        <div className="bg-theme-panel border border-theme-accent p-6 relative overflow-hidden group">
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!isDraggingWotdAudio) setIsDraggingWotdAudio(true);
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDraggingWotdAudio(false);
+          }}
+          onDrop={async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDraggingWotdAudio(false);
+            const file = e.dataTransfer?.files?.[0];
+            if (file) {
+              await handleWotdFileUpload(file);
+            }
+          }}
+          className={`bg-theme-panel border p-5 sm:p-6 relative overflow-hidden group transition-colors ${
+            isDraggingWotdAudio
+              ? 'border-dashed border-2 border-theme-accent bg-theme-accent/5'
+              : 'border-theme-accent'
+          }`}
+        >
+          <input
+            ref={wotdAudioInputRef}
+            type="file"
+            accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg"
+            onChange={handleWotdInputChange}
+            className="sr-only"
+            aria-label="Tải lên file MP3 cho câu mỗi ngày"
+          />
           <div className="absolute top-0 right-0 p-2 opacity-5 pointer-events-none hidden sm:block">
             <span className="text-8xl font-serif whitespace-nowrap max-w-full overflow-hidden text-ellipsis block">
               {sentenceOfTheDay.word.word}
@@ -608,8 +817,8 @@ export default function Dashboard({
                 </div>
                 
                 <HighlightProvider><>
-                <div className="flex items-start gap-2 mt-2">
-                  <div className="text-xl sm:text-2xl text-theme-primary leading-relaxed font-serif whitespace-pre-wrap">
+                <div className="flex items-start justify-between gap-3 mt-2">
+                  <div className="flex-1 min-w-0 text-xl sm:text-2xl text-theme-primary leading-relaxed font-serif whitespace-pre-wrap">
                     {furiganaMode === 'off' ? (
                       renderExampleHighlight(
                         sentenceOfTheDay.example.sentence,
@@ -627,9 +836,14 @@ export default function Dashboard({
                     )}
                   </div>
                   <button
-                    onClick={(e) => playAudio(e, sentenceOfTheDay.example.sentence, sentenceOfTheDay.example.audioUrl)}
-                    className="p-1.5 text-theme-primary/40 hover:text-theme-accent transition-colors shrink-0 mt-1"
-                    title="Nghe câu"
+                    type="button"
+                    onClick={(e) => playAudio(e, sentenceOfTheDay.example.sentence, activeWotdAudioUrl)}
+                    className={`min-h-[40px] min-w-[40px] p-2 rounded-lg border transition-colors shrink-0 mt-0.5 flex items-center justify-center cursor-pointer ${
+                      activeWotdAudioUrl
+                        ? 'border-theme-accent/40 bg-theme-accent/10 text-theme-accent hover:bg-theme-accent/20'
+                        : 'border-theme-subtle bg-theme-base-alt text-theme-primary/50 hover:text-theme-accent hover:border-theme-accent/40'
+                    }`}
+                    title={activeWotdAudioUrl ? 'Nghe file MP3' : 'Chưa có MP3'}
                   >
                     <Volume2 className="w-5 h-5" />
                   </button>
@@ -652,6 +866,82 @@ export default function Dashboard({
                 <p className="text-base text-theme-primary/80 mt-3 leading-relaxed">
                   <HighlightVietnamese text={sentenceOfTheDay.example.translation || ""} />
                 </p></></HighlightProvider>
+
+                {/* Direct MP3 Upload & Playback Bar */}
+                <div className="mt-4 pt-3.5 border-t border-theme-subtle/70 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 text-xs min-w-0">
+                    {isUploadingWotdAudio ? (
+                      <>
+                        <Loader2 className="w-4 h-4 text-theme-accent animate-spin shrink-0" />
+                        <span className="text-theme-accent font-medium">
+                          Đang tải lên &amp; lưu file MP3...
+                        </span>
+                      </>
+                    ) : activeWotdAudioUrl ? (
+                      <>
+                        <Music className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="text-theme-primary/80 font-medium truncate max-w-[240px] sm:max-w-xs">
+                          {activeWotdFileName ? `MP3: ${activeWotdFileName}` : 'Đã có file MP3 phát âm'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Music className="w-4 h-4 text-theme-muted shrink-0" />
+                        <span className="text-theme-muted">
+                          Kéo thả hoặc tải trực tiếp file MP3 của bạn tại đây để phát âm
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    {activeWotdAudioUrl && (
+                      <button
+                        type="button"
+                        onClick={(e) => playAudio(e, sentenceOfTheDay.example.sentence, activeWotdAudioUrl)}
+                        disabled={isUploadingWotdAudio}
+                        className="inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-lg bg-theme-accent text-theme-inverted hover:opacity-90 text-xs font-bold transition-opacity cursor-pointer disabled:opacity-50"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                        <span>Nghe MP3</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        wotdAudioInputRef.current?.click();
+                      }}
+                      disabled={isUploadingWotdAudio}
+                      className={`inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                        activeWotdAudioUrl
+                          ? 'bg-theme-base-alt border border-theme-subtle text-theme-primary hover:border-theme-accent hover:text-theme-accent'
+                          : 'bg-theme-accent text-theme-inverted hover:opacity-90 font-bold'
+                      }`}
+                    >
+                      {isUploadingWotdAudio ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{activeWotdAudioUrl ? 'Đổi MP3' : 'Tải lên MP3'}</span>
+                    </button>
+
+                    {activeWotdAudioUrl && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveWotdAudio}
+                        disabled={isUploadingWotdAudio}
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] px-2.5 rounded-lg border border-theme-subtle bg-theme-base-alt text-theme-primary/65 hover:text-red-600 dark:hover:text-red-400 hover:border-red-500/40 transition-colors cursor-pointer disabled:opacity-50"
+                        title="Xóa file MP3 này"
+                        aria-label="Xóa file MP3"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           </div>

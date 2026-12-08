@@ -1039,6 +1039,7 @@ export default function App() {
             onStartSentenceReview={handleStartSentenceReview}
             onNavigateAdd={isAdmin ? () => handleNavigate('add') : undefined} 
             onRecordWordOfTheDay={recordWordOfTheDay}
+            onUpdateIntensiveWord={updateIntensiveWord}
             onNavigateToQuiz={() => handleNavigate('quiz')}
             onNavigateToN4Vocab={() => handleNavigate('n4_vocab')}
             onNavigateToWord={(word, isIntensive, id) => {
