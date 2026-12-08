@@ -1223,7 +1223,7 @@ function ConversationDetail({
                                           setTimeout(() => setHighlightedExampleId(null), 3000);
                                         }
                                       }}
-                                      className="text-xs underline hover:text-red-400 transition-colors"
+                                      className="text-xs underline text-red-700 dark:text-red-300 hover:text-red-900 dark:hover:text-red-200 transition-colors cursor-pointer"
                                     >
                                       Nhấn vào đây để xem câu hiện có
                                     </button>
@@ -1344,7 +1344,7 @@ function ConversationDetail({
                                       <div className="flex flex-col gap-2 bg-red-500/10 p-1 rounded">
                                         <button
                                           onClick={() => handleRemoveDialogue(dialogue.id)}
-                                          className="p-1.5 text-red-500 hover:text-red-400 bg-red-500/20 rounded transition-all"
+                                          className="p-1.5 text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-200 bg-red-500/20 rounded transition-all"
                                           title="Xác nhận xóa"
                                         >
                                           <Check className="w-4 h-4" />
@@ -1521,7 +1521,7 @@ function ConversationDetail({
                         setTimeout(() => setHighlightedExampleId(null), 3000);
                       }
                     }}
-                    className="text-xs underline hover:text-red-400 transition-colors"
+                    className="text-xs underline text-red-700 dark:text-red-300 hover:text-red-900 dark:hover:text-red-200 transition-colors cursor-pointer"
                   >
                     Nhấn vào đây để xem câu hiện có
                   </button>

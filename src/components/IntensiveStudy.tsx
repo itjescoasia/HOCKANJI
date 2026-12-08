@@ -2620,7 +2620,7 @@ function StudyView({
                       onStartTopicVocabReview(prioritizedCards, word.word, allTopicCards);
                     }
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-md text-xs font-bold uppercase tracking-wider transition-all shadow-sm cursor-pointer active:scale-95"
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-700 hover:bg-amber-600 text-white rounded-md text-xs font-bold uppercase tracking-wider transition-all shadow-sm cursor-pointer active:scale-95"
                   title="Ôn tập các từ vựng xuất hiện trong các ví dụ của chuyên đề này"
                 >
                   <Brain className="w-3.5 h-3.5" />
@@ -2951,7 +2951,7 @@ function StudyView({
                         setTimeout(() => setHighlightedExampleId(null), 3000);
                       }
                     }}
-                    className="text-xs underline hover:text-red-400 transition-colors"
+                    className="text-xs underline text-red-700 dark:text-red-300 hover:text-red-900 dark:hover:text-red-200 transition-colors cursor-pointer"
                   >
                     Nhấn vào đây để xem câu hiện có
                   </button>
@@ -3138,7 +3138,7 @@ function StudyView({
                                           setTimeout(() => setHighlightedExampleId(null), 3000);
                                         }
                                       }}
-                                      className="text-xs underline hover:text-red-400 transition-colors"
+                                      className="text-xs underline text-red-700 dark:text-red-300 hover:text-red-900 dark:hover:text-red-200 transition-colors cursor-pointer"
                                     >
                                       Nhấn vào đây để xem câu hiện có
                                     </button>
@@ -3371,7 +3371,7 @@ function StudyView({
                                       <div className="flex flex-col sm:flex-row gap-1 bg-red-500/10 p-1 rounded border border-red-500/20">
                                         <button
                                           onClick={() => handleRemoveExample(ex.id)}
-                                          className="p-1 text-red-500 hover:text-red-400 bg-red-500/20 hover:bg-red-500/30 rounded transition-all"
+                                          className="p-1 text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-200 bg-red-500/20 hover:bg-red-500/30 rounded transition-all"
                                           title="Xác nhận xóa"
                                         >
                                           <Trash2 className="w-4 h-4" />
@@ -3595,7 +3595,7 @@ function StudyView({
                                             e.stopPropagation();
                                             handleRemoveExample(ex.id);
                                           }}
-                                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500 hover:bg-red-600 text-white font-bold text-xs cursor-pointer transition-all hover:scale-105 active:scale-95 shadow-xs"
+                                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer transition-all hover:scale-105 active:scale-95 shadow-xs"
                                           title="Xóa câu trùng lặp này khỏi chuyên đề"
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />

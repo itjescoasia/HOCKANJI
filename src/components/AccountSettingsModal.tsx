@@ -615,8 +615,8 @@ export default function AccountSettingsModal({
                             onClick={() => handleRoleChange(u, 'admin')}
                             className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold uppercase tracking-wider transition-all ${
                               u.role === 'admin'
-                                ? 'bg-amber-500 text-white shadow-sm cursor-default'
-                                : 'bg-theme-base hover:bg-amber-500/10 text-theme-primary/60 hover:text-amber-500 border border-theme-subtle'
+                                ? 'bg-amber-700 text-white shadow-sm cursor-default'
+                                : 'bg-theme-base hover:bg-amber-500/10 text-theme-primary/70 hover:text-amber-700 dark:hover:text-amber-300 border border-theme-subtle'
                             }`}
                             title="Chỉ định làm Quản trị viên"
                           >

@@ -3274,7 +3274,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                     stopBatchRef.current = true;
                     setIsStoppingBatch(true);
                   }}
-                  className="min-h-[44px] px-5 py-2 bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 hover:bg-rose-500 hover:text-white rounded-xl text-sm font-bold transition-colors disabled:opacity-60 cursor-pointer"
+                  className="min-h-[44px] px-5 py-2 bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 hover:bg-rose-600 hover:text-white rounded-xl text-sm font-bold transition-colors disabled:opacity-60 cursor-pointer"
                 >
                   {isStoppingBatch ? 'Đang dừng...' : 'Dừng lại'}
                 </button>

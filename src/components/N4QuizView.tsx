@@ -408,7 +408,7 @@ export const N4QuizView: React.FC<N4QuizViewProps> = ({
                 </select>
                 <button
                   onClick={() => handleGenerateNewInfiniteBatch(infiniteBatchSize)}
-                  className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors shadow-sm"
+                  className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg transition-colors shadow-sm"
                   title="Tạo bộ câu hỏi ngẫu nhiên mới hoàn toàn"
                 >
                   <Zap className="w-3.5 h-3.5" />
@@ -533,7 +533,7 @@ export const N4QuizView: React.FC<N4QuizViewProps> = ({
             {selectedTopicId === 'infinite-n4-mode' && (
               <button
                 onClick={() => handleGenerateNewInfiniteBatch(infiniteBatchSize)}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold rounded-lg shadow transition-colors shrink-0 flex items-center gap-1.5"
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white text-xs sm:text-sm font-semibold rounded-lg shadow transition-colors shrink-0 flex items-center gap-1.5"
               >
                 <Zap className="w-4 h-4" />
                 Sinh {infiniteBatchSize} câu tiếp theo

@@ -1117,7 +1117,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
             <button
               type="button"
               onClick={() => setShowScienceModal(true)}
-              className="px-2 sm:px-2.5 py-1.5 text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 rounded-md flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 text-xs text-indigo-700 dark:text-indigo-300 hover:text-indigo-900 dark:hover:text-indigo-100 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 rounded-md flex items-center gap-1.5 transition-colors cursor-pointer"
               title="Xem nguyên tắc khoa học đường cong quên lãng Ebbinghaus & Spaced Repetition (SRS)"
             >
               <Brain className="w-3.5 h-3.5 shrink-0" />
@@ -1873,7 +1873,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                           id="btn-delete-audio"
                           type="button"
                           onClick={handleRemoveEditAudio}
-                          className="p-1.5 text-red-500 hover:text-red-400 hover:bg-red-500/10 rounded transition-colors cursor-pointer"
+                          className="p-1.5 text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 hover:bg-red-500/10 rounded transition-colors cursor-pointer"
                           title="Xóa file âm thanh này"
                         >
                           <Trash2 className="w-4 h-4" />

@@ -2136,7 +2136,7 @@ export default function ReviewSession({
                   }
                   setConfirmingDeleteId(null);
                 }}
-                className="px-6 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold uppercase tracking-wider shadow-md cursor-pointer"
+                className="px-6 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider shadow-md cursor-pointer"
               >
                 Xác nhận xóa
               </button>

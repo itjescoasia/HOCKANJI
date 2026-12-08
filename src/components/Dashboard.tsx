@@ -1380,14 +1380,14 @@ export default function Dashboard({
                   onClick={onStartShortStudy}
                   className="p-3.5 rounded-xl border border-theme-subtle bg-theme-panel/70 hover:bg-theme-hover hover:border-theme-accent/60 transition-all flex items-start gap-3 cursor-pointer group text-left shadow-xs"
                 >
-                  <div className="p-2 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 group-hover:scale-110 transition-transform shrink-0">
+                  <div className="p-2 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400 group-hover:scale-110 transition-transform shrink-0">
                     <Zap className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-theme-primary group-hover:text-theme-accent transition-colors">
                       Học ngắn 5 phút
                     </div>
-                    <div className="text-[11px] text-theme-primary/60 truncate mt-0.5">
+                    <div className="text-[11px] text-theme-primary/80 truncate mt-0.5">
                       Củng cố nhanh 5 từ hay quên nhất
                     </div>
                   </div>
@@ -1400,14 +1400,14 @@ export default function Dashboard({
                   onClick={onStartFreeStudy}
                   className="p-3.5 rounded-xl border border-theme-subtle bg-theme-panel/70 hover:bg-theme-hover hover:border-theme-accent/60 transition-all flex items-start gap-3 cursor-pointer group text-left shadow-xs"
                 >
-                  <div className="p-2 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 group-hover:scale-110 transition-transform shrink-0">
+                  <div className="p-2 rounded-lg bg-blue-500/10 text-blue-700 dark:text-blue-400 group-hover:scale-110 transition-transform shrink-0">
                     <RotateCcw className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-theme-primary group-hover:text-theme-accent transition-colors">
                       Ôn tập tự do (Học nhồi)
                     </div>
-                    <div className="text-[11px] text-theme-primary/60 truncate mt-0.5">
+                    <div className="text-[11px] text-theme-primary/80 truncate mt-0.5">
                       Luyện trắc nghiệm không tính SRS
                     </div>
                   </div>
@@ -1425,7 +1425,7 @@ export default function Dashboard({
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs font-bold text-rose-800 dark:text-rose-300 group-hover:underline">
+                      <span className="text-xs font-bold text-rose-800 group-hover:text-rose-950 dark:text-rose-300 dark:group-hover:text-rose-200 group-hover:underline">
                         Ôn các từ hay quên
                       </span>
                       {taggedForgottenWords.length > 0 && (
@@ -1434,7 +1434,7 @@ export default function Dashboard({
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-theme-primary/70 truncate mt-0.5">
+                    <div className="text-[11px] text-theme-primary/80 truncate mt-0.5">
                       Khoa học Active Recall &amp; phục hồi trí nhớ
                     </div>
                   </div>
@@ -1454,7 +1454,7 @@ export default function Dashboard({
                     <div className="text-xs font-bold text-theme-primary group-hover:text-theme-accent transition-colors">
                       Ôn ngẫu nhiên MP3 (Nhật → Việt)
                     </div>
-                    <div className="text-[11px] text-theme-primary/70 truncate mt-0.5">
+                    <div className="text-[11px] text-theme-primary/80 truncate mt-0.5">
                       Nghe hiểu phản xạ câu tiếng Nhật
                     </div>
                   </div>
@@ -1472,14 +1472,14 @@ export default function Dashboard({
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs font-bold text-indigo-800 dark:text-indigo-300 group-hover:underline">
+                      <span className="text-xs font-bold text-indigo-800 group-hover:text-indigo-950 dark:text-indigo-300 dark:group-hover:text-indigo-200 group-hover:underline">
                         Dịch câu Khoa học SRS (Việt → Nhật)
                       </span>
                       <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-sm bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 border border-indigo-500/35 uppercase tracking-widest">
                         Ebbinghaus
                       </span>
                     </div>
-                    <div className="text-[11px] text-theme-primary/70 truncate mt-0.5">
+                    <div className="text-[11px] text-theme-primary/80 truncate mt-0.5">
                       Lấy ngẫu nhiên ví dụ có MP3 • Lặp lại câu quên theo khoa học
                     </div>
                   </div>
@@ -1496,10 +1496,10 @@ export default function Dashboard({
                     <CheckSquare className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300 group-hover:underline">
+                    <div className="text-xs font-bold text-emerald-800 group-hover:text-emerald-950 dark:text-emerald-300 dark:group-hover:text-emerald-200 group-hover:underline">
                       Trắc nghiệm N4 (Đề thi)
                     </div>
-                    <div className="text-[11px] text-theme-primary/70 truncate mt-0.5">
+                    <div className="text-[11px] text-theme-primary/80 truncate mt-0.5">
                       Bài test ngữ pháp &amp; từ vựng N4
                     </div>
                   </div>
