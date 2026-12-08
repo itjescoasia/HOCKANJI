@@ -7,7 +7,7 @@ import { useIntensiveVocab } from './hooks/useIntensiveVocab';
 import { getLocalDateString, getEndOfTodayTimestamp } from './lib/dateUtils';
 import Dashboard from './components/Dashboard';
 import Login from './components/Login';
-import { BookMarked, Home, X, PlusCircle, LogOut, Lightbulb, MessageSquare, Settings, CheckSquare, Check, Palette, Brain, Layers, ChevronDown, LayoutGrid } from 'lucide-react';
+import { BookMarked, BookOpen, Home, X, PlusCircle, LogOut, Lightbulb, MessageSquare, Settings, CheckSquare, Check, Palette, Brain, Layers, ChevronDown, LayoutGrid } from 'lucide-react';
 import { auth, db } from './lib/firebase';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
@@ -129,6 +129,7 @@ const AccountSettingsModal = lazyWithRetry(() => import('./components/AccountSet
 const N4QuizView = lazyWithRetry(() => import('./components/N4QuizView'));
 const ForgottenVocabSession = lazyWithRetry(() => import('./components/ForgottenVocabSession'));
 const N4VocabReview = lazyWithRetry(() => import('./components/N4VocabReview'));
+const KanjiStudyView = lazyWithRetry(() => import('./components/KanjiStudyView'));
 
 const ViewLoader = () => (
   <div className="flex-1 flex items-center justify-center min-h-[45vh] py-12">
@@ -622,6 +623,7 @@ export default function App() {
     );
   const primaryNavItems = useMemo(() => [
     { id: 'dashboard', label: 'Trang chủ', shortLabel: 'Trang chủ', icon: Home },
+    { id: 'kanji_study', label: 'Học Kanji', shortLabel: 'Học Kanji', icon: BookOpen },
     { id: 'n4_vocab', label: 'Từ vựng N4', shortLabel: 'Từ vựng N4', icon: Layers },
     { id: 'sentence_srs', label: 'Dịch câu SRS', shortLabel: 'Dịch câu', icon: Brain },
     { id: 'list', label: 'Kho từ vựng', shortLabel: 'Kho từ', icon: BookMarked },
@@ -842,7 +844,7 @@ export default function App() {
           </button>
 
           {/* Zone 2: Clean Single-Row Desktop/Tablet Navigation */}
-          <nav id="app-navbar" className="hidden md:flex items-center justify-center gap-1 min-w-0">
+          <nav id="app-navbar" className="hidden md:flex items-center justify-center gap-0.5 lg:gap-1 min-w-0">
             {primaryNavItems.map((item) => {
               const active = view === item.id;
               return (
@@ -851,15 +853,15 @@ export default function App() {
                   id={`nav-item-${item.id}`}
                   type="button"
                   onClick={() => handleNavigate(item.id)}
-                  className={`relative px-2.5 lg:px-3 min-h-[40px] rounded-lg text-[13px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                  className={`relative px-2 lg:px-3 min-h-[40px] rounded-lg text-[13px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-theme-accent/12 text-theme-accent'
                       : 'text-theme-primary/75 hover:text-theme-primary hover:bg-theme-hover'
                   }`}
                 >
-                  <item.icon className="w-4 h-4 shrink-0" />
+                  <item.icon className="hidden lg:block w-4 h-4 shrink-0" />
                   <span>{item.shortLabel}</span>
-                  {active && <span className="absolute bottom-1 left-2.5 right-2.5 h-0.5 rounded-full bg-theme-accent" />}
+                  {active && <span className="absolute bottom-1 left-2 lg:left-2.5 right-2 lg:right-2.5 h-0.5 rounded-full bg-theme-accent" />}
                 </button>
               );
             })}
@@ -1189,6 +1191,20 @@ export default function App() {
               userId={user?.uid || 'anonymous'}
               onBack={() => handleNavigate('dashboard')}
               onRecordReview={(isCorrect) => recordReview(isCorrect, false, false, isCorrect)}
+            />
+          </LazyBoundary>
+        )}
+
+        {view === 'kanji_study' && (
+          <LazyBoundary fallback={<ViewLoader />} onReset={() => handleNavigate('dashboard')}>
+            <KanjiStudyView
+              deck={deck}
+              onReview={handleReviewCard}
+              onOpenInList={(kanji, cardId) => {
+                setListSearchQuery(kanji);
+                setViewCardReq({ id: cardId, ts: Date.now() });
+                handleNavigate('list');
+              }}
             />
           </LazyBoundary>
         )}

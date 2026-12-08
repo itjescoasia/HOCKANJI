@@ -152,7 +152,7 @@ export interface Conversation {
   audioUrl?: string | null;
 }
 
-export type ViewState = 'dashboard' | 'review' | 'list' | 'add' | 'difficult_review' | 'intensive_vocab' | 'short_study' | 'sentence_review' | 'conversation' | 'quiz' | 'n4_vocab';
+export type ViewState = 'dashboard' | 'kanji_study' | 'review' | 'list' | 'add' | 'difficult_review' | 'intensive_vocab' | 'short_study' | 'sentence_review' | 'conversation' | 'quiz' | 'n4_vocab';
 
 export interface N4VocabWord {
   id: string;
