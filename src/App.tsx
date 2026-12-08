@@ -8,6 +8,7 @@ import { getLocalDateString, getEndOfTodayTimestamp } from './lib/dateUtils';
 import Dashboard from './components/Dashboard';
 import Login from './components/Login';
 import { BookMarked, BookOpen, Home, X, PlusCircle, LogOut, Lightbulb, MessageSquare, Settings, CheckSquare, Check, Palette, Brain, Layers, ChevronDown, LayoutGrid } from 'lucide-react';
+import PillNav, { PillNavItem } from './components/PillNav';
 import { auth, db } from './lib/firebase';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
@@ -258,6 +259,28 @@ export default function App() {
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const [isAccountDropdownOpen, setIsAccountDropdownOpen] = useState(false);
   const accountDropdownRef = useRef<HTMLDivElement>(null);
+  const [isXlDesktop, setIsXlDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1280px)').matches : true
+  );
+  const [isLgDesktop, setIsLgDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
+
+  useEffect(() => {
+    const xlQuery = window.matchMedia('(min-width: 1280px)');
+    const lgQuery = window.matchMedia('(min-width: 1024px)');
+    const syncMedia = () => {
+      setIsXlDesktop(xlQuery.matches);
+      setIsLgDesktop(lgQuery.matches);
+    };
+    syncMedia();
+    xlQuery.addEventListener('change', syncMedia);
+    lgQuery.addEventListener('change', syncMedia);
+    return () => {
+      xlQuery.removeEventListener('change', syncMedia);
+      lgQuery.removeEventListener('change', syncMedia);
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.remove(
@@ -638,6 +661,17 @@ export default function App() {
     ...secondaryNavItems,
     ...(isAdmin ? [{ id: 'add', label: 'Thêm thẻ mới', shortLabel: 'Thêm thẻ', icon: PlusCircle }] : []),
   ], [primaryNavItems, secondaryNavItems, isAdmin]);
+  const pillNavItems = useMemo<PillNavItem[]>(() => {
+    const source = isXlDesktop ? [...primaryNavItems, ...secondaryNavItems] : primaryNavItems;
+    const showIcons = isXlDesktop || isLgDesktop;
+    return source.map((item) => ({
+      id: item.id,
+      domId: `nav-item-${item.id}`,
+      label: item.shortLabel,
+      icon: showIcons ? <item.icon className="w-3.5 h-3.5 shrink-0" /> : undefined,
+      ariaLabel: item.label,
+    }));
+  }, [primaryNavItems, secondaryNavItems, isXlDesktop, isLgDesktop]);
 
   if (authLoading || !isLoaded || !isStatsLoaded) return <div className="min-h-screen-ios bg-theme-base-alt flex items-center justify-center font-sans"><div className="w-8 h-8 border-4 border-theme-subtle border-t-theme-accent rounded-full animate-spin"></div></div>;
 
@@ -817,132 +851,113 @@ export default function App() {
 
   const isFullScreenStudy = view === 'review' || view === 'short_study' || view === 'difficult_review' || isSentenceReviewOpen || isTopicVocabReviewOpen;
   const activePageTitle = navItems.find((n) => n.id === view)?.label || 'KANJI FLOW';
+  const effectiveNavId = isSentenceReviewOpen ? 'sentence_srs' : view;
 
   return (
     <div className="min-h-screen-ios bg-theme-base-alt text-theme-primary font-sans flex flex-col overflow-x-clip">
       {/* Header / Nav */}
       <header id="app-header" className="bg-theme-panel/95 backdrop-blur-md border-b border-theme-subtle sticky top-0 z-30 pt-safe pl-safe pr-safe">
-        <div id="app-header-container" className="max-w-7xl mx-auto px-3 sm:px-5 h-[52px] md:h-16 flex items-center justify-between gap-3 md:gap-6">
-          {/* Zone 1: Brand / Active View Title on Mobile */}
+        <div id="app-header-container" className="max-w-7xl mx-auto px-3 sm:px-5 h-[56px] md:h-[68px] flex items-center justify-between gap-2.5 md:gap-4">
+          {/* Zone 1: Brand Pill Capsule / Active View Title on Mobile */}
           <button
             id="app-header-logo"
             type="button"
             onClick={() => handleNavigate('dashboard')}
-            className="flex items-center gap-2.5 cursor-pointer shrink-0 min-w-0 text-left"
+            className="group inline-flex items-center gap-2.5 p-1 pr-3 md:pr-1 lg:pr-3.5 rounded-full bg-theme-base-alt/85 border border-theme-subtle shadow-xs hover:border-theme-accent/60 transition-colors cursor-pointer shrink-0 min-w-0 text-left"
           >
-            <div className="w-8 h-8 md:w-9 md:h-9 bg-[#8b0000] flex items-center justify-center rounded-md border border-theme-accent/70 shrink-0 shadow-xs">
-              <span className="text-white font-serif text-lg md:text-xl leading-none">漢</span>
+            <div className="w-8 h-8 rounded-full bg-[#8b0000] flex items-center justify-center border border-theme-accent/70 shrink-0 shadow-xs transition-transform duration-700 ease-[cubic-bezier(0.65,0,0.25,1)] group-hover:rotate-[360deg]">
+              <span className="text-white font-serif text-base leading-none">漢</span>
             </div>
-            <div className="flex flex-col min-w-0">
-              <span className="hidden md:block text-lg font-serif tracking-widest text-theme-accent leading-none whitespace-nowrap">
+            <div className="flex flex-col min-w-0 md:hidden lg:flex">
+              <span className="hidden lg:block text-[15px] font-serif font-bold tracking-widest text-theme-accent leading-none whitespace-nowrap">
                 KANJI FLOW
               </span>
-              <span className="md:hidden text-sm font-bold text-theme-primary leading-tight truncate">
+              <span className="md:hidden text-xs sm:text-sm font-bold text-theme-primary leading-tight truncate">
                 {view === 'dashboard' ? 'KANJI FLOW' : activePageTitle}
               </span>
             </div>
           </button>
 
-          {/* Zone 2: Clean Single-Row Desktop/Tablet Navigation */}
-          <nav id="app-navbar" className="hidden md:flex items-center justify-center gap-0.5 lg:gap-1 min-w-0">
-            {primaryNavItems.map((item) => {
-              const active = view === item.id;
-              return (
+          {/* Zone 2: React Bits PillNav Navigation */}
+          <div id="app-navbar" className="hidden md:flex items-center justify-center gap-2 min-w-0">
+            <PillNav
+              items={pillNavItems}
+              activeId={effectiveNavId}
+              onItemClick={(item) => {
+                if (item.id) handleNavigate(item.id);
+              }}
+              theme="app"
+              layout="split"
+              size="sm"
+              surface="glass"
+              itemStyle="clean"
+              hoverEffect="glide"
+              indicator="pill"
+              bounce={0.28}
+              stretch={0.48}
+              intro={true}
+              collapse="never"
+              ariaLabel="Điều hướng chính"
+            />
+
+            {/* Secondary modes pill dropdown on md..lg so nothing clips horizontally */}
+            {!isXlDesktop && (
+              <div className="relative shrink-0" ref={moreMenuRef}>
                 <button
-                  key={item.id}
-                  id={`nav-item-${item.id}`}
+                  id="nav-item-more"
                   type="button"
-                  onClick={() => handleNavigate(item.id)}
-                  className={`relative px-2 lg:px-3 min-h-[40px] rounded-lg text-[13px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-theme-accent/12 text-theme-accent'
-                      : 'text-theme-primary/75 hover:text-theme-primary hover:bg-theme-hover'
+                  onClick={() => setIsMoreMenuOpen((prev) => !prev)}
+                  aria-expanded={isMoreMenuOpen}
+                  className={`relative h-[38px] px-3.5 rounded-full text-[13px] font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border shadow-xs ${
+                    secondaryNavItems.some((s) => s.id === effectiveNavId)
+                      ? 'bg-theme-accent text-theme-inverted border-theme-accent'
+                      : isMoreMenuOpen
+                        ? 'bg-theme-hover text-theme-primary border-theme-accent/60'
+                        : 'bg-theme-base-alt/85 text-theme-muted hover:text-theme-primary border-theme-subtle hover:bg-theme-hover'
                   }`}
                 >
-                  <item.icon className="hidden lg:block w-4 h-4 shrink-0" />
-                  <span>{item.shortLabel}</span>
-                  {active && <span className="absolute bottom-1 left-2 lg:left-2.5 right-2 lg:right-2.5 h-0.5 rounded-full bg-theme-accent" />}
+                  <span>{secondaryNavItems.find((s) => s.id === effectiveNavId)?.shortLabel || 'Luyện thêm'}</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isMoreMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
-              );
-            })}
 
-            {secondaryNavItems.map((item) => {
-              const active = view === item.id;
-              return (
-                <button
-                  key={item.id}
-                  id={`nav-item-${item.id}`}
-                  type="button"
-                  onClick={() => handleNavigate(item.id)}
-                  className={`hidden xl:inline-flex relative px-3 min-h-[40px] rounded-lg text-[13px] font-semibold transition-colors cursor-pointer items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-theme-accent/12 text-theme-accent'
-                      : 'text-theme-primary/75 hover:text-theme-primary hover:bg-theme-hover'
-                  }`}
-                >
-                  <item.icon className="w-4 h-4 shrink-0" />
-                  <span>{item.shortLabel}</span>
-                  {active && <span className="absolute bottom-1 left-3 right-3 h-0.5 rounded-full bg-theme-accent" />}
-                </button>
-              );
-            })}
-
-            {/* Secondary modes grouped cleanly on md..lg so nothing clips horizontally */}
-            <div className="relative xl:hidden shrink-0" ref={moreMenuRef}>
-              <button
-                id="nav-item-more"
-                type="button"
-                onClick={() => setIsMoreMenuOpen((prev) => !prev)}
-                aria-expanded={isMoreMenuOpen}
-                className={`relative px-2.5 lg:px-3 min-h-[40px] rounded-lg text-[13px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                  secondaryNavItems.some((s) => s.id === view) || isMoreMenuOpen
-                    ? 'bg-theme-accent/12 text-theme-accent'
-                    : 'text-theme-primary/75 hover:text-theme-primary hover:bg-theme-hover'
-                }`}
-              >
-                <span>{secondaryNavItems.find((s) => s.id === view)?.shortLabel || 'Luyện thêm'}</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-150 ${isMoreMenuOpen ? 'rotate-180' : ''}`} />
-                {secondaryNavItems.some((s) => s.id === view) && (
-                  <span className="absolute bottom-1 left-2.5 right-2.5 h-0.5 rounded-full bg-theme-accent" />
+                {isMoreMenuOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-56 bg-theme-panel border border-theme-subtle rounded-2xl shadow-2xl p-1.5 z-50 space-y-0.5">
+                    {secondaryNavItems.map((item) => {
+                      const active = effectiveNavId === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          id={`nav-item-${item.id}`}
+                          type="button"
+                          onClick={() => handleNavigate(item.id)}
+                          className={`w-full flex items-center justify-between px-3.5 min-h-[42px] rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-theme-accent text-theme-inverted font-semibold'
+                              : 'text-theme-primary hover:bg-theme-hover'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <item.icon className="w-4 h-4 shrink-0" />
+                            <span>{item.label}</span>
+                          </span>
+                          {active && <Check className="w-4 h-4 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-              </button>
+              </div>
+            )}
+          </div>
 
-              {isMoreMenuOpen && (
-                <div className="absolute left-0 top-full mt-2 w-52 bg-theme-panel border border-theme-subtle rounded-xl shadow-xl p-1.5 z-50 space-y-0.5">
-                  {secondaryNavItems.map((item) => {
-                    const active = view === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => handleNavigate(item.id)}
-                        className={`w-full flex items-center justify-between px-3 min-h-[42px] rounded-lg text-sm font-medium transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-theme-accent text-theme-inverted font-semibold'
-                            : 'text-theme-primary hover:bg-theme-hover'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <item.icon className="w-4 h-4 shrink-0" />
-                          <span>{item.label}</span>
-                        </span>
-                        {active && <Check className="w-4 h-4 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </nav>
-
-          {/* Zone 3: Right Actions */}
+          {/* Zone 3: Right Pill Actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {isAdmin && (
               <button
                 id="nav-item-add"
                 type="button"
                 onClick={() => handleNavigate('add')}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-lg bg-theme-accent text-theme-inverted hover:opacity-90 text-xs font-bold transition-opacity cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 h-[38px] rounded-full bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
                 title="Thêm thẻ từ vựng mới"
               >
                 <PlusCircle className="w-4 h-4 shrink-0" />
@@ -957,10 +972,10 @@ export default function App() {
                 id="btn-theme-toggle"
                 type="button"
                 onClick={() => setIsThemeMenuOpen(!isThemeMenuOpen)}
-                className={`min-h-[40px] min-w-[40px] px-2.5 rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${
+                className={`h-[38px] min-w-[38px] px-2.5 rounded-full transition-colors cursor-pointer flex items-center justify-center gap-1.5 border shadow-xs ${
                   isThemeMenuOpen
-                    ? 'bg-theme-hover text-theme-accent border-theme-accent shadow-xs'
-                    : 'bg-theme-panel text-theme-primary hover:text-theme-accent border-theme-strong hover:bg-theme-hover'
+                    ? 'bg-theme-hover text-theme-accent border-theme-accent'
+                    : 'bg-theme-base-alt/85 text-theme-primary hover:text-theme-accent border-theme-subtle hover:border-theme-strong hover:bg-theme-hover'
                 }`}
                 title="Chế độ màu nền & Bảo vệ mắt"
                 aria-label="Chế độ màu nền và bảo vệ mắt"
@@ -985,21 +1000,21 @@ export default function App() {
                 onClick={() => setIsAccountDropdownOpen((prev) => !prev)}
                 aria-expanded={isAccountDropdownOpen}
                 aria-label="Menu tài khoản"
-                className={`min-h-[40px] min-w-[40px] px-2 rounded-lg border transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                className={`h-[38px] min-w-[38px] px-1.5 sm:pr-2.5 rounded-full border shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                   isAccountDropdownOpen
                     ? 'bg-theme-hover text-theme-accent border-theme-accent'
-                    : 'bg-theme-panel text-theme-primary/80 hover:text-theme-primary border-theme-subtle hover:bg-theme-hover'
+                    : 'bg-theme-base-alt/85 text-theme-primary/85 hover:text-theme-primary border-theme-subtle hover:border-theme-strong hover:bg-theme-hover'
                 }`}
                 title={`Tài khoản (${getUserAccountIdentifier(user, userProfile)})`}
               >
-                <span className="w-6 h-6 rounded-md bg-theme-accent/15 text-theme-accent font-bold text-xs flex items-center justify-center shrink-0 uppercase">
+                <span className="w-7 h-7 rounded-full bg-theme-accent/15 text-theme-accent font-bold text-xs flex items-center justify-center shrink-0 uppercase">
                   {getUserAvatarInitial(user, userProfile)}
                 </span>
-                <ChevronDown className={`hidden sm:block w-3.5 h-3.5 text-theme-primary/60 transition-transform duration-150 ${isAccountDropdownOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`hidden sm:block w-3.5 h-3.5 text-theme-muted transition-transform duration-150 ${isAccountDropdownOpen ? 'rotate-180' : ''}`} />
               </button>
 
               {isAccountDropdownOpen && (
-                <div className="absolute right-0 top-full mt-2 w-64 bg-theme-panel border border-theme-subtle rounded-xl shadow-2xl p-2 z-50 space-y-1">
+                <div className="absolute right-0 top-full mt-2 w-64 bg-theme-panel border border-theme-subtle rounded-2xl shadow-2xl p-2 z-50 space-y-1">
                   <div className="px-3 py-2 border-b border-theme-subtle">
                     <div className="text-xs font-bold text-theme-primary truncate">{getUserDisplayTitle(user, userProfile)}</div>
                     <div className="text-[11px] text-theme-muted truncate mt-0.5">
