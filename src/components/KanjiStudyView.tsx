@@ -314,6 +314,53 @@ export default function KanjiStudyView({
     [recallMode, revealedIds, handlePlayAudio]
   );
 
+  const renderCarouselCard = useCallback(
+    (item: (typeof carouselItems)[number], idx: number) => {
+      const entry = item.entry;
+      const savedStatus = charMasteryMap[entry.char];
+      const isMastered =
+        savedStatus === 'mastered' || (savedStatus !== 'learning' && entry.defaultMastered);
+      const cardRevealed = !recallMode || Boolean(revealedIds[item.id]);
+
+      const activePrompt =
+        recallMode && !cardRevealed
+          ? 'Chạm thẻ để hiện đáp án'
+          : recallMode && cardRevealed
+            ? 'Đã hiện · Chạm để nghe'
+            : 'Chạm thẻ để nghe';
+
+      return (
+        <div className="kanji-3d-card w-full h-full flex flex-col justify-between p-4 select-none rounded-[18px] border bg-theme-base-alt border-theme-subtle">
+          {/* Top minimal index & mastery status */}
+          <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-theme-muted tabular-nums">
+            <span>{String(safeGroupIndex * GROUP_SIZE + idx + 1).padStart(2, '0')}</span>
+            <span>
+              {recallMode && !cardRevealed ? 'Ẩn đáp án' : isMastered ? 'Đã thuộc' : 'Đang học'}
+            </span>
+          </div>
+
+          {/* Clean Single-Kanji Centerpiece */}
+          <div className="flex-1 flex items-center justify-center">
+            <span className="font-serif font-bold text-[84px] sm:text-[78px] leading-none text-theme-japanese">
+              {entry.char}
+            </span>
+          </div>
+
+          {/* Bottom prompt toggled purely via CSS [data-active] without React re-render */}
+          <div className="pt-2.5 border-t border-theme-subtle text-center min-h-[30px] flex items-center justify-center">
+            <span className="cc-only-active text-xs font-medium text-theme-accent">
+              {activePrompt}
+            </span>
+            <span className="cc-only-idle text-xs font-medium text-theme-accent">
+              Chạm để xoay
+            </span>
+          </div>
+        </div>
+      );
+    },
+    [charMasteryMap, recallMode, revealedIds, safeGroupIndex]
+  );
+
   const handleMarkKanji = useCallback(
     (remembered: boolean) => {
       if (!activeEntry) return;
@@ -697,60 +744,9 @@ export default function KanjiStudyView({
                 innerShade={0.45}
                 cornerRadius={18}
                 captions={false}
-                onChange={(idx) => setActiveIndex(idx)}
+                onChange={setActiveIndex}
                 onItemClick={handleCarouselItemClick}
-                renderCard={(item, idx, isFocused) => {
-                  const entry = item.entry;
-                  const savedStatus = charMasteryMap[entry.char];
-                  const isMastered =
-                    savedStatus === 'mastered' ||
-                    (savedStatus !== 'learning' && entry.defaultMastered);
-                  const cardRevealed = !recallMode || Boolean(revealedIds[item.id]);
-
-                  const bottomPrompt = !isFocused
-                    ? 'Chạm để xoay'
-                    : recallMode && !cardRevealed
-                      ? 'Chạm thẻ để hiện đáp án'
-                      : recallMode && cardRevealed
-                        ? 'Đã hiện · Chạm để nghe'
-                        : 'Chạm thẻ để nghe';
-
-                  return (
-                    <div
-                      className={`w-full h-full flex flex-col justify-between p-4 select-none rounded-[18px] border transition-colors ${
-                        isFocused
-                          ? 'bg-theme-base border-theme-accent shadow-lg'
-                          : 'bg-theme-base-alt border-theme-subtle'
-                      }`}
-                    >
-                      {/* Top minimal index & mastery status */}
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-theme-muted tabular-nums">
-                        <span>{String(safeGroupIndex * GROUP_SIZE + idx + 1).padStart(2, '0')}</span>
-                        <span>
-                          {recallMode && !cardRevealed
-                            ? 'Ẩn đáp án'
-                            : isMastered
-                              ? 'Đã thuộc'
-                              : 'Đang học'}
-                        </span>
-                      </div>
-
-                      {/* Clean Single-Kanji Centerpiece */}
-                      <div className="flex-1 flex items-center justify-center">
-                        <span className="font-serif font-bold text-[84px] sm:text-[78px] leading-none text-theme-japanese">
-                          {entry.char}
-                        </span>
-                      </div>
-
-                      {/* Bottom prompt synchronized with recallMode / audio */}
-                      <div className="pt-2.5 border-t border-theme-subtle text-center min-h-[30px] flex items-center justify-center">
-                        <span className="text-xs font-medium text-theme-accent">
-                          {bottomPrompt}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                }}
+                renderCard={renderCarouselCard}
               />
             </div>
 

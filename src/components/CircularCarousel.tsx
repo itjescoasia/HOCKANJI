@@ -1,5 +1,6 @@
 import React, {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -91,7 +92,8 @@ const INTRO_LENGTH: Record<CarouselIntro, number> = {
   none: 0,
 };
 
-const TILES = 8;
+const TILES_DESKTOP = 4;
+const TILES_COMPACT = 3;
 const OVERLAP = 2.5;
 const DRAG_THRESHOLD = 5;
 const SPRING = 118;
@@ -149,6 +151,21 @@ function usePrefersReducedMotion(): boolean {
     return () => query.removeEventListener?.('change', update);
   }, []);
   return reduced;
+}
+
+function useCompactViewport(): boolean {
+  const [compact, setCompact] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
+  useEffect(() => {
+    const query = window.matchMedia?.('(max-width: 639px)');
+    if (!query) return undefined;
+    const update = () => setCompact(query.matches);
+    update();
+    query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, []);
+  return compact;
 }
 
 export interface CircularCarouselProps<T extends CircularCarouselItem> {
@@ -229,6 +246,7 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
   const tiltValue = tilt ?? layout.tilt;
   const curveValue = layout.billboard ? 0 : clamp(curve ?? layout.curve, 0, 1);
   const reduced = usePrefersReducedMotion();
+  const compactViewport = useCompactViewport();
 
   const cardW = Math.max(40, cardWidth);
   const cardH = cardW / clamp(aspectRatio, 0.2, 5);
@@ -243,8 +261,9 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
     return Math.max(chord + (arc - chord) * curveValue, along * 0.65);
   }, [count, along, gap, curveValue, layout.spread]);
 
+  const tileTotal = curveValue > 0.001 ? (compactViewport ? TILES_COMPACT : TILES_DESKTOP) : 1;
   const tiles = useMemo(() => {
-    const total = curveValue > 0.001 ? TILES : 1;
+    const total = tileTotal;
     const length = along / total;
     const bend = curveValue > 0.001 ? radius / curveValue : 0;
     return Array.from({ length: total }, (_, index) => {
@@ -262,22 +281,27 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
           : `translate3d(${shift}px, 0px, ${depth}px) rotateY(${turn}deg)`;
       return { index, total, start, end, size: end - start, move };
     });
-  }, [along, axis, curveValue, layout.inward, radius]);
+  }, [tileTotal, along, axis, curveValue, layout.inward, radius]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const cameraRef = useRef<HTMLDivElement>(null);
   const ringRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const backGroupRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const shadeRefs = useRef<(HTMLDivElement | null)[][]>([]);
+  const lastFadeRef = useRef<number[]>([]);
+  const lastVisRef = useRef<boolean[]>([]);
+  const lastBackVisRef = useRef<boolean[]>([]);
   const wakeRef = useRef<() => void>(() => {});
   const measureRef = useRef<() => void>(() => {});
   const activeRef = useRef(0);
+  const reportedActiveRef = useRef(0);
+  const lastReportTimeRef = useRef(0);
+  const compactModeRef = useRef(false);
 
   const [active, setActive] = useState(0);
-  const [ready, setReady] = useState(false);
-  const [dragging, setDragging] = useState(false);
   const readyRef = useRef(false);
-  readyRef.current = ready;
 
   const stateRef = useRef<{
     angle: number;
@@ -379,11 +403,21 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
     state.target = null;
     state.intro = null;
     state.introDone = false;
+    lastFadeRef.current = [];
+    lastVisRef.current = [];
+    lastBackVisRef.current = [];
+    const prevCard = cardRefs.current[activeRef.current];
+    if (prevCard) prevCard.removeAttribute('data-active');
     activeRef.current = 0;
+    reportedActiveRef.current = 0;
+    const firstCard = cardRefs.current[0];
+    if (firstCard) firstCard.setAttribute('data-active', '');
     setActive(0);
-    setReady(false);
+    readyRef.current = false;
+    rootRef.current?.removeAttribute('data-ready');
     const raf = requestAnimationFrame(() => {
-      setReady(true);
+      readyRef.current = true;
+      rootRef.current?.setAttribute('data-ready', '');
       measureRef.current();
       wakeRef.current();
     });
@@ -457,6 +491,8 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
       const spanY = Math.max(maxY - minY, 1);
 
       let effectiveSpanX = spanX;
+      const isCompact = !s.layout.inward && s.axis === 'y' && rect.width <= 560;
+      compactModeRef.current = isCompact;
       if (!s.layout.inward && s.axis === 'y') {
         const frontFramedSpanX = Math.max(s.cardW * 1.4, Math.min(spanX, s.cardW * 1.66));
         if (rect.width <= 560) {
@@ -569,9 +605,9 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
       return busy;
     };
 
-    const render = (s: typeof settings, now: number) => {
+    const render = (s: typeof settings, now: number, busy: boolean) => {
       const elapsed = state.intro ? now - state.intro.start : 0;
-      const swell = 1 + s.stretch * 0.1 * Math.min(1, Math.abs(state.velocity) / 420);
+      const swell = 1 + s.stretch * 0.08 * Math.min(1, Math.abs(state.velocity) / 420);
 
       let spinOffset = 0;
       if (state.intro?.type === 'spin') {
@@ -596,10 +632,24 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
         ring.style.transform = `rotateY(${angle}deg)`;
       }
 
+      const cullCompact = compactModeRef.current && !state.intro;
+
       for (let index = 0; index < s.count; index++) {
         const card = cardRefs.current[index];
         if (!card) continue;
         const base = index * s.step;
+        const world = wrap(base + angle);
+
+        const isHidden = s.layout.inward
+          ? Math.abs(world) > 86
+          : cullCompact && Math.abs(world) > 96;
+
+        if (lastVisRef.current[index] !== !isHidden) {
+          lastVisRef.current[index] = !isHidden;
+          card.style.visibility = isHidden ? 'hidden' : '';
+        }
+        if (isHidden) continue;
+
         const mod = introCard(elapsed, base);
         const r = R * mod.radius;
 
@@ -619,32 +669,60 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
         }
         card.style.transform = transform;
 
-        const world = wrap(base + angle);
         const facing = Math.cos(world * TO_RAD);
-        if (s.layout.inward) {
-          card.style.visibility = Math.abs(world) > 86 ? 'hidden' : '';
-        } else {
-          card.style.visibility = '';
+        const backGroup = backGroupRefs.current[index];
+        if (backGroup) {
+          const backHidden = facing > 0.08;
+          if (lastBackVisRef.current[index] !== !backHidden) {
+            lastBackVisRef.current[index] = !backHidden;
+            backGroup.style.visibility = backHidden ? 'hidden' : '';
+          }
         }
+
         const fade = s.depthFade * Math.pow((1 - facing) / 2, 1.25);
-        card.style.setProperty('--cc-depth', fade.toFixed(3));
+        const prevFade = lastFadeRef.current[index] ?? -1;
+        if (Math.abs(fade - prevFade) >= 0.01) {
+          lastFadeRef.current[index] = fade;
+          const fadeStr = fade.toFixed(3);
+          const shades = shadeRefs.current[index];
+          if (shades) {
+            for (let k = 0; k < shades.length; k++) {
+              const shadeEl = shades[k];
+              if (shadeEl) shadeEl.style.opacity = fadeStr;
+            }
+          }
+        }
       }
 
       const index = ((Math.round(-state.angle / s.step) % s.count) + s.count) % s.count || 0;
       if (index !== activeRef.current) {
+        const prevEl = cardRefs.current[activeRef.current];
+        if (prevEl) prevEl.removeAttribute('data-active');
+        const nextEl = cardRefs.current[index];
+        if (nextEl) nextEl.setAttribute('data-active', '');
         activeRef.current = index;
-        setActive(index);
-        onChangeRef.current?.(index);
+      }
+
+      // Sync React parent only when settled or at gentle pace so 120Hz flicks stay 100% stutter-free
+      if (reportedActiveRef.current !== activeRef.current) {
+        const fastMotion = state.drag || Math.abs(state.velocity) > 190;
+        const canNotifyNow = !busy || (!fastMotion && now - lastReportTimeRef.current >= 90);
+        if (canNotifyNow) {
+          reportedActiveRef.current = activeRef.current;
+          lastReportTimeRef.current = now;
+          setActive(activeRef.current);
+          onChangeRef.current?.(activeRef.current);
+        }
       }
     };
 
     const frame = (now: number) => {
       raf = 0;
       const s = settingsRef.current;
-      const dt = state.last ? Math.min((now - state.last) / 1000, 0.05) : 1 / 60;
+      const dt = state.last ? Math.min((now - state.last) / 1000, 0.05) : 1 / 120;
       state.last = now;
       const busy = advance(s, dt, now);
-      render(s, now);
+      render(s, now, busy);
       if (busy && visible && !document.hidden) raf = requestAnimationFrame(frame);
       else state.last = 0;
     };
@@ -708,7 +786,7 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
     root.addEventListener('wheel', onWheel, { passive: false });
     document.addEventListener('visibilitychange', onVisibility);
     measure();
-    render(settingsRef.current, performance.now());
+    render(settingsRef.current, performance.now(), true);
     wake();
 
     return () => {
@@ -724,11 +802,7 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
   useLayoutEffect(() => {
     measureRef.current();
     wakeRef.current();
-  }, [radius, cardW, cardH, tiltValue, perspective, shape, captions, count]);
-
-  useEffect(() => {
-    wakeRef.current();
-  });
+  }, [radius, cardW, cardH, tiltValue, perspective, shape, captions, count, tileTotal]);
 
   const focusIndex = useCallback((index: number) => {
     const state = stateRef.current;
@@ -809,7 +883,7 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
       state.drag = true;
       state.target = null;
       state.velocity = 0;
-      setDragging(true);
+      rootRef.current?.setAttribute('data-dragging', '');
       try {
         rootRef.current?.setPointerCapture(event.pointerId);
       } catch {}
@@ -831,14 +905,17 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
     if (!press.moved) return;
 
     state.drag = false;
-    setDragging(false);
+    rootRef.current?.removeAttribute('data-dragging');
     state.suppressClick = true;
 
     const s = settingsRef.current;
     const first = press.samples[0];
     const last = press.samples[press.samples.length - 1];
+    const now = performance.now();
     const span = (last.time - first.time) / 1000;
-    const velocity = span > 0.008 ? clamp((last.angle - first.angle) / span, -1400, 1400) : 0;
+    const isStaleStop = now - last.time > 90;
+    const velocity =
+      !isStaleStop && span > 0.008 ? clamp((last.angle - first.angle) / span, -1400, 1400) : 0;
     state.velocity = velocity;
     if (Math.abs(velocity) > 60) state.dir = Math.sign(velocity);
 
@@ -954,11 +1031,20 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
             )}
           </div>
           {back && <div className="circular-carousel__inner" />}
-          <div className="circular-carousel__shade" />
+          <div
+            ref={(el) => {
+              if (!shadeRefs.current[index]) shadeRefs.current[index] = [];
+              const slot = back ? tileTotal + tile.index : tile.index;
+              shadeRefs.current[index][slot] = el;
+            }}
+            className="circular-carousel__shade"
+          />
         </div>
       </div>
     );
   };
+
+  const showBackfaces = layout.backfaces && !compactViewport;
 
   return (
     <div
@@ -976,9 +1062,7 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
       tabIndex={0}
       data-axis={axis}
       data-shape={shape}
-      data-ready={ready ? '' : undefined}
       data-draggable={draggable ? '' : undefined}
-      data-dragging={dragging ? '' : undefined}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={releasePointer}
@@ -989,11 +1073,13 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
       onKeyDown={handleKeyDown}
     >
       <div className="circular-carousel__view">
+        <div className="circular-carousel__edge circular-carousel__edge--left" aria-hidden="true" />
+        <div className="circular-carousel__edge circular-carousel__edge--right" aria-hidden="true" />
         <div ref={stageRef} className="circular-carousel__stage">
           <div ref={cameraRef} className="circular-carousel__camera">
             <div ref={ringRef} className="circular-carousel__ring">
               {list.map((item, index) => {
-                const isActive = index === active;
+                const isActive = index === activeRef.current;
                 return (
                   <div
                     key={item.id}
@@ -1002,13 +1088,22 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
                     }}
                     className="circular-carousel__card"
                     data-cc-index={index}
+                    data-active={isActive ? '' : undefined}
                     role="group"
                     aria-roledescription="slide"
                     aria-label={`${item.title || `Kanji ${index + 1}`}, ${index + 1} / ${list.length}`}
                   >
                     {tiles.map((tile) => renderTile(item, tile, false, index, isActive))}
-                    {layout.backfaces &&
-                      tiles.map((tile) => renderTile(item, tile, true, index, isActive))}
+                    {showBackfaces && (
+                      <div
+                        ref={(element) => {
+                          backGroupRefs.current[index] = element;
+                        }}
+                        className="circular-carousel__back-group"
+                      >
+                        {tiles.map((tile) => renderTile(item, tile, true, index, isActive))}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1040,7 +1135,7 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
   );
 }
 
-const CircularCarousel = forwardRef(CircularCarouselInner) as <
+const CircularCarousel = memo(forwardRef(CircularCarouselInner)) as <
   T extends CircularCarouselItem,
 >(
   props: CircularCarouselProps<T> & { ref?: React.Ref<CircularCarouselHandle> }

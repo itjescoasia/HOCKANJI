@@ -6,6 +6,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
+  contain: layout style paint;
   outline: none;
   touch-action: pan-y;
   user-select: none;
@@ -45,10 +46,29 @@
 }
 
 @media (max-width: 639px) {
-  .circular-carousel[data-shape='cylinder'] .circular-carousel__view {
-    -webkit-mask-image: linear-gradient(to right, transparent, #000000 7%, #000000 93%, transparent);
-    mask-image: linear-gradient(to right, transparent, #000000 7%, #000000 93%, transparent);
+  .circular-carousel[data-shape='cylinder'] .circular-carousel__edge {
+    display: block;
   }
+}
+
+.circular-carousel__edge {
+  display: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.circular-carousel__edge--left {
+  left: 0;
+  background: linear-gradient(to right, var(--cc-fade), transparent);
+}
+
+.circular-carousel__edge--right {
+  right: 0;
+  background: linear-gradient(to left, var(--cc-fade), transparent);
 }
 
 .circular-carousel__stage {
@@ -58,7 +78,8 @@
   align-items: center;
   justify-content: center;
   opacity: 0;
-  transition: opacity 0.45s ease;
+  transition: opacity 0.35s ease;
+  will-change: transform;
 }
 
 .circular-carousel[data-ready] .circular-carousel__stage {
@@ -67,10 +88,12 @@
 
 .circular-carousel__camera,
 .circular-carousel__ring,
-.circular-carousel__card {
+.circular-carousel__card,
+.circular-carousel__back-group {
   width: 0;
   height: 0;
   transform-style: preserve-3d;
+  will-change: transform;
 }
 
 .circular-carousel__camera {
@@ -78,7 +101,8 @@
 }
 
 .circular-carousel__ring,
-.circular-carousel__card {
+.circular-carousel__card,
+.circular-carousel__back-group {
   position: absolute;
   left: 0;
   top: 0;
@@ -90,7 +114,6 @@
 
 .circular-carousel__tile {
   position: absolute;
-  outline: 1px solid transparent;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
@@ -101,6 +124,7 @@
   top: 0;
   width: 100%;
   overflow: hidden;
+  contain: layout style paint;
 }
 
 .circular-carousel__surface {
@@ -109,6 +133,7 @@
   pointer-events: none;
   user-select: none;
   -webkit-user-drag: none;
+  contain: layout style paint;
 }
 
 .circular-carousel__shade,
@@ -120,12 +145,27 @@
 
 .circular-carousel__shade {
   background: var(--cc-fade);
-  opacity: var(--cc-depth, 0);
+  opacity: 0;
+  will-change: opacity;
 }
 
 .circular-carousel__inner {
   background: #000000;
   opacity: var(--cc-inner);
+}
+
+/* Zero-rerender active card styling & prompt switching via data-active */
+.circular-carousel__card[data-active] .kanji-3d-card {
+  background-color: var(--bg-base);
+  border-color: var(--accent);
+}
+
+.circular-carousel__card:not([data-active]) .cc-only-active {
+  display: none;
+}
+
+.circular-carousel__card[data-active] .cc-only-idle {
+  display: none;
 }
 
 .circular-carousel__caption {
