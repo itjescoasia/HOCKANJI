@@ -1615,14 +1615,14 @@ export default function ReviewSession({
                                   const isEditingExample = editingExampleId === ex.id;
                                   return (
                                     <HighlightProvider key={ex.id}>
-                                      <div className="w-full p-3.5 sm:p-5 rounded-2xl bg-theme-base-alt border border-theme-subtle/80 flex flex-col gap-2.5 sm:grid sm:grid-cols-[1fr_auto] sm:gap-x-3 sm:gap-y-2.5 relative group/ex text-left shadow-xs">
+                                      <div className="w-full p-4 sm:p-5 rounded-2xl bg-theme-base-alt border border-theme-subtle flex flex-col gap-2.5 sm:grid sm:grid-cols-[1fr_auto] sm:gap-x-3 sm:gap-y-2.5 relative group/ex text-left shadow-xs">
                                         {isEditingExample ? (
                                           <div className="w-full sm:col-span-2 flex flex-col gap-2.5">
                                             <input
                                               type="text"
                                               value={editExampleForm.sentence}
                                               onChange={e => setEditExampleForm({...editExampleForm, sentence: e.target.value})}
-                                              className="w-full bg-theme-panel border border-theme-subtle rounded-xl p-2.5 text-xs sm:text-sm text-theme-primary focus:outline-none focus:border-theme-accent"
+                                              className="w-full bg-theme-panel border border-theme-subtle rounded-xl p-2.5 text-sm sm:text-base text-theme-primary focus:outline-none focus:border-theme-accent"
                                               placeholder="Câu tiếng Nhật..."
                                             />
                                             <div className="flex flex-col sm:flex-row gap-2">
@@ -1630,21 +1630,21 @@ export default function ReviewSession({
                                                 type="text"
                                                 value={editExampleForm.reading || ''}
                                                 onChange={e => setEditExampleForm({...editExampleForm, reading: e.target.value})}
-                                                className="w-full sm:w-1/2 bg-theme-panel border border-theme-subtle rounded-xl p-2 text-xs text-theme-primary focus:outline-none focus:border-theme-accent"
+                                                className="w-full sm:w-1/2 bg-theme-panel border border-theme-subtle rounded-xl p-2 text-sm text-theme-primary focus:outline-none focus:border-theme-accent"
                                                 placeholder="Cách đọc Hiragana..."
                                               />
                                               <input
                                                 type="text"
                                                 value={editExampleForm.romaji || ''}
                                                 onChange={e => setEditExampleForm({...editExampleForm, romaji: e.target.value})}
-                                                className="w-full sm:w-1/2 bg-theme-panel border border-theme-subtle rounded-xl p-2 text-xs text-theme-primary focus:outline-none focus:border-theme-accent"
+                                                className="w-full sm:w-1/2 bg-theme-panel border border-theme-subtle rounded-xl p-2 text-sm text-theme-primary focus:outline-none focus:border-theme-accent"
                                                 placeholder="Romaji..."
                                               />
                                             </div>
                                             <textarea
                                               value={editExampleForm.translation || ''}
                                               onChange={e => setEditExampleForm({...editExampleForm, translation: e.target.value})}
-                                              className="w-full bg-theme-panel border border-theme-subtle rounded-xl p-2 text-xs sm:text-sm text-theme-primary focus:outline-none focus:border-theme-accent"
+                                              className="w-full bg-theme-panel border border-theme-subtle rounded-xl p-2 text-sm sm:text-base text-theme-primary focus:outline-none focus:border-theme-accent"
                                               placeholder="Nghĩa tiếng Việt..."
                                               rows={2}
                                             />
@@ -1652,7 +1652,7 @@ export default function ReviewSession({
                                               <button
                                                 type="button"
                                                 onClick={() => setEditingExampleId(null)}
-                                                className="px-3 py-1.5 text-xs text-theme-primary/60 hover:text-theme-primary cursor-pointer"
+                                                className="px-3 py-1.5 text-xs text-theme-muted hover:text-theme-primary cursor-pointer"
                                               >
                                                 Hủy
                                               </button>
@@ -1675,19 +1675,19 @@ export default function ReviewSession({
                                           </div>
                                         ) : (
                                           <>
-                                            <p className="w-full min-w-0 text-[17px] sm:text-lg text-theme-primary font-serif leading-relaxed break-words font-medium sm:col-start-1 sm:row-start-1">
+                                            <p className="w-full min-w-0 text-lg sm:text-[21px] text-theme-primary font-serif leading-relaxed break-words font-semibold sm:col-start-1 sm:row-start-1">
                                               {renderExampleHighlight(ex.sentence, currentCard.kanji || currentCard.reading, deck, currentCard)}
                                             </p>
 
                                             {(ex.reading || ex.romaji) && (
-                                              <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-theme-primary/65 font-serif sm:col-span-2">
-                                                {ex.reading && <span className="italic"><RelatedHighlight text={ex.reading} type="hiragana" /></span>}
-                                                {ex.romaji && <span className="opacity-65 italic"><RelatedHighlight text={ex.romaji} type="romaji" /></span>}
+                                              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm sm:text-base font-serif sm:col-span-2">
+                                                {ex.reading && <span className="text-theme-primary font-medium"><RelatedHighlight text={ex.reading} type="hiragana" /></span>}
+                                                {ex.romaji && <span className="text-theme-muted font-mono text-xs sm:text-sm"><RelatedHighlight text={ex.romaji} type="romaji" /></span>}
                                               </div>
                                             )}
 
                                             {ex.translation && (
-                                              <p className="text-xs sm:text-sm text-theme-accent opacity-90 leading-relaxed pt-2 border-t border-theme-subtle/50 sm:col-span-2">
+                                              <p className="text-sm sm:text-base text-theme-accent font-medium leading-relaxed pt-2.5 border-t border-theme-subtle/75 sm:col-span-2">
                                                 <HighlightVietnamese text={ex.translation} />
                                               </p>
                                             )}
@@ -1777,7 +1777,7 @@ export default function ReviewSession({
                                                       romaji: ex.romaji || ""
                                                     });
                                                   }}
-                                                  className="p-2 rounded-xl text-theme-primary/50 sm:text-theme-primary/35 hover:text-theme-primary hover:bg-theme-hover transition-colors cursor-pointer"
+                                                  className="p-2 rounded-xl text-theme-muted hover:text-theme-primary hover:bg-theme-hover transition-colors cursor-pointer"
                                                   title="Chỉnh sửa câu ví dụ"
                                                 >
                                                   <Edit3 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
@@ -1789,7 +1789,7 @@ export default function ReviewSession({
                                                   className={`p-2 rounded-xl transition-all cursor-pointer ${
                                                     copiedExampleId === ex.id
                                                       ? 'bg-emerald-500/15 text-emerald-500 font-bold'
-                                                      : 'text-theme-primary/50 sm:text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover'
+                                                      : 'text-theme-muted hover:text-theme-accent hover:bg-theme-hover'
                                                   }`}
                                                   title={copiedExampleId === ex.id ? "Đã copy câu ví dụ!" : "Copy câu ví dụ tiếng Nhật"}
                                                 >
@@ -1810,14 +1810,14 @@ export default function ReviewSession({
                               ) : (
                                 /* Legacy single example fallback */
                                 <HighlightProvider>
-                                  <div className="w-full p-3.5 sm:p-5 rounded-2xl bg-theme-base-alt border border-theme-subtle/80 flex flex-col gap-2 sm:grid sm:grid-cols-[1fr_auto] sm:gap-x-3 sm:gap-y-2 relative text-left shadow-xs">
+                                  <div className="w-full p-4 sm:p-5 rounded-2xl bg-theme-base-alt border border-theme-subtle flex flex-col gap-2.5 sm:grid sm:grid-cols-[1fr_auto] sm:gap-x-3 sm:gap-y-2.5 relative text-left shadow-xs">
                                     {currentCard.example && (
-                                      <p className="w-full min-w-0 text-[17px] sm:text-lg text-theme-primary font-serif leading-relaxed break-words font-medium sm:col-start-1 sm:row-start-1">
+                                      <p className="w-full min-w-0 text-lg sm:text-[21px] text-theme-primary font-serif leading-relaxed break-words font-semibold sm:col-start-1 sm:row-start-1">
                                         {renderExampleHighlight(currentCard.example, currentCard.kanji || currentCard.reading, deck, currentCard)}
                                       </p>
                                     )}
                                     {currentCard.exampleTranslation && (
-                                      <p className="text-xs sm:text-sm text-theme-accent opacity-90 leading-relaxed pt-2 border-t border-theme-subtle/50 sm:col-span-2">
+                                      <p className="text-sm sm:text-base text-theme-accent font-medium leading-relaxed pt-2.5 border-t border-theme-subtle/75 sm:col-span-2">
                                         <HighlightVietnamese text={currentCard.exampleTranslation} />
                                       </p>
                                     )}
