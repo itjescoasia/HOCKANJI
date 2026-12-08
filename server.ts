@@ -24,17 +24,132 @@ async function startServer() {
   app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Range, X-File-Name');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length');
     if (req.method === 'OPTIONS') {
       return res.sendStatus(204);
     }
     next();
   });
 
-  // Setup uploads/audio directory
+  // Setup uploads/audio and uploads/music directories
   const AUDIO_DIR = path.join(process.cwd(), 'uploads', 'audio');
   if (!fs.existsSync(AUDIO_DIR)) {
     fs.mkdirSync(AUDIO_DIR, { recursive: true });
+  }
+  const MUSIC_DIR = path.join(process.cwd(), 'uploads', 'music');
+  if (!fs.existsSync(MUSIC_DIR)) {
+    fs.mkdirSync(MUSIC_DIR, { recursive: true });
+  }
+  const RESOLVED_MUSIC_DIR = path.resolve(MUSIC_DIR);
+
+  const FIREBASE_RUNTIME_CONFIG = (() => {
+    try {
+      const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
+      if (fs.existsSync(cfgPath)) {
+        return JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      }
+    } catch (e) {
+      console.warn('[MusicAuth] Unable to read firebase-applet-config.json:', e);
+    }
+    return {};
+  })();
+
+  const TRUSTED_ADMIN_EMAILS = new Set([
+    'it@jescoasia.vn',
+    'nguyenthetrung200126@gmail.com',
+  ]);
+
+  async function verifyAdminRequest(req: express.Request): Promise<{
+    ok: true;
+    uid: string;
+    email: string;
+  } | {
+    ok: false;
+    status: number;
+    error: string;
+  }> {
+    const authHeader = req.headers.authorization || '';
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (!match || !match[1]) {
+      return { ok: false, status: 401, error: 'Yêu cầu đăng nhập tài khoản quản trị (admin).' };
+    }
+    const idToken = match[1].trim();
+    const apiKey = FIREBASE_RUNTIME_CONFIG.apiKey;
+    const projectId = FIREBASE_RUNTIME_CONFIG.projectId;
+    const databaseId = FIREBASE_RUNTIME_CONFIG.firestoreDatabaseId || '(default)';
+
+    if (!apiKey || !projectId) {
+      return { ok: false, status: 500, error: 'Thiếu cấu hình xác thực Firebase trên máy chủ.' };
+    }
+
+    try {
+      const lookupRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        }
+      );
+      if (!lookupRes.ok) {
+        return { ok: false, status: 401, error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' };
+      }
+      const lookupJson: any = await lookupRes.json();
+      const fbUser = lookupJson?.users?.[0];
+      if (!fbUser?.localId) {
+        return { ok: false, status: 401, error: 'Không xác định được tài khoản người dùng.' };
+      }
+
+      const uid = String(fbUser.localId);
+      const email = String(fbUser.email || '').toLowerCase();
+      const emailVerified = Boolean(fbUser.emailVerified);
+
+      if (emailVerified && TRUSTED_ADMIN_EMAILS.has(email)) {
+        return { ok: true, uid, email };
+      }
+
+      const fsRes = await fetch(
+        `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/users/${encodeURIComponent(uid)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+          },
+        }
+      );
+
+      if (fsRes.ok) {
+        const docJson: any = await fsRes.json();
+        const role = docJson?.fields?.role?.stringValue;
+        if (role === 'admin') {
+          return { ok: true, uid, email };
+        }
+      }
+
+      return { ok: false, status: 403, error: 'Chỉ tài khoản quản trị (admin) mới được phép tải lên hoặc xóa nhạc.' };
+    } catch (err: any) {
+      console.error('[MusicAuth] Verification error:', err?.message || err);
+      return { ok: false, status: 500, error: 'Không thể xác thực quyền quản trị.' };
+    }
+  }
+
+  const requireMusicAdmin: express.RequestHandler = async (req, res, next) => {
+    const authResult = await verifyAdminRequest(req);
+    if (authResult.ok === false) {
+      return res.status(authResult.status).json({ error: authResult.error });
+    }
+    (req as any).adminAuth = authResult;
+    next();
+  };
+
+  function isValidM4aBuffer(buf: Buffer): boolean {
+    if (!buf || buf.length < 12) return false;
+    // Standard MP4/M4A ISO BMFF container ('ftyp' at bytes 4..8)
+    const boxType = buf.subarray(4, 8).toString('ascii');
+    if (boxType === 'ftyp') return true;
+    // Fallback check for ADTS AAC stream sometimes saved as .m4a
+    if (buf[0] === 0xff && (buf[1] & 0xf6) === 0xf0) return true;
+    return false;
   }
 
   app.use(express.json({ limit: '50mb' }));
@@ -1171,6 +1286,132 @@ QUY TẮC BẮT BUỘC:
     } catch (err: any) {
       console.error('Error in /api/upload-audio:', err);
       res.status(500).json({ error: 'Failed to upload audio: ' + err.message });
+    }
+  });
+
+  // ==================== RELAXATION MUSIC (.m4a) ROUTES (ADMIN GUARDED) ====================
+  app.post(
+    '/api/music/upload',
+    requireMusicAdmin,
+    express.raw({
+      type: ['audio/mp4', 'audio/x-m4a', 'audio/m4a', 'audio/aac', 'application/octet-stream'],
+      limit: '50mb',
+    }),
+    async (req, res) => {
+      try {
+        const rawFilename = decodeURIComponent(String(req.headers['x-file-name'] || 'track.m4a'));
+        if (!/\.m4a$/i.test(rawFilename.trim())) {
+          return res.status(400).json({ error: 'Chỉ hỗ trợ tải lên định dạng nhạc .m4a' });
+        }
+
+        const buffer = Buffer.isBuffer(req.body) ? req.body : null;
+        if (!buffer || buffer.length === 0) {
+          return res.status(400).json({ error: 'Dữ liệu file nhạc trống hoặc không hợp lệ.' });
+        }
+        if (buffer.length > 50 * 1024 * 1024) {
+          return res.status(413).json({ error: 'Dung lượng file .m4a vượt quá giới hạn 50MB.' });
+        }
+        if (!isValidM4aBuffer(buffer)) {
+          return res.status(400).json({ error: 'Nội dung file không đúng định dạng âm thanh .m4a hợp lệ.' });
+        }
+
+        const uniqueFilename = `track_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.m4a`;
+        const resolvedPath = path.resolve(RESOLVED_MUSIC_DIR, uniqueFilename);
+        if (!resolvedPath.startsWith(RESOLVED_MUSIC_DIR + path.sep)) {
+          return res.status(400).json({ error: 'Đường dẫn tệp không hợp lệ.' });
+        }
+
+        await fs.promises.writeFile(resolvedPath, buffer);
+        res.json({
+          audioUrl: `/api/music/stream/${uniqueFilename}`,
+          filename: uniqueFilename,
+          fileSize: buffer.length,
+        });
+      } catch (err: any) {
+        console.error('[Music] Upload error:', err);
+        res.status(500).json({ error: 'Không thể lưu file nhạc .m4a: ' + (err?.message || 'Lỗi máy chủ') });
+      }
+    }
+  );
+
+  app.get('/api/music/stream/:filename', async (req, res) => {
+    try {
+      const filename = String(req.params.filename || '');
+      if (!/^[a-zA-Z0-9_-]+\.m4a$/i.test(filename)) {
+        return res.status(400).json({ error: 'Tên file không hợp lệ' });
+      }
+      const resolvedPath = path.resolve(RESOLVED_MUSIC_DIR, filename);
+      if (!resolvedPath.startsWith(RESOLVED_MUSIC_DIR + path.sep)) {
+        return res.status(403).json({ error: 'Truy cập bị từ chối' });
+      }
+
+      let stat: fs.Stats;
+      try {
+        stat = await fs.promises.stat(resolvedPath);
+      } catch {
+        return res.status(404).json({ error: 'Không tìm thấy file nhạc' });
+      }
+
+      const fileSize = stat.size;
+      const range = req.headers.range;
+      res.setHeader('Content-Type', 'audio/mp4');
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'public, max-age=2592000');
+
+      if (range) {
+        const parts = range.replace(/bytes=/, '').split('-');
+        const start = parseInt(parts[0], 10);
+        const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+
+        if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || end >= fileSize || start > end) {
+          res.setHeader('Content-Range', `bytes */${fileSize}`);
+          return res.status(416).end();
+        }
+
+        const chunkSize = end - start + 1;
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
+        res.setHeader('Content-Length', chunkSize);
+        const stream = fs.createReadStream(resolvedPath, { start, end });
+        stream.on('error', () => {
+          if (!res.headersSent) res.status(500).end();
+        });
+        return stream.pipe(res);
+      }
+
+      res.status(200);
+      res.setHeader('Content-Length', fileSize);
+      const stream = fs.createReadStream(resolvedPath);
+      stream.on('error', () => {
+        if (!res.headersSent) res.status(500).end();
+      });
+      return stream.pipe(res);
+    } catch (err: any) {
+      console.error('[Music] Stream error:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Lỗi phát file nhạc' });
+      }
+    }
+  });
+
+  app.delete('/api/music/file/:filename', requireMusicAdmin, async (req, res) => {
+    try {
+      const filename = String(req.params.filename || '');
+      if (!/^[a-zA-Z0-9_-]+\.m4a$/i.test(filename)) {
+        return res.status(400).json({ error: 'Tên file không hợp lệ' });
+      }
+      const resolvedPath = path.resolve(RESOLVED_MUSIC_DIR, filename);
+      if (!resolvedPath.startsWith(RESOLVED_MUSIC_DIR + path.sep)) {
+        return res.status(403).json({ error: 'Truy cập bị từ chối' });
+      }
+
+      if (fs.existsSync(resolvedPath)) {
+        await fs.promises.unlink(resolvedPath);
+      }
+      res.json({ deleted: true });
+    } catch (err: any) {
+      console.error('[Music] Delete file error:', err);
+      res.status(500).json({ error: 'Không thể xóa file nhạc: ' + (err?.message || 'Lỗi máy chủ') });
     }
   });
 

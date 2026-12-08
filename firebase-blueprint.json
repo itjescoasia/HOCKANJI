@@ -51,6 +51,25 @@
         "updatedAt": { "type": "number", "description": "Last update timestamp" }
       },
       "required": ["progressMap", "updatedAt"]
+    },
+    "MusicTrack": {
+      "title": "MusicTrack",
+      "description": "Relaxation .m4a music track uploaded by admin for study breaks",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "note": { "type": "string" },
+        "audioUrl": { "type": "string" },
+        "filename": { "type": "string" },
+        "durationSec": { "type": "number" },
+        "fileSize": { "type": "number" },
+        "uploadedByUid": { "type": "string" },
+        "uploadedByName": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "title", "artist", "audioUrl", "filename", "uploadedByUid", "createdAt"]
     }
   },
   "firestore": {
@@ -73,6 +92,10 @@
     "/global_conversations/{docId}": {
       "schema": "Conversation",
       "description": "Global conversation topics collection"
+    },
+    "/global_music/{trackId}": {
+      "schema": "MusicTrack",
+      "description": "Shared relaxation .m4a music playlist managed by admin"
     }
   }
 }

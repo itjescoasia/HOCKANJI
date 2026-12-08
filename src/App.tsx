@@ -7,7 +7,7 @@ import { useIntensiveVocab } from './hooks/useIntensiveVocab';
 import { getLocalDateString, getEndOfTodayTimestamp } from './lib/dateUtils';
 import Dashboard from './components/Dashboard';
 import Login from './components/Login';
-import { BookMarked, BookOpen, Home, X, PlusCircle, LogOut, Lightbulb, MessageSquare, Settings, CheckSquare, Check, Palette, Brain, Layers, ChevronDown, LayoutGrid } from 'lucide-react';
+import { BookMarked, BookOpen, Home, X, PlusCircle, LogOut, Lightbulb, MessageSquare, Settings, CheckSquare, Check, Palette, Brain, Layers, ChevronDown, LayoutGrid, Music } from 'lucide-react';
 import PillNav, { PillNavItem } from './components/PillNav';
 import { auth, db } from './lib/firebase';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
@@ -131,6 +131,7 @@ const N4QuizView = lazyWithRetry(() => import('./components/N4QuizView'));
 const ForgottenVocabSession = lazyWithRetry(() => import('./components/ForgottenVocabSession'));
 const N4VocabReview = lazyWithRetry(() => import('./components/N4VocabReview'));
 const KanjiStudyView = lazyWithRetry(() => import('./components/KanjiStudyView'));
+const MusicPlayerView = lazyWithRetry(() => import('./components/MusicPlayerView'));
 
 const ViewLoader = () => (
   <div className="flex-1 flex items-center justify-center min-h-[45vh] py-12">
@@ -655,6 +656,7 @@ export default function App() {
     { id: 'quiz', label: 'Trắc nghiệm N4', shortLabel: 'Trắc nghiệm', icon: CheckSquare },
     { id: 'intensive_vocab', label: 'Chuyên đề', shortLabel: 'Chuyên đề', icon: Lightbulb },
     { id: 'conversation', label: 'Hội thoại', shortLabel: 'Hội thoại', icon: MessageSquare },
+    { id: 'music', label: 'Nghe nhạc', shortLabel: 'Nghe nhạc', icon: Music },
   ], []);
   const navItems = useMemo(() => [
     ...primaryNavItems,
@@ -1218,6 +1220,12 @@ export default function App() {
                 handleNavigate('list');
               }}
             />
+          </LazyBoundary>
+        )}
+
+        {!isSentenceReviewOpen && view === 'music' && (
+          <LazyBoundary fallback={<ViewLoader />} onReset={() => handleNavigate('dashboard')}>
+            <MusicPlayerView isAdmin={isAdmin} />
           </LazyBoundary>
         )}
 

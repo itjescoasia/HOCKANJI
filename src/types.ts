@@ -152,7 +152,21 @@ export interface Conversation {
   audioUrl?: string | null;
 }
 
-export type ViewState = 'dashboard' | 'kanji_study' | 'review' | 'list' | 'add' | 'difficult_review' | 'intensive_vocab' | 'short_study' | 'sentence_review' | 'conversation' | 'quiz' | 'n4_vocab';
+export interface MusicTrack {
+  id: string;
+  title: string;
+  artist: string;
+  note?: string;
+  audioUrl: string;
+  filename: string;
+  durationSec?: number;
+  fileSize?: number;
+  uploadedByUid: string;
+  uploadedByName?: string;
+  createdAt: number;
+}
+
+export type ViewState = 'dashboard' | 'kanji_study' | 'review' | 'list' | 'add' | 'difficult_review' | 'intensive_vocab' | 'short_study' | 'sentence_review' | 'conversation' | 'quiz' | 'n4_vocab' | 'music';
 
 export interface N4VocabWord {
   id: string;

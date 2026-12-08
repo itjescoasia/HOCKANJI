@@ -18,6 +18,26 @@ service cloud.firestore {
       );
     }
 
+    function isValidMusicId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMusicTrack(data) {
+      return data.keys().hasAll(['id', 'title', 'artist', 'audioUrl', 'filename', 'uploadedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'title', 'artist', 'note', 'audioUrl', 'filename', 'durationSec', 'fileSize', 'uploadedByUid', 'uploadedByName', 'createdAt']) &&
+        isValidMusicId(data.id) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 160 &&
+        data.artist is string && data.artist.size() > 0 && data.artist.size() <= 120 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 400)) &&
+        data.filename is string && data.filename.size() <= 128 && data.filename.matches('^[a-zA-Z0-9_\\-]+\\.(m4a|M4A)$') &&
+        data.audioUrl is string && data.audioUrl.size() <= 200 && data.audioUrl.matches('^/api/music/stream/[a-zA-Z0-9_\\-]+\\.(m4a|M4A)$') &&
+        (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 14400)) &&
+        (!('fileSize' in data) || (data.fileSize is number && data.fileSize > 0 && data.fileSize <= 52428800)) &&
+        data.uploadedByUid is string && data.uploadedByUid.size() > 0 && data.uploadedByUid.size() <= 128 &&
+        (!('uploadedByName' in data) || (data.uploadedByName is string && data.uploadedByName.size() <= 120)) &&
+        data.createdAt is number && data.createdAt > 0;
+    }
+
     match /global_kanjiDeck/{docId} {
       allow read: if true;
       allow create, delete: if isAdmin();
@@ -36,6 +56,12 @@ service cloud.firestore {
     match /global_audio/{docId} {
       allow read: if true;
       allow write: if request.auth != null;
+    }
+    match /global_music/{trackId} {
+      allow read: if request.auth != null;
+      allow create: if isAdmin() && isValidMusicId(trackId) && isValidMusicTrack(request.resource.data) && request.resource.data.id == trackId;
+      allow update: if isAdmin() && isValidMusicId(trackId) && isValidMusicTrack(request.resource.data) && request.resource.data.id == trackId && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.uploadedByUid == resource.data.uploadedByUid;
+      allow delete: if isAdmin();
     }
     match /system/{docId} {
       allow read: if request.auth != null;
