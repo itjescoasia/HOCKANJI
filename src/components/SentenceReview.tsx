@@ -1071,8 +1071,8 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
     mode === "JA_TO_VI" ? currentExample.translation : currentExample.sentence;
 
   return (
-    <div className="flex flex-col min-h-full max-w-4xl mx-auto w-full px-2 sm:px-4 pb-3">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 sm:p-4 border-b border-theme-subtle bg-theme-panel/85 backdrop-blur-md sticky top-0 z-20 rounded-t-xl sm:rounded-none">
+    <div className="flex flex-col min-h-full max-w-4xl mx-auto w-full px-2 sm:px-4 pb-3 pt-2 sm:pt-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 sm:p-4 border border-theme-subtle bg-theme-panel/90 backdrop-blur-md rounded-xl shadow-xs">
         <div className="flex items-start sm:items-center gap-2.5 sm:gap-4 min-w-0">
           <button
             onClick={onClose}

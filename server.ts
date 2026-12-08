@@ -531,6 +531,119 @@ Vui lòng trả về thông tin dưới dạng JSON hợp lệ, tuân thủ đú
     }
   });
 
+  app.post('/api/explain-kanji', async (req, res) => {
+    try {
+      const kanji = String(req.body?.kanji || '').trim();
+      const relatedWords = Array.isArray(req.body?.relatedWords) ? req.body.relatedWords.slice(0, 6) : [];
+      if (!kanji) {
+        return res.status(400).json({ error: 'Thiếu chữ Kanji cần giải thích.' });
+      }
+
+      if (!process.env.GEMINI_API_KEY && !process.env.OPENAI_API_KEY && !process.env.GROQ_API_KEY) {
+        return res.status(500).json({ error: 'Chưa cấu hình API Key AI trên máy chủ.' });
+      }
+
+      const relatedHint = relatedWords.length > 0
+        ? `Các từ vựng liên quan có trong bài: ${relatedWords.map((w: any) => `${w.kanji || ''}${w.reading ? ` (${w.reading})` : ''}: ${w.meaning || ''}`).join('; ')}.`
+        : '';
+
+      const prompt = `Bạn là chuyên gia giảng dạy Kanji tiếng Nhật cho người Việt. Hãy phân tích ngắn gọn, súc tích và dễ nhớ nhất cho DUY NHẤT chữ Kanji: "${kanji}".
+${relatedHint}
+YÊU CẦU:
+- Tuyệt đối KHÔNG dùng ký tự Markdown (**in đậm**, *nghiêng*, ###, v.v.). Chỉ dùng văn bản thuần túy, rõ ràng.
+- Trả về đúng JSON hợp lệ theo mẫu sau:
+{
+  "kanji": "${kanji}",
+  "sinoVietnamese": "ÂM HÁN VIỆT VIẾT HOA (ví dụ: THỰC, HỌC, NHẬT). Nếu có nhiều âm phổ biến thì cách nhau bằng dấu /",
+  "onyomi": "Âm On viết bằng Katakana (ví dụ: ショク・ジキ)",
+  "kunyomi": "Âm Kun viết bằng Hiragana (ví dụ: た(べる)・く(う), nếu ít dùng có thể để ngắn gọn)",
+  "coreMeaning": "Nghĩa gốc ngắn gọn bằng tiếng Việt (4-10 từ)",
+  "explanation": "Phân tích cấu tạo các bộ thủ cấu thành chữ ${kanji} và mẹo liên tưởng ngắn gọn, dễ nhớ bằng tiếng Việt (3-5 câu, súc tích)."
+}`;
+
+      let text = '';
+      let modelUsed = 'gemini-4-hydrogen';
+      let success = false;
+      let lastError: any = null;
+
+      if (process.env.GEMINI_API_KEY && !success) {
+        try {
+          const ai = new GoogleGenAI({
+            apiKey: process.env.GEMINI_API_KEY,
+            httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+          });
+          const resMeta = await generateGeminiContentWithMeta(ai, prompt);
+          text = resMeta.text;
+          modelUsed = resMeta.modelUsed;
+          success = true;
+        } catch (e: any) {
+          lastError = e;
+        }
+      }
+
+      if (process.env.OPENAI_API_KEY && !success) {
+        try {
+          const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+          const chatCompletion = await openai.chat.completions.create({
+            messages: [{ role: 'user', content: prompt }],
+            model: 'gpt-4o-mini',
+            response_format: { type: 'json_object' }
+          });
+          text = chatCompletion.choices[0]?.message?.content || '';
+          modelUsed = 'gpt-4o-mini';
+          success = true;
+        } catch (e: any) {
+          lastError = e;
+        }
+      }
+
+      if (process.env.GROQ_API_KEY && !success) {
+        try {
+          const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+          const chatCompletion = await groq.chat.completions.create({
+            messages: [{ role: 'user', content: prompt }],
+            model: 'llama-3.3-70b-versatile',
+            response_format: { type: 'json_object' }
+          });
+          text = chatCompletion.choices[0]?.message?.content || '';
+          modelUsed = 'llama-3.3-70b-versatile';
+          success = true;
+        } catch (e: any) {
+          lastError = e;
+        }
+      }
+
+      if (!success) {
+        const rawMsg = lastError?.message || String(lastError || 'Không thể kết nối AI');
+        const isQuota = lastError?.status === 429 || rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('Quota exceeded');
+        return res.status(isQuota ? 429 : 500).json({
+          error: isQuota
+            ? 'Đã chạm giới hạn lượt gọi AI lúc này, vui lòng thử lại sau ít phút.'
+            : 'Không thể tải giải thích chữ Kanji lúc này.'
+        });
+      }
+
+      const parsed = parseJsonFlexible(text) || {};
+      const cleanStr = (v: unknown) =>
+        String(v || '')
+          .replace(/\*\*([^*]+)\*\*/g, '$1')
+          .replace(/__([^_]+)__/g, '$1')
+          .trim();
+
+      res.json({
+        kanji,
+        sinoVietnamese: cleanStr(parsed.sinoVietnamese),
+        onyomi: cleanStr(parsed.onyomi),
+        kunyomi: cleanStr(parsed.kunyomi),
+        coreMeaning: cleanStr(parsed.coreMeaning),
+        explanation: cleanStr(parsed.explanation),
+        modelUsed
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Lỗi khi giải thích chữ Kanji.' });
+    }
+  });
+
   app.post('/api/generate-vocab-batch', async (req, res) => {
     try {
       const rawWords = Array.isArray(req.body?.words) ? req.body.words : [];

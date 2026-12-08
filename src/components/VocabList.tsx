@@ -14,7 +14,7 @@ import {
 } from '../utils/stringUtils';
 import Markdown from 'react-markdown';
 import { KanjiCard, KanjiExample } from '../types';
-import { Eye, Trash2, Search, Upload, Download, Edit2, Check, X, Plus, Volume2, Brain, Sparkles, Loader2, CheckCircle2, Circle, Shuffle, Copy, Flame, Zap, Clock, Layers, LayoutList } from 'lucide-react';
+import { Eye, Trash2, Search, Upload, Download, Edit2, Check, X, Plus, PlusCircle, Volume2, Brain, Sparkles, Loader2, CheckCircle2, Circle, Shuffle, Copy, Flame, Zap, Clock, Layers, LayoutList } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db, auth, storage } from '../lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -110,6 +110,7 @@ interface VocabListProps {
   editCardReq?: { id: string, ts: number } | null;
   viewCardReq?: { id: string, ts: number } | null;
   onStartSentenceReview?: (mode: 'JA_TO_VI' | 'VI_TO_JA', targetDeck?: any[] | null, forceAll?: boolean, isRandom?: boolean) => void;
+  onOpenAdd?: () => void;
 }
 
 function VocabCardExamples({ card, deck, playAudio, onEditCard }: { card: KanjiCard; deck: KanjiCard[]; playAudio: (e: React.MouseEvent, text: string | undefined | null, audioUrl?: string | null) => void; onEditCard?: (card: KanjiCard) => void }) {
@@ -186,7 +187,7 @@ function VocabCardExamples({ card, deck, playAudio, onEditCard }: { card: KanjiC
   );
 }
 
-export default function VocabList({ deck, onRemove, onUpdate, onImport, initialSearchQuery = '', initialEditId = null, editCardReq = null, viewCardReq = null, onStartSentenceReview }: VocabListProps) {
+export default function VocabList({ deck, onRemove, onUpdate, onImport, initialSearchQuery = '', initialEditId = null, editCardReq = null, viewCardReq = null, onStartSentenceReview, onOpenAdd }: VocabListProps) {
   const isAdmin = auth.currentUser?.email === 'nguyenthetrung200126@gmail.com';
   const [search, setSearch] = usePersistentState('app_vocablist_search', initialSearchQuery);
   const deferredSearch = React.useDeferredValue(search);
@@ -1438,6 +1439,18 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                 </span>
               </button>
             )}
+            {onOpenAdd && (
+              <button
+                id="vocablist-btn-add"
+                type="button"
+                onClick={onOpenAdd}
+                className="text-xs font-bold bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+                title="Thêm thẻ từ vựng mới"
+              >
+                <PlusCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>Thêm thẻ</span>
+              </button>
+            )}
             {isAdmin && (
               <button
                 onClick={() => fileInputRef.current?.click()}
@@ -1514,6 +1527,16 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
           <p className="text-theme-primary opacity-50 max-w-md mx-auto text-sm leading-relaxed tracking-wide">
             Đang tải dữ liệu từ Cloud hoặc kho từ chưa có từ nào. Bạn có thể thêm từ vựng mới hoặc nhập file Excel.
           </p>
+          {onOpenAdd && (
+            <button
+              type="button"
+              onClick={onOpenAdd}
+              className="mt-5 px-4 py-2.5 rounded-xl bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Thêm thẻ mới</span>
+            </button>
+          )}
         </div>
       ) : orderedFilteredDeck.length === 0 ? (
         <div className="bg-theme-panel border border-theme-subtle p-12 text-center shadow-sm rounded-2xl">

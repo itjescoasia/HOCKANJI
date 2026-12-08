@@ -659,8 +659,7 @@ export default function App() {
   const navItems = useMemo(() => [
     ...primaryNavItems,
     ...secondaryNavItems,
-    ...(isAdmin ? [{ id: 'add', label: 'Thêm thẻ mới', shortLabel: 'Thêm thẻ', icon: PlusCircle }] : []),
-  ], [primaryNavItems, secondaryNavItems, isAdmin]);
+  ], [primaryNavItems, secondaryNavItems]);
   const pillNavItems = useMemo<PillNavItem[]>(() => {
     const source = isXlDesktop ? [...primaryNavItems, ...secondaryNavItems] : primaryNavItems;
     const showIcons = isXlDesktop || isLgDesktop;
@@ -849,8 +848,10 @@ export default function App() {
     });
   };
 
-  const isFullScreenStudy = view === 'review' || view === 'short_study' || view === 'difficult_review' || isSentenceReviewOpen || isTopicVocabReviewOpen;
-  const activePageTitle = navItems.find((n) => n.id === view)?.label || 'KANJI FLOW';
+  const isFullScreenStudy = view === 'review' || view === 'short_study' || view === 'difficult_review' || isTopicVocabReviewOpen;
+  const activePageTitle = isSentenceReviewOpen
+    ? 'Dịch câu SRS'
+    : (navItems.find((n) => n.id === view)?.label || 'KANJI FLOW');
   const effectiveNavId = isSentenceReviewOpen ? 'sentence_srs' : view;
 
   return (
@@ -873,7 +874,7 @@ export default function App() {
                 KANJI FLOW
               </span>
               <span className="md:hidden text-xs sm:text-sm font-bold text-theme-primary leading-tight truncate">
-                {view === 'dashboard' ? 'KANJI FLOW' : activePageTitle}
+                {!isSentenceReviewOpen && view === 'dashboard' ? 'KANJI FLOW' : activePageTitle}
               </span>
             </div>
           </button>
@@ -952,20 +953,6 @@ export default function App() {
 
           {/* Zone 3: Right Pill Actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {isAdmin && (
-              <button
-                id="nav-item-add"
-                type="button"
-                onClick={() => handleNavigate('add')}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 h-[38px] rounded-full bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
-                title="Thêm thẻ từ vựng mới"
-              >
-                <PlusCircle className="w-4 h-4 shrink-0" />
-                <span className="hidden lg:inline">Thêm thẻ</span>
-                <span className="lg:hidden">Thêm</span>
-              </button>
-            )}
-
             {/* Theme Selector Trigger */}
             <div className="relative shrink-0" ref={themeMenuRef}>
               <button
@@ -1066,7 +1053,7 @@ export default function App() {
 
       {/* Main Content */}
       <main className={`flex-1 flex flex-col pl-safe pr-safe ${isFullScreenStudy ? 'pb-safe' : 'pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-safe'}`}>
-        {view === 'dashboard' && (
+        {!isSentenceReviewOpen && view === 'dashboard' && (
           <Dashboard 
             deck={deck} 
             intensiveDeck={intensiveDeck}
@@ -1096,9 +1083,19 @@ export default function App() {
           />
         )}
         
-        {view === 'list' && (
+        {!isSentenceReviewOpen && view === 'list' && (
           <LazyBoundary fallback={<ViewLoader />} onReset={() => setView('dashboard')}>
-            <VocabList deck={deck} onRemove={removeCard} onUpdate={updateCard} onImport={importCards} initialSearchQuery={listSearchQuery} editCardReq={editCardReq} viewCardReq={viewCardReq} onStartSentenceReview={handleStartSentenceReview} />
+            <VocabList
+              deck={deck}
+              onRemove={removeCard}
+              onUpdate={updateCard}
+              onImport={importCards}
+              initialSearchQuery={listSearchQuery}
+              editCardReq={editCardReq}
+              viewCardReq={viewCardReq}
+              onStartSentenceReview={handleStartSentenceReview}
+              onOpenAdd={isAdmin ? () => setIsAddModalOpen(true) : undefined}
+            />
           </LazyBoundary>
         )}
         
@@ -1143,7 +1140,7 @@ export default function App() {
           </div>
         )}
 
-        {view === 'intensive_vocab' && (
+        {!isSentenceReviewOpen && view === 'intensive_vocab' && (
           <LazyBoundary fallback={<ViewLoader />} onReset={() => setView('dashboard')}>
             <IntensiveStudy 
               deck={intensiveDeck}
@@ -1173,7 +1170,7 @@ export default function App() {
           </div>
         )}
 
-        {view === 'conversation' && (
+        {!isSentenceReviewOpen && view === 'conversation' && (
           <LazyBoundary fallback={<ViewLoader />} onReset={() => setView('dashboard')}>
             <ConversationView
               conversations={conversations}
@@ -1188,7 +1185,7 @@ export default function App() {
           </LazyBoundary>
         )}
 
-        {view === 'quiz' && (
+        {!isSentenceReviewOpen && view === 'quiz' && (
           <LazyBoundary fallback={<ViewLoader />} onReset={() => handleNavigate('dashboard')}>
             <N4QuizView
               onBackToDashboard={() => handleNavigate('dashboard')}
@@ -1200,7 +1197,7 @@ export default function App() {
           </LazyBoundary>
         )}
 
-        {view === 'n4_vocab' && (
+        {!isSentenceReviewOpen && view === 'n4_vocab' && (
           <LazyBoundary fallback={<ViewLoader />} onReset={() => handleNavigate('dashboard')}>
             <N4VocabReview
               userId={user?.uid || 'anonymous'}
@@ -1210,7 +1207,7 @@ export default function App() {
           </LazyBoundary>
         )}
 
-        {view === 'kanji_study' && (
+        {!isSentenceReviewOpen && view === 'kanji_study' && (
           <LazyBoundary fallback={<ViewLoader />} onReset={() => handleNavigate('dashboard')}>
             <KanjiStudyView
               deck={deck}
@@ -1222,6 +1219,56 @@ export default function App() {
               }}
             />
           </LazyBoundary>
+        )}
+
+        {isSentenceReviewOpen && (
+          <div id="sentence-review-container" className="flex-1 flex flex-col w-full">
+            <LazyBoundary fallback={<ViewLoader />} onReset={() => setIsSentenceReviewOpen(false)}>
+              <SentenceReview
+                deck={sentenceReviewTargetDeck || intensiveDeck}
+                mainDeck={deck}
+                mode={sentenceReviewMode}
+                forceAll={sentenceReviewForceAll}
+                isRandom={sentenceReviewIsRandom}
+                onClose={() => setIsSentenceReviewOpen(false)}
+                onUpdateWord={(id, updates) => {
+                  const conv = conversations.find(c => c.id === id);
+                  if (conv) {
+                    const updatedDialogues = conv.dialogues.map(d => {
+                      const ex = updates.examples?.find(e => e.id === d.id);
+                      if (ex) {
+                        return {
+                          ...d,
+                          jaToViMastered: ex.jaToViMastered,
+                          viToJaMastered: ex.viToJaMastered,
+                          jaToViNextReviewDate: ex.jaToViNextReviewDate,
+                          viToJaNextReviewDate: ex.viToJaNextReviewDate,
+                          jaToViInterval: ex.jaToViInterval,
+                          viToJaInterval: ex.viToJaInterval,
+                          jaToViFailCount: ex.jaToViFailCount,
+                          viToJaFailCount: ex.viToJaFailCount,
+                          jaToViRepetition: ex.jaToViRepetition,
+                          viToJaRepetition: ex.viToJaRepetition,
+                          jaToViEaseFactor: ex.jaToViEaseFactor,
+                          viToJaEaseFactor: ex.viToJaEaseFactor
+                        };
+                      }
+                      return d;
+                    });
+                    updateConversation(id, { dialogues: updatedDialogues });
+                  } else {
+                    const card = deck.find(c => c.id === id);
+                    if (card) {
+                      updateCard(id, updates);
+                    } else {
+                      updateIntensiveWord(id, updates);
+                    }
+                  }
+                }}
+                onRecordReview={(isCorrect) => recordReview(isCorrect, false, false, isCorrect)}
+              />
+            </LazyBoundary>
+          </div>
         )}
       </main>
 
@@ -1278,56 +1325,6 @@ export default function App() {
           </LazyBoundary>
         </div>
       )}
-
-        {isSentenceReviewOpen && (
-          <div id="sentence-review-overlay" className="fixed inset-0 z-50 bg-theme-base-alt overflow-y-auto w-full h-full pt-safe pb-safe pl-safe pr-safe">
-            <LazyBoundary fallback={<ViewLoader />} onReset={() => setIsSentenceReviewOpen(false)}>
-              <SentenceReview
-                deck={sentenceReviewTargetDeck || intensiveDeck}
-                mainDeck={deck}
-                mode={sentenceReviewMode}
-                forceAll={sentenceReviewForceAll}
-                isRandom={sentenceReviewIsRandom}
-                onClose={() => setIsSentenceReviewOpen(false)}
-                onUpdateWord={(id, updates) => {
-                  const conv = conversations.find(c => c.id === id);
-                  if (conv) {
-                    const updatedDialogues = conv.dialogues.map(d => {
-                      const ex = updates.examples?.find(e => e.id === d.id);
-                      if (ex) {
-                        return {
-                          ...d,
-                          jaToViMastered: ex.jaToViMastered,
-                          viToJaMastered: ex.viToJaMastered,
-                          jaToViNextReviewDate: ex.jaToViNextReviewDate,
-                          viToJaNextReviewDate: ex.viToJaNextReviewDate,
-                          jaToViInterval: ex.jaToViInterval,
-                          viToJaInterval: ex.viToJaInterval,
-                          jaToViFailCount: ex.jaToViFailCount,
-                          viToJaFailCount: ex.viToJaFailCount,
-                          jaToViRepetition: ex.jaToViRepetition,
-                          viToJaRepetition: ex.viToJaRepetition,
-                          jaToViEaseFactor: ex.jaToViEaseFactor,
-                          viToJaEaseFactor: ex.viToJaEaseFactor
-                        };
-                      }
-                      return d;
-                    });
-                    updateConversation(id, { dialogues: updatedDialogues });
-                  } else {
-                    const card = deck.find(c => c.id === id);
-                    if (card) {
-                      updateCard(id, updates);
-                    } else {
-                      updateIntensiveWord(id, updates);
-                    }
-                  }
-                }}
-                onRecordReview={(isCorrect) => recordReview(isCorrect, false, false, isCorrect)}
-              />
-            </LazyBoundary>
-          </div>
-        )}
 
       {/* Mobile Thumb-Zone Bottom Navigation Bar & Slide-Up Menu Sheet */}
       {!isFullScreenStudy && (
