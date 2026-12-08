@@ -7,7 +7,8 @@
       "properties": {
         "uid": { "type": "string", "description": "Unique user ID" },
         "id": { "type": "string", "description": "Custom or primary unique account ID" },
-        "email": { "type": "string", "description": "User email address" },
+        "username": { "type": "string", "description": "Basic login username without requiring an email" },
+        "email": { "type": "string", "description": "Optional user email address" },
         "displayName": { "type": "string", "description": "User display name" },
         "role": { "type": "string", "enum": ["admin", "user"], "description": "Account permission role" },
         "photoURL": { "type": "string", "description": "Avatar image URL" },
@@ -16,7 +17,7 @@
         "createdAt": { "type": "number", "description": "Timestamp when account was registered" },
         "updatedAt": { "type": "number", "description": "Timestamp when account was last updated" }
       },
-      "required": ["uid", "email", "role"]
+      "required": ["uid", "role"]
     },
     "KanjiCard": {
       "title": "KanjiCard",

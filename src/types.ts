@@ -222,6 +222,7 @@ export type UserRole = 'admin' | 'user';
 export interface UserProfile {
   uid: string;
   id?: string;
+  username?: string;
   email: string;
   displayName: string;
   photoURL?: string;

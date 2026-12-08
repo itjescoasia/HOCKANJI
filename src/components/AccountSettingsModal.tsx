@@ -25,6 +25,11 @@ import { doc, getDoc, setDoc, updateDoc, collection, onSnapshot, query } from 'f
 import { updateProfile } from 'firebase/auth';
 import { UserProfile, UserRole } from '../types';
 import { confirmAction, notify } from '../utils/feedback';
+import {
+  extractUsernameFromEmail,
+  getUserAccountIdentifier,
+  isSyntheticAuthEmail
+} from '../utils/authIdentity';
 
 interface AccountSettingsModalProps {
   isOpen: boolean;
@@ -87,11 +92,14 @@ export default function AccountSettingsModal({
       const list: UserProfile[] = [];
       snapshot.forEach((docSnap) => {
         const data = docSnap.data() as any;
+        const username = data.username || extractUsernameFromEmail(data.email) || undefined;
+        const cleanEmail = isSyntheticAuthEmail(data.email) ? '' : (data.email || '');
         list.push({
           uid: docSnap.id,
           id: data.id || docSnap.id,
-          email: data.email || 'Không có email',
-          displayName: data.displayName || 'Chưa đặt tên',
+          username,
+          email: cleanEmail,
+          displayName: data.displayName || (username ? `@${username}` : 'Chưa đặt tên'),
           role: data.role || 'user',
           photoURL: data.photoURL || null,
           phoneNumber: data.phoneNumber || '',
@@ -103,11 +111,14 @@ export default function AccountSettingsModal({
 
       // Ensure current user and known admins are in list even before doc exists
       if (currentUser && !list.some(u => u.uid === currentUser.uid)) {
+        const myUsername = userProfile?.username || extractUsernameFromEmail(currentUser.email) || undefined;
+        const myEmail = isSyntheticAuthEmail(currentUser.email) ? '' : (currentUser.email || '');
         list.unshift({
           uid: currentUser.uid,
           id: currentUser.uid,
-          email: currentUser.email || '',
-          displayName: currentUser.displayName || 'Tài khoản của bạn',
+          username: myUsername,
+          email: myEmail,
+          displayName: currentUser.displayName || (myUsername ? `@${myUsername}` : 'Tài khoản của bạn'),
           role: isAdmin ? 'admin' : 'user',
           photoURL: currentUser.photoURL,
           createdAt: Date.now()
@@ -154,17 +165,20 @@ export default function AccountSettingsModal({
         photoURL: photoURL.trim() || null
       });
 
-      // 2. Update Firestore user document
+      // 2. Update Firestore user document without mutating protected role field on existing profiles
       const userRef = doc(db, 'users', currentUser.uid);
-      const updatedData: Partial<UserProfile> = {
+      const derivedUsername = userProfile?.username || extractUsernameFromEmail(currentUser.email);
+      const cleanEmail = isSyntheticAuthEmail(currentUser.email) ? '' : (currentUser.email || '');
+      const updatedData: Record<string, any> = {
         uid: currentUser.uid,
         id: currentUser.uid,
-        email: currentUser.email || '',
+        ...(derivedUsername ? { username: derivedUsername } : {}),
+        email: cleanEmail,
         displayName: displayName.trim(),
         phoneNumber: phoneNumber.trim(),
         bio: bio.trim(),
         photoURL: photoURL.trim() || null,
-        role: effectiveRole,
+        ...(userProfile ? {} : { role: effectiveRole, createdAt: Date.now() }),
         updatedAt: Date.now()
       };
 
@@ -251,7 +265,8 @@ export default function AccountSettingsModal({
     const matchSearch = !q || 
       u.uid.toLowerCase().includes(q) || 
       (u.id && u.id.toLowerCase().includes(q)) ||
-      u.email.toLowerCase().includes(q) || 
+      (u.username && u.username.toLowerCase().includes(q)) ||
+      (u.email && u.email.toLowerCase().includes(q)) || 
       (u.displayName && u.displayName.toLowerCase().includes(q));
     
     const matchRole = roleFilter === 'all' || u.role === roleFilter;
@@ -374,7 +389,10 @@ export default function AccountSettingsModal({
                 <div className="mt-2.5 pt-2.5 border-t border-theme-subtle/50 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-theme-primary/60">
                   <span>Vai trò: <strong className="text-theme-primary">{effectiveRole === 'admin' ? 'Quản trị viên (Admin)' : 'Người dùng (User)'}</strong></span>
                   <span>•</span>
-                  <span>Email: <strong className="text-theme-primary">{currentUser?.email || 'N/A'}</strong></span>
+                  <span>
+                    {userProfile?.username || extractUsernameFromEmail(currentUser?.email) ? 'Tên đăng nhập: ' : 'Email: '}
+                    <strong className="text-theme-primary">{getUserAccountIdentifier(currentUser, userProfile)}</strong>
+                  </span>
                 </div>
               </div>
 
@@ -490,7 +508,7 @@ export default function AccountSettingsModal({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Tìm theo ID, Email hoặc Tên..."
+                    placeholder="Tìm theo ID, Username, Email hoặc Tên..."
                     className="w-full pl-9 pr-3 py-2 bg-theme-base border border-theme-subtle rounded-md text-xs text-theme-primary focus:outline-none focus:border-theme-accent"
                   />
                 </div>
@@ -581,7 +599,7 @@ export default function AccountSettingsModal({
                             </div>
 
                             <p className="text-xs text-theme-primary/70 truncate mt-0.5">
-                              {u.email}
+                              {u.username ? `@${u.username}` : (u.email || 'Chưa liên kết email')}
                             </p>
 
                             <div className="flex items-center gap-2 mt-1">

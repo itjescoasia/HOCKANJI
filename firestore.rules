@@ -2,11 +2,18 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
+    function isTrustedAdminEmail() {
+      return request.auth != null &&
+        request.auth.token.email_verified == true && (
+          request.auth.token.email == 'it@jescoasia.vn' ||
+          request.auth.token.email == 'nguyenthetrung200126@gmail.com'
+        );
+    }
+
     function isAdmin() {
       return request.auth != null && (
-        request.auth.token.email == 'it@jescoasia.vn' ||
-        request.auth.token.email == 'nguyenthetrung200126@gmail.com' ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+        isTrustedAdminEmail() ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
       );
     }
@@ -38,14 +45,18 @@ service cloud.firestore {
     match /users/{userId} {
       // User can read their own document; Admins can read all user documents (to manage roles and accounts)
       allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
-      
-      // User can create their initial profile document
-      allow create: if request.auth != null && (request.auth.uid == userId || isAdmin());
-      
+
+      // User can create their initial profile document with user role only; admins can create any profile
+      allow create: if request.auth != null && (
+        isAdmin() ||
+        (request.auth.uid == userId &&
+          (!('role' in request.resource.data) || request.resource.data.role == 'user'))
+      );
+
       // Admin can update any user's profile and role.
       // A regular user can update their own profile, but cannot elevate their own role.
       allow update: if request.auth != null && (
-        isAdmin() || 
+        isAdmin() ||
         (request.auth.uid == userId && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])))
       );
       

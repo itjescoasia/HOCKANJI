@@ -15,6 +15,13 @@ import { useConversations } from './hooks/useConversations';
 import { UserProfile } from './types';
 import FeedbackHost from './components/FeedbackHost';
 import { notify } from './utils/feedback';
+import {
+  extractUsernameFromEmail,
+  getUserAccountIdentifier,
+  getUserAvatarInitial,
+  getUserDisplayTitle,
+  isSyntheticAuthEmail
+} from './utils/authIdentity';
 
 function lazyWithRetry<T extends ComponentType<any>>(
   importer: () => Promise<{ default: T }>
@@ -389,13 +396,23 @@ export default function App() {
           if (snap.exists()) {
             setUserProfile(snap.data() as UserProfile);
           } else {
-            const isInitialAdmin = currentUser.email === 'it@jescoasia.vn' || currentUser.email === 'nguyenthetrung200126@gmail.com';
+            const derivedUsername = extractUsernameFromEmail(currentUser.email);
+            const cleanEmail = isSyntheticAuthEmail(currentUser.email) ? '' : (currentUser.email || '');
+            const isInitialAdmin = Boolean(
+              currentUser.emailVerified &&
+              (currentUser.email === 'it@jescoasia.vn' || currentUser.email === 'nguyenthetrung200126@gmail.com')
+            );
             const initialProfile: UserProfile = {
               uid: currentUser.uid,
               id: currentUser.uid,
-              email: currentUser.email || '',
-              displayName: currentUser.displayName || currentUser.email?.split('@')[0] || 'Người dùng',
-              photoURL: currentUser.photoURL || undefined,
+              ...(derivedUsername ? { username: derivedUsername } : {}),
+              email: cleanEmail,
+              displayName:
+                currentUser.displayName ||
+                derivedUsername ||
+                cleanEmail.split('@')[0] ||
+                'Người dùng',
+              ...(currentUser.photoURL ? { photoURL: currentUser.photoURL } : {}),
               role: isInitialAdmin ? 'admin' : 'user',
               createdAt: Date.now(),
               updatedAt: Date.now()
@@ -597,7 +614,12 @@ export default function App() {
     };
   }, [getDueCards, stats, dayTrigger]);
 
-  const isAdmin = userProfile?.role === 'admin' || user?.email === 'it@jescoasia.vn' || user?.email === 'nguyenthetrung200126@gmail.com';
+  const isAdmin =
+    userProfile?.role === 'admin' ||
+    Boolean(
+      user?.emailVerified &&
+      (user?.email === 'it@jescoasia.vn' || user?.email === 'nguyenthetrung200126@gmail.com')
+    );
   const primaryNavItems = useMemo(() => [
     { id: 'dashboard', label: 'Trang chủ', shortLabel: 'Trang chủ', icon: Home },
     { id: 'n4_vocab', label: 'Từ vựng N4', shortLabel: 'Từ vựng N4', icon: Layers },
@@ -966,10 +988,10 @@ export default function App() {
                     ? 'bg-theme-hover text-theme-accent border-theme-accent'
                     : 'bg-theme-panel text-theme-primary/80 hover:text-theme-primary border-theme-subtle hover:bg-theme-hover'
                 }`}
-                title={`Tài khoản (${user?.email || ''})`}
+                title={`Tài khoản (${getUserAccountIdentifier(user, userProfile)})`}
               >
                 <span className="w-6 h-6 rounded-md bg-theme-accent/15 text-theme-accent font-bold text-xs flex items-center justify-center shrink-0 uppercase">
-                  {user?.email?.[0] || 'U'}
+                  {getUserAvatarInitial(user, userProfile)}
                 </span>
                 <ChevronDown className={`hidden sm:block w-3.5 h-3.5 text-theme-primary/60 transition-transform duration-150 ${isAccountDropdownOpen ? 'rotate-180' : ''}`} />
               </button>
@@ -977,8 +999,10 @@ export default function App() {
               {isAccountDropdownOpen && (
                 <div className="absolute right-0 top-full mt-2 w-64 bg-theme-panel border border-theme-subtle rounded-xl shadow-2xl p-2 z-50 space-y-1">
                   <div className="px-3 py-2 border-b border-theme-subtle">
-                    <div className="text-xs font-bold text-theme-primary truncate">{user?.email || 'Người dùng'}</div>
-                    <div className="text-[11px] text-theme-muted mt-0.5">{isAdmin ? 'Quản trị viên' : 'Học viên'}</div>
+                    <div className="text-xs font-bold text-theme-primary truncate">{getUserDisplayTitle(user, userProfile)}</div>
+                    <div className="text-[11px] text-theme-muted truncate mt-0.5">
+                      {getUserAccountIdentifier(user, userProfile)} • {isAdmin ? 'Quản trị viên' : 'Học viên'}
+                    </div>
                   </div>
                   <button
                     type="button"
@@ -1342,7 +1366,7 @@ export default function App() {
                 <div className="px-5 pb-3 border-b border-theme-subtle flex items-center justify-between gap-3 shrink-0">
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-theme-primary">Tất cả chức năng</div>
-                    <div className="text-xs text-theme-muted truncate">{user?.email || 'Học viên'}</div>
+                    <div className="text-xs text-theme-muted truncate">{getUserAccountIdentifier(user, userProfile)}</div>
                   </div>
                   <button
                     type="button"
