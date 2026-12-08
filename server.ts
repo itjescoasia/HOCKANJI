@@ -14,6 +14,7 @@ import Groq from 'groq-sdk';
 import { jsonrepair } from 'jsonrepair';
 import * as wanakana from 'wanakana';
 import { ensureCompleteForms } from './src/utils/verbConjugation.ts';
+import { parseM4aMetadata } from './src/utils/m4aMetadata.ts';
 
 
 async function startServer() {
@@ -42,6 +43,11 @@ async function startServer() {
     fs.mkdirSync(MUSIC_DIR, { recursive: true });
   }
   const RESOLVED_MUSIC_DIR = path.resolve(MUSIC_DIR);
+  const MUSIC_COVERS_DIR = path.join(MUSIC_DIR, 'covers');
+  if (!fs.existsSync(MUSIC_COVERS_DIR)) {
+    fs.mkdirSync(MUSIC_COVERS_DIR, { recursive: true });
+  }
+  const RESOLVED_COVERS_DIR = path.resolve(MUSIC_COVERS_DIR);
 
   const FIREBASE_RUNTIME_CONFIG = (() => {
     try {
@@ -1315,17 +1321,45 @@ QUY TẮC BẮT BUỘC:
           return res.status(400).json({ error: 'Nội dung file không đúng định dạng âm thanh .m4a hợp lệ.' });
         }
 
-        const uniqueFilename = `track_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.m4a`;
+        const uniqueId = `${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+        const uniqueFilename = `track_${uniqueId}.m4a`;
         const resolvedPath = path.resolve(RESOLVED_MUSIC_DIR, uniqueFilename);
         if (!resolvedPath.startsWith(RESOLVED_MUSIC_DIR + path.sep)) {
           return res.status(400).json({ error: 'Đường dẫn tệp không hợp lệ.' });
         }
 
         await fs.promises.writeFile(resolvedPath, buffer);
+
+        let parsedMeta: ReturnType<typeof parseM4aMetadata> = {};
+        try {
+          parsedMeta = parseM4aMetadata(buffer);
+        } catch (metaErr) {
+          console.warn('[Music] Metadata parse warning:', metaErr);
+        }
+
+        let coverUrl: string | undefined;
+        let coverFilename: string | undefined;
+        if (parsedMeta.cover) {
+          const candidateCoverName = `cover_${uniqueId}.${parsedMeta.cover.ext}`;
+          const resolvedCoverPath = path.resolve(RESOLVED_COVERS_DIR, candidateCoverName);
+          if (resolvedCoverPath.startsWith(RESOLVED_COVERS_DIR + path.sep)) {
+            await fs.promises.writeFile(resolvedCoverPath, parsedMeta.cover.data);
+            coverFilename = candidateCoverName;
+            coverUrl = `/api/music/cover/${candidateCoverName}`;
+          }
+        }
+
         res.json({
           audioUrl: `/api/music/stream/${uniqueFilename}`,
           filename: uniqueFilename,
           fileSize: buffer.length,
+          ...(coverUrl ? { coverUrl, coverFilename } : {}),
+          metadata: {
+            ...(parsedMeta.title ? { title: parsedMeta.title } : {}),
+            ...(parsedMeta.artist ? { artist: parsedMeta.artist } : {}),
+            ...(parsedMeta.album ? { album: parsedMeta.album } : {}),
+            ...(parsedMeta.durationSec ? { durationSec: parsedMeta.durationSec } : {}),
+          },
         });
       } catch (err: any) {
         console.error('[Music] Upload error:', err);
@@ -1394,6 +1428,37 @@ QUY TẮC BẮT BUỘC:
     }
   });
 
+  app.get('/api/music/cover/:filename', async (req, res) => {
+    try {
+      const filename = String(req.params.filename || '');
+      if (!/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png)$/i.test(filename)) {
+        return res.status(400).json({ error: 'Tên ảnh bìa không hợp lệ' });
+      }
+      const resolvedCoverPath = path.resolve(RESOLVED_COVERS_DIR, filename);
+      if (!resolvedCoverPath.startsWith(RESOLVED_COVERS_DIR + path.sep)) {
+        return res.status(403).json({ error: 'Truy cập bị từ chối' });
+      }
+
+      if (!fs.existsSync(resolvedCoverPath)) {
+        return res.status(404).json({ error: 'Không tìm thấy ảnh bìa' });
+      }
+
+      const ext = path.extname(filename).toLowerCase();
+      res.setHeader('Content-Type', ext === '.png' ? 'image/png' : 'image/jpeg');
+      res.setHeader('Cache-Control', 'public, max-age=2592000');
+      const stream = fs.createReadStream(resolvedCoverPath);
+      stream.on('error', () => {
+        if (!res.headersSent) res.status(500).end();
+      });
+      return stream.pipe(res);
+    } catch (err: any) {
+      console.error('[Music] Cover stream error:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Lỗi tải ảnh bìa' });
+      }
+    }
+  });
+
   app.delete('/api/music/file/:filename', requireMusicAdmin, async (req, res) => {
     try {
       const filename = String(req.params.filename || '');
@@ -1408,6 +1473,15 @@ QUY TẮC BẮT BUỘC:
       if (fs.existsSync(resolvedPath)) {
         await fs.promises.unlink(resolvedPath);
       }
+
+      const coverParam = typeof req.query.cover === 'string' ? req.query.cover : '';
+      if (coverParam && /^[a-zA-Z0-9_-]+\.(jpg|jpeg|png)$/i.test(coverParam)) {
+        const resolvedCoverPath = path.resolve(RESOLVED_COVERS_DIR, coverParam);
+        if (resolvedCoverPath.startsWith(RESOLVED_COVERS_DIR + path.sep) && fs.existsSync(resolvedCoverPath)) {
+          await fs.promises.unlink(resolvedCoverPath);
+        }
+      }
+
       res.json({ deleted: true });
     } catch (err: any) {
       console.error('[Music] Delete file error:', err);

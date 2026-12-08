@@ -24,13 +24,16 @@ service cloud.firestore {
 
     function isValidMusicTrack(data) {
       return data.keys().hasAll(['id', 'title', 'artist', 'audioUrl', 'filename', 'uploadedByUid', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'title', 'artist', 'note', 'audioUrl', 'filename', 'durationSec', 'fileSize', 'uploadedByUid', 'uploadedByName', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'title', 'artist', 'album', 'note', 'audioUrl', 'filename', 'coverUrl', 'coverFilename', 'durationSec', 'fileSize', 'uploadedByUid', 'uploadedByName', 'createdAt']) &&
         isValidMusicId(data.id) &&
         data.title is string && data.title.size() > 0 && data.title.size() <= 160 &&
         data.artist is string && data.artist.size() > 0 && data.artist.size() <= 120 &&
+        (!('album' in data) || (data.album is string && data.album.size() <= 160)) &&
         (!('note' in data) || (data.note is string && data.note.size() <= 400)) &&
         data.filename is string && data.filename.size() <= 128 && data.filename.matches('^[a-zA-Z0-9_\\-]+\\.(m4a|M4A)$') &&
         data.audioUrl is string && data.audioUrl.size() <= 200 && data.audioUrl.matches('^/api/music/stream/[a-zA-Z0-9_\\-]+\\.(m4a|M4A)$') &&
+        (!('coverFilename' in data) || (data.coverFilename is string && data.coverFilename.size() <= 128 && data.coverFilename.matches('^[a-zA-Z0-9_\\-]+\\.(jpg|jpeg|png)$'))) &&
+        (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 200 && data.coverUrl.matches('^/api/music/cover/[a-zA-Z0-9_\\-]+\\.(jpg|jpeg|png)$'))) &&
         (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 14400)) &&
         (!('fileSize' in data) || (data.fileSize is number && data.fileSize > 0 && data.fileSize <= 52428800)) &&
         data.uploadedByUid is string && data.uploadedByUid.size() > 0 && data.uploadedByUid.size() <= 128 &&

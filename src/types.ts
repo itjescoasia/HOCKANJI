@@ -156,9 +156,12 @@ export interface MusicTrack {
   id: string;
   title: string;
   artist: string;
+  album?: string;
   note?: string;
   audioUrl: string;
   filename: string;
+  coverUrl?: string;
+  coverFilename?: string;
   durationSec?: number;
   fileSize?: number;
   uploadedByUid: string;

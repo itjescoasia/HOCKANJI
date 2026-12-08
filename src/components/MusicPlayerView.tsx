@@ -20,11 +20,14 @@ import {
   X,
   Plus,
   Disc3,
+  Disc,
+  User,
 } from 'lucide-react';
 import { MusicTrack } from '../types';
 import { useMusicTracks } from '../hooks/useMusicTracks';
 import { getApiEndpoint } from '../utils/playTTS';
 import { notify } from '../utils/feedback';
+import { parseM4aMetadata } from '../utils/m4aMetadata';
 
 interface MusicPlayerViewProps {
   isAdmin: boolean;
@@ -109,8 +112,10 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [detectedDuration, setDetectedDuration] = useState<number | undefined>(undefined);
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadArtist, setUploadArtist] = useState('');
+  const [uploadAlbum, setUploadAlbum] = useState('');
   const [uploadNote, setUploadNote] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -119,10 +124,20 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editArtist, setEditArtist] = useState('');
+  const [editAlbum, setEditAlbum] = useState('');
   const [editNote, setEditNote] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Revoke object URL whenever preview changes or component unmounts
+  useEffect(() => {
+    return () => {
+      if (coverPreviewUrl) {
+        URL.revokeObjectURL(coverPreviewUrl);
+      }
+    };
+  }, [coverPreviewUrl]);
 
   const filteredTracks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -131,6 +146,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
       (t) =>
         t.title.toLowerCase().includes(q) ||
         t.artist.toLowerCase().includes(q) ||
+        (t.album || '').toLowerCase().includes(q) ||
         (t.note || '').toLowerCase().includes(q)
     );
   }, [tracks, searchQuery]);
@@ -140,7 +156,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     [tracks, currentTrackId]
   );
 
-  // Keep currentTrackId synced when tracks load or current is deleted
   useEffect(() => {
     if (tracks.length === 0) {
       setCurrentTrackId(null);
@@ -155,7 +170,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     }
   }, [tracks, currentTrackId]);
 
-  // Sync volume & mute to <audio>
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -163,7 +177,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     audio.muted = isMuted;
   }, [volume, isMuted]);
 
-  // Sleep / study break timer countdown
   useEffect(() => {
     if (timerRemainingSec <= 0) return;
     const interval = window.setInterval(() => {
@@ -188,16 +201,12 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     setTimerRemainingSec(mins > 0 ? mins * 60 : 0);
   };
 
-  const playTrackById = useCallback(
-    (trackId: string, autoPlay = true) => {
-      setCurrentTrackId(trackId);
-      setCurrentTime(0);
-      setIsPlaying(autoPlay);
-    },
-    []
-  );
+  const playTrackById = useCallback((trackId: string, autoPlay = true) => {
+    setCurrentTrackId(trackId);
+    setCurrentTime(0);
+    setIsPlaying(autoPlay);
+  }, []);
 
-  // Load new track src whenever currentTrack changes
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
@@ -215,7 +224,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     }
   }, [currentTrack, isPlaying]);
 
-  const handleTogglePlay = async () => {
+  const handleTogglePlay = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
 
@@ -232,7 +241,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
         notify.error('Không thể phát bài nhạc này. Vui lòng thử lại.');
       }
     }
-  };
+  }, [currentTrack, isPlaying]);
 
   const handleNext = useCallback(
     (fromEnded = false) => {
@@ -292,6 +301,40 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     playTrackById(tracks[prevIdx].id, true);
   }, [tracks, currentTrack, isShuffle, playTrackById]);
 
+  // Sync Media Session API so iOS Lock Screen / Control Center / Browser displays cover art, artist & album
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (!currentTrack) {
+      navigator.mediaSession.metadata = null;
+      return;
+    }
+
+    const coverSrc = currentTrack.coverUrl
+      ? new URL(getApiEndpoint(currentTrack.coverUrl), window.location.origin).toString()
+      : undefined;
+
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        album: currentTrack.album || 'Nhạc thư giãn Kanji Flow',
+        artwork: coverSrc
+          ? [
+              {
+                src: coverSrc,
+                sizes: '512x512',
+                type: currentTrack.coverUrl?.endsWith('.png') ? 'image/png' : 'image/jpeg',
+              },
+            ]
+          : [],
+      });
+      navigator.mediaSession.setActionHandler('play', () => handleTogglePlay());
+      navigator.mediaSession.setActionHandler('pause', () => handleTogglePlay());
+      navigator.mediaSession.setActionHandler('previoustrack', () => handlePrev());
+      navigator.mediaSession.setActionHandler('nexttrack', () => handleNext(false));
+    } catch {}
+  }, [currentTrack, handleTogglePlay, handlePrev, handleNext]);
+
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
     const nextTime = Number(e.target.value);
     setCurrentTime(nextTime);
@@ -314,13 +357,38 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
       notify.error('File nhạc .m4a vượt quá dung lượng tối đa 50MB.');
       return;
     }
+
     setSelectedFile(file);
-    const cleanDefaultTitle = file.name.replace(/\.m4a$/i, '').replace(/[_]+/g, ' ').trim();
-    if (!uploadTitle.trim()) {
-      setUploadTitle(cleanDefaultTitle);
+    if (coverPreviewUrl) {
+      URL.revokeObjectURL(coverPreviewUrl);
+      setCoverPreviewUrl(null);
     }
-    const dur = await probeM4aDuration(file);
-    setDetectedDuration(dur);
+
+    const fallbackTitle = file.name.replace(/\.m4a$/i, '').replace(/[_]+/g, ' ').trim();
+
+    try {
+      const [buf, probedDur] = await Promise.all([
+        file.arrayBuffer(),
+        probeM4aDuration(file),
+      ]);
+      const parsed = parseM4aMetadata(buf);
+
+      setUploadTitle(parsed.title || fallbackTitle);
+      setUploadArtist(parsed.artist || '');
+      setUploadAlbum(parsed.album || '');
+      setDetectedDuration(probedDur ?? parsed.durationSec);
+
+      if (parsed.cover) {
+        const copy = new Uint8Array(parsed.cover.data.length);
+        copy.set(parsed.cover.data);
+        const blob = new Blob([copy.buffer], { type: parsed.cover.mimeType });
+        setCoverPreviewUrl(URL.createObjectURL(blob));
+      }
+    } catch {
+      setUploadTitle(fallbackTitle);
+      const dur = await probeM4aDuration(file);
+      setDetectedDuration(dur);
+    }
   };
 
   const handleUploadSubmit = async (e: React.FormEvent) => {
@@ -341,14 +409,20 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
         file: selectedFile,
         title: uploadTitle,
         artist: uploadArtist || 'Nhạc thư giãn',
+        album: uploadAlbum,
         note: uploadNote,
         durationSec: detectedDuration,
       });
       notify.success(`Đã tải lên "${created.title}" thành công!`);
       setSelectedFile(null);
       setDetectedDuration(undefined);
+      if (coverPreviewUrl) {
+        URL.revokeObjectURL(coverPreviewUrl);
+        setCoverPreviewUrl(null);
+      }
       setUploadTitle('');
       setUploadArtist('');
+      setUploadAlbum('');
       setUploadNote('');
       if (fileInputRef.current) fileInputRef.current.value = '';
       setIsUploadOpen(false);
@@ -364,6 +438,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     setEditingTrackId(track.id);
     setEditTitle(track.title);
     setEditArtist(track.artist);
+    setEditAlbum(track.album || '');
     setEditNote(track.note || '');
     setConfirmDeleteId(null);
   };
@@ -375,6 +450,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
       await updateTrack(track, {
         title: editTitle,
         artist: editArtist,
+        album: editAlbum,
         note: editNote,
       });
       setEditingTrackId(null);
@@ -410,7 +486,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
 
   return (
     <div className="w-full max-w-6xl mx-auto px-3 sm:px-5 py-4 sm:py-6 flex-1 flex flex-col gap-5">
-      {/* Hidden native HTML5 audio engine */}
       <audio
         ref={audioRef}
         preload="metadata"
@@ -467,7 +542,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-theme-primary">
               <Upload className="w-4 h-4 text-theme-accent" />
-              <span>Tải lên file nhạc mới (chỉ hỗ trợ .m4a, tối đa 50MB)</span>
+              <span>Tải lên file nhạc Apple .m4a (tự động đọc ảnh bìa, ca sĩ &amp; album)</span>
             </div>
           </div>
 
@@ -497,28 +572,42 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
               className="hidden"
               onChange={(e) => handleChooseFile(e.target.files?.[0] || null)}
             />
-            <Music className="w-7 h-7 text-theme-accent mx-auto mb-2" />
             {selectedFile ? (
-              <div className="space-y-1">
-                <p className="text-sm font-semibold text-theme-primary break-all">{selectedFile.name}</p>
-                <p className="text-xs text-theme-muted tabular-nums">
-                  {formatFileSize(selectedFile.size)}
-                  {detectedDuration ? ` · ${formatDuration(detectedDuration)}` : ''}
-                </p>
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-4 text-left">
+                {coverPreviewUrl ? (
+                  <img
+                    src={coverPreviewUrl}
+                    alt="Ảnh bìa album"
+                    className="w-20 h-20 rounded-xl object-cover border border-theme-strong shadow-sm shrink-0"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-xl bg-theme-panel border border-theme-subtle flex items-center justify-center shrink-0">
+                    <Music className="w-8 h-8 text-theme-accent" />
+                  </div>
+                )}
+                <div className="space-y-1 text-center sm:text-left min-w-0">
+                  <p className="text-sm font-semibold text-theme-primary break-all">{selectedFile.name}</p>
+                  <p className="text-xs text-theme-muted tabular-nums">
+                    {formatFileSize(selectedFile.size)}
+                    {detectedDuration ? ` · ${formatDuration(detectedDuration)}` : ''}
+                    {coverPreviewUrl ? ' · Đã nhận ảnh bìa Apple' : ''}
+                  </p>
+                </div>
               </div>
             ) : (
               <div className="space-y-1">
+                <Music className="w-7 h-7 text-theme-accent mx-auto mb-2" />
                 <p className="text-sm font-medium text-theme-primary">
                   Bấm để chọn hoặc kéo thả file nhạc <span className="font-bold text-theme-accent">.m4a</span> vào đây
                 </p>
                 <p className="text-xs text-theme-muted">
-                  Tất cả học viên đều có thể nghe sau khi tải lên
+                  Hệ thống sẽ tự trích xuất ảnh bìa, tên bài, ca sĩ và tên album có sẵn trong tệp .m4a
                 </p>
               </div>
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-theme-primary">Tên bài nhạc *</span>
               <input
@@ -527,18 +616,29 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                 maxLength={160}
                 value={uploadTitle}
                 onChange={(e) => setUploadTitle(e.target.value)}
-                placeholder="Ví dụ: Mưa thu Kyoto"
+                placeholder="Tự động điền từ file .m4a"
                 className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
               />
             </label>
             <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-theme-primary">Nghệ sĩ / Nguồn</span>
+              <span className="text-xs font-semibold text-theme-primary">Ca sĩ / Nghệ sĩ</span>
               <input
                 type="text"
                 maxLength={120}
                 value={uploadArtist}
                 onChange={(e) => setUploadArtist(e.target.value)}
-                placeholder="Ví dụ: Nhạc không lời thư giãn"
+                placeholder="Tự động điền từ file .m4a"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-theme-primary">Album</span>
+              <input
+                type="text"
+                maxLength={160}
+                value={uploadAlbum}
+                onChange={(e) => setUploadAlbum(e.target.value)}
+                placeholder="Tự động điền từ file .m4a"
                 className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
               />
             </label>
@@ -592,33 +692,58 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
           aria-label="Trình phát nhạc thư giãn"
           className="lg:col-span-5 bg-theme-panel border border-theme-subtle rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col gap-5"
         >
-          {/* Disc Visual + Active Info */}
+          {/* Album Artwork / Disc + Track Details */}
           <div className="flex flex-col items-center text-center gap-4 pt-1">
-            <div className="relative flex items-center justify-center">
+            {currentTrack?.coverUrl ? (
               <div
-                className={`w-32 h-32 sm:w-40 sm:h-40 rounded-full bg-theme-base-alt border-2 border-theme-strong shadow-inner flex items-center justify-center transition-transform duration-500 ${
+                className={`relative w-44 h-44 sm:w-52 sm:h-52 rounded-2xl overflow-hidden border border-theme-strong shadow-lg bg-theme-base-alt transition-transform duration-500 ${
                   isPlaying ? 'scale-[1.02]' : ''
                 }`}
               >
+                <img
+                  src={getApiEndpoint(currentTrack.coverUrl)}
+                  alt={`Ảnh bìa ${currentTrack.title}`}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            ) : (
+              <div className="relative flex items-center justify-center">
                 <div
-                  className={`w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-theme-accent/15 border border-theme-accent/40 flex items-center justify-center ${
-                    isPlaying ? 'animate-[spin_10s_linear_infinite]' : ''
+                  className={`w-36 h-36 sm:w-44 sm:h-44 rounded-full bg-theme-base-alt border-2 border-theme-strong shadow-inner flex items-center justify-center transition-transform duration-500 ${
+                    isPlaying ? 'scale-[1.02]' : ''
                   }`}
                 >
-                  <Disc3 className="w-12 h-12 sm:w-14 sm:h-14 text-theme-accent" />
+                  <div
+                    className={`w-24 h-24 sm:w-32 sm:h-32 rounded-full bg-theme-accent/15 border border-theme-accent/40 flex items-center justify-center ${
+                      isPlaying ? 'animate-[spin_10s_linear_infinite]' : ''
+                    }`}
+                  >
+                    <Disc3 className="w-12 h-12 sm:w-16 sm:h-16 text-theme-accent" />
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {currentTrack ? (
-              <div className="w-full min-w-0 space-y-1">
+              <div className="w-full min-w-0 space-y-1.5">
                 <h2 className="text-lg sm:text-xl font-bold text-theme-primary leading-snug break-words">
                   {currentTrack.title}
                 </h2>
-                <p className="text-xs sm:text-sm text-theme-muted">
-                  {currentTrack.artist}
-                  {effectiveDuration > 0 ? ` · ${formatDuration(effectiveDuration)}` : ''}
-                </p>
+                <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs sm:text-sm text-theme-muted">
+                  <span className="inline-flex items-center gap-1 font-medium text-theme-primary/85">
+                    <User className="w-3.5 h-3.5 text-theme-accent shrink-0" />
+                    <span>{currentTrack.artist}</span>
+                  </span>
+                  {currentTrack.album && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Disc className="w-3.5 h-3.5 text-theme-accent shrink-0" />
+                        <span>{currentTrack.album}</span>
+                      </span>
+                    </>
+                  )}
+                </div>
                 {currentTrack.note && (
                   <p className="text-xs text-theme-primary/75 bg-theme-base-alt/70 border border-theme-subtle rounded-xl px-3 py-2 mt-2">
                     {currentTrack.note}
@@ -805,7 +930,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm tên bài hoặc nghệ sĩ..."
+                placeholder="Tìm tên bài, ca sĩ, album..."
                 className="w-full min-h-[42px] pl-9 pr-3 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
               />
             </div>
@@ -847,7 +972,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                   >
                     {isEditing ? (
                       <div className="p-3 space-y-2.5">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <input
                             type="text"
                             value={editTitle}
@@ -859,7 +984,14 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                             type="text"
                             value={editArtist}
                             onChange={(e) => setEditArtist(e.target.value)}
-                            placeholder="Nghệ sĩ"
+                            placeholder="Ca sĩ"
+                            className="min-h-[40px] px-3 rounded-lg bg-theme-panel border border-theme-subtle text-sm text-theme-primary focus:outline-none focus:border-theme-accent"
+                          />
+                          <input
+                            type="text"
+                            value={editAlbum}
+                            onChange={(e) => setEditAlbum(e.target.value)}
+                            placeholder="Album"
                             className="min-h-[40px] px-3 rounded-lg bg-theme-panel border border-theme-subtle text-sm text-theme-primary focus:outline-none focus:border-theme-accent"
                           />
                         </div>
@@ -890,7 +1022,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-2 p-2.5 sm:px-3.5 min-h-[60px]">
+                      <div className="flex items-center gap-2 p-2.5 sm:px-3.5 min-h-[64px]">
                         <button
                           type="button"
                           onClick={() => {
@@ -900,21 +1032,37 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                               playTrackById(track.id, true);
                             }
                           }}
-                          className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer min-h-[44px]"
+                          className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer min-h-[48px]"
                         >
-                          <div
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-xs font-bold tabular-nums ${
-                              isActive
-                                ? 'bg-theme-accent text-theme-inverted'
-                                : 'bg-theme-panel border border-theme-subtle text-theme-muted'
-                            }`}
-                          >
-                            {isActive && isPlaying ? (
-                              <Pause className="w-4 h-4" />
-                            ) : isActive ? (
-                              <Play className="w-4 h-4 ml-0.5" />
+                          <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-theme-subtle bg-theme-panel flex items-center justify-center">
+                            {track.coverUrl ? (
+                              <>
+                                <img
+                                  src={getApiEndpoint(track.coverUrl)}
+                                  alt={track.title}
+                                  loading="lazy"
+                                  className="w-full h-full object-cover"
+                                />
+                                {isActive && (
+                                  <div className="absolute inset-0 bg-black/45 flex items-center justify-center text-white">
+                                    {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+                                  </div>
+                                )}
+                              </>
                             ) : (
-                              <span>{String(idx + 1).padStart(2, '0')}</span>
+                              <span
+                                className={`w-full h-full flex items-center justify-center text-xs font-bold tabular-nums ${
+                                  isActive ? 'bg-theme-accent text-theme-inverted' : 'text-theme-muted'
+                                }`}
+                              >
+                                {isActive && isPlaying ? (
+                                  <Pause className="w-4 h-4" />
+                                ) : isActive ? (
+                                  <Play className="w-4 h-4 ml-0.5" />
+                                ) : (
+                                  String(idx + 1).padStart(2, '0')
+                                )}
+                              </span>
                             )}
                           </div>
 
@@ -928,6 +1076,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                             </div>
                             <div className="text-xs text-theme-muted truncate mt-0.5 tabular-nums">
                               {track.artist}
+                              {track.album ? ` · ${track.album}` : ''}
                               {track.durationSec ? ` · ${formatDuration(track.durationSec)}` : ''}
                               {track.fileSize ? ` · ${formatFileSize(track.fileSize)}` : ''}
                             </div>
