@@ -455,7 +455,19 @@ function CircularCarouselInner<T extends CircularCarouselItem>(
 
       const spanX = Math.max(maxX - minX, 1);
       const spanY = Math.max(maxY - minY, 1);
-      const fit = Math.min(1.06, width / spanX, height / spanY);
+
+      let effectiveSpanX = spanX;
+      if (!s.layout.inward && s.axis === 'y') {
+        const frontFramedSpanX = Math.max(s.cardW * 1.4, Math.min(spanX, s.cardW * 1.66));
+        if (rect.width <= 560) {
+          effectiveSpanX = frontFramedSpanX;
+        } else if (rect.width < 660) {
+          const blend = (rect.width - 560) / 100;
+          effectiveSpanX = frontFramedSpanX + (spanX - frontFramedSpanX) * blend;
+        }
+      }
+
+      const fit = Math.min(1.06, width / effectiveSpanX, height / spanY);
       state.fit = fit;
       state.shift = -((minY + maxY) / 2) * fit - room / 2;
       state.drop =

@@ -289,6 +289,17 @@ export default function KanjiStudyView({
     setRevealedIds((prev) => ({ ...prev, [entryId]: !prev[entryId] }));
   }, []);
 
+  const handleToggleRecallMode = useCallback(() => {
+    setRecallMode((prev) => {
+      const next = !prev;
+      setRevealedIds({});
+      if (next) {
+        setOpenExplainChars({});
+      }
+      return next;
+    });
+  }, [setRecallMode]);
+
   const handleCarouselItemClick = useCallback(
     (item: (typeof carouselItems)[number], _index: number, wasActive: boolean) => {
       if (!wasActive) return;
@@ -297,7 +308,7 @@ export default function KanjiStudyView({
       } else {
         const primaryCard = item.entry.exactCard || item.entry.relatedCards[0];
         const audioUrl = primaryCard ? getEffectiveCardAudioUrl(primaryCard) : null;
-        handlePlayAudio(item.entry.exactCard ? item.entry.char : item.entry.char, audioUrl, `card-${item.id}`);
+        handlePlayAudio(item.entry.char, audioUrl, `card-${item.id}`);
       }
     },
     [recallMode, revealedIds, handlePlayAudio]
@@ -311,6 +322,21 @@ export default function KanjiStudyView({
         [activeEntry.char]: remembered ? 'mastered' : 'learning',
       }));
 
+      if (!remembered && recallMode) {
+        setRevealedIds((prev) => {
+          if (!prev[activeEntry.id]) return prev;
+          const next = { ...prev };
+          delete next[activeEntry.id];
+          return next;
+        });
+        setOpenExplainChars((prev) => {
+          if (!prev[activeEntry.char]) return prev;
+          const next = { ...prev };
+          delete next[activeEntry.char];
+          return next;
+        });
+      }
+
       if (!isUsingFallbackN4 && activeEntry.exactCard) {
         onReview(activeEntry.exactCard.id, remembered ? 'good' : 'forgot');
       } else {
@@ -321,7 +347,7 @@ export default function KanjiStudyView({
         carouselRef.current?.stepBy(1);
       }
     },
-    [activeEntry, setCharMasteryMap, isUsingFallbackN4, onReview, onRecordReview, ringEntries.length]
+    [activeEntry, recallMode, setCharMasteryMap, isUsingFallbackN4, onReview, onRecordReview, ringEntries.length]
   );
 
   const activeIsRevealed = activeEntry ? isEntryRevealed(activeEntry.id) : true;
@@ -564,10 +590,16 @@ export default function KanjiStudyView({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setRecallMode((v) => !v)}
+              onClick={handleToggleRecallMode}
+              aria-pressed={recallMode}
+              title={
+                recallMode
+                  ? 'Đang ẩn đáp án để bạn tự nhớ Kanji. Bấm để quay lại chế độ hiển thị từ ghép và ví dụ.'
+                  : 'Bật chế độ tự nhớ Kanji (ẩn hết đáp án, từ ghép và giải thích để tự kiểm tra trí nhớ)'
+              }
               className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 recallMode
-                  ? 'bg-theme-accent text-theme-inverted border-theme-accent'
+                  ? 'bg-theme-accent text-theme-inverted border-theme-accent shadow-xs'
                   : 'bg-theme-base-alt text-theme-primary border-theme-subtle hover:bg-theme-hover'
               }`}
             >
@@ -578,6 +610,7 @@ export default function KanjiStudyView({
             <button
               type="button"
               onClick={() => setAutoRotate((v) => !v)}
+              aria-pressed={autoRotate}
               className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 autoRotate
                   ? 'bg-theme-accent text-theme-inverted border-theme-accent'
@@ -592,6 +625,7 @@ export default function KanjiStudyView({
             <button
               type="button"
               onClick={() => setShuffleSeed((s) => (s === 0 ? Date.now() : 0))}
+              aria-pressed={shuffleSeed !== 0}
               className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 shuffleSeed !== 0
                   ? 'bg-theme-accent/15 text-theme-accent border-theme-accent/40'
@@ -630,7 +664,7 @@ export default function KanjiStudyView({
           {/* Zone 1: 3D Trụ tròn Circular Carousel */}
           <section
             aria-label="Sân khấu trụ tròn 3D Kanji"
-            className="lg:col-span-7 bg-theme-panel border border-theme-subtle rounded-2xl relative flex flex-col overflow-hidden h-[440px] sm:h-[520px] lg:h-[600px]"
+            className="lg:col-span-7 bg-theme-panel border border-theme-subtle rounded-2xl relative flex flex-col overflow-hidden h-[430px] sm:h-[520px] lg:h-[600px]"
           >
             <div
               aria-hidden="true"
@@ -649,7 +683,7 @@ export default function KanjiStudyView({
                 intro="rise"
                 cardWidth={216}
                 aspectRatio={0.78}
-                gap={26}
+                gap={24}
                 autoplay={autoRotate ? 'drift' : 'off'}
                 speed={10}
                 momentum={0.68}
@@ -671,6 +705,15 @@ export default function KanjiStudyView({
                   const isMastered =
                     savedStatus === 'mastered' ||
                     (savedStatus !== 'learning' && entry.defaultMastered);
+                  const cardRevealed = !recallMode || Boolean(revealedIds[item.id]);
+
+                  const bottomPrompt = !isFocused
+                    ? 'Chạm để xoay'
+                    : recallMode && !cardRevealed
+                      ? 'Chạm thẻ để hiện đáp án'
+                      : recallMode && cardRevealed
+                        ? 'Đã hiện · Chạm để nghe'
+                        : 'Chạm thẻ để nghe';
 
                   return (
                     <div
@@ -683,20 +726,26 @@ export default function KanjiStudyView({
                       {/* Top minimal index & mastery status */}
                       <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-theme-muted tabular-nums">
                         <span>{String(safeGroupIndex * GROUP_SIZE + idx + 1).padStart(2, '0')}</span>
-                        <span>{isMastered ? 'Đã thuộc' : 'Đang học'}</span>
+                        <span>
+                          {recallMode && !cardRevealed
+                            ? 'Ẩn đáp án'
+                            : isMastered
+                              ? 'Đã thuộc'
+                              : 'Đang học'}
+                        </span>
                       </div>
 
                       {/* Clean Single-Kanji Centerpiece */}
                       <div className="flex-1 flex items-center justify-center">
-                        <span className="font-serif font-bold text-[76px] leading-none text-theme-japanese">
+                        <span className="font-serif font-bold text-[84px] sm:text-[78px] leading-none text-theme-japanese">
                           {entry.char}
                         </span>
                       </div>
 
-                      {/* Minimal bottom prompt without pre-showing Hán Việt / explanation */}
+                      {/* Bottom prompt synchronized with recallMode / audio */}
                       <div className="pt-2.5 border-t border-theme-subtle text-center min-h-[30px] flex items-center justify-center">
                         <span className="text-xs font-medium text-theme-accent">
-                          {isFocused ? 'Chạm thẻ để nghe' : 'Chạm để xoay'}
+                          {bottomPrompt}
                         </span>
                       </div>
                     </div>
@@ -706,12 +755,12 @@ export default function KanjiStudyView({
             </div>
 
             {/* Stage Bottom Control Bar */}
-            <div className="relative z-10 px-4 py-3 border-t border-theme-subtle bg-theme-base-alt/60 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+            <div className="relative z-10 px-3 sm:px-4 py-2.5 sm:py-3 border-t border-theme-subtle bg-theme-base-alt/60 flex items-center justify-between gap-2 sm:gap-3">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => carouselRef.current?.stepBy(-1)}
-                  className="inline-flex items-center gap-1 px-3 min-h-[40px] rounded-xl bg-theme-panel border border-theme-subtle text-theme-primary hover:bg-theme-hover text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-3 min-h-[40px] rounded-xl bg-theme-panel border border-theme-subtle text-theme-primary hover:bg-theme-hover text-xs font-semibold cursor-pointer whitespace-nowrap"
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span>Trước</span>
@@ -719,22 +768,22 @@ export default function KanjiStudyView({
                 <button
                   type="button"
                   onClick={() => carouselRef.current?.stepBy(1)}
-                  className="inline-flex items-center gap-1 px-3 min-h-[40px] rounded-xl bg-theme-panel border border-theme-subtle text-theme-primary hover:bg-theme-hover text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-3 min-h-[40px] rounded-xl bg-theme-panel border border-theme-subtle text-theme-primary hover:bg-theme-hover text-xs font-semibold cursor-pointer whitespace-nowrap"
                 >
                   <span>Tiếp</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="hidden sm:flex items-center gap-1.5 text-xs text-theme-muted">
-                <span>Kéo ngang hoặc cuộn để xoay trụ tròn</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums text-theme-primary font-semibold">
+              <div className="flex items-center gap-1.5 text-xs text-theme-muted">
+                <span className="hidden sm:inline">Kéo ngang hoặc cuộn để xoay trụ tròn</span>
+                <span className="hidden sm:inline" aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums text-theme-primary font-semibold text-xs">
                   {String(safeActiveIndex + 1).padStart(2, '0')} / {String(ringEntries.length).padStart(2, '0')}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-[140px] sm:max-w-[200px]">
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-[110px] sm:max-w-[200px]">
                 {ringEntries.map((entry, idx) => {
                   const current = idx === safeActiveIndex;
                   return (
@@ -758,25 +807,33 @@ export default function KanjiStudyView({
           {/* Zone 2: Single Kanji Detail & Related Vocabulary (Locked height prevents jumping) */}
           <section
             aria-label="Chi tiết học từng chữ Kanji"
-            className="lg:col-span-5 bg-theme-panel border border-theme-subtle rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5 h-[520px] sm:h-[560px] lg:h-[600px] overflow-hidden"
+            className="lg:col-span-5 bg-theme-panel border border-theme-subtle rounded-2xl p-3.5 sm:p-5 flex flex-col gap-3.5 h-[500px] sm:h-[560px] lg:h-[600px] overflow-hidden"
           >
             {/* Fixed Top Header */}
-            <div className="shrink-0 space-y-3">
+            <div className="shrink-0 space-y-2.5 sm:space-y-3">
               {/* Quiet unboxed metadata line */}
               <div className="flex items-center justify-between gap-2 text-xs text-theme-muted">
                 <div className="flex items-center gap-2 min-w-0 truncate">
-                  <span>Kanji đơn</span>
-                  {activeIsExplainOpen && resolvedSino ? (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-semibold text-theme-accent uppercase tracking-wide truncate">
-                        Hán Việt: {resolvedSino}
-                      </span>
-                    </>
+                  {recallMode && !activeIsRevealed ? (
+                    <span className="font-semibold text-theme-accent truncate">
+                      Tự nhớ Kanji · Đang ẩn đáp án
+                    </span>
                   ) : (
                     <>
-                      <span aria-hidden="true">·</span>
-                      <span className="truncate">Bấm Giải thích để xem chi tiết</span>
+                      <span>Kanji đơn</span>
+                      {activeIsExplainOpen && resolvedSino ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-theme-accent uppercase tracking-wide truncate">
+                            Hán Việt: {resolvedSino}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">Bấm Giải thích để xem chi tiết</span>
+                        </>
+                      )}
                     </>
                   )}
                 </div>
@@ -786,45 +843,52 @@ export default function KanjiStudyView({
               </div>
 
               {/* Single Kanji & Pronunciation Header */}
-              <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-theme-subtle h-[104px]">
-                <div className="flex items-center gap-4 min-w-0">
-                  <div className="w-20 h-20 rounded-2xl bg-theme-base-alt border border-theme-subtle flex items-center justify-center shrink-0">
-                    <span className="text-5xl font-serif font-bold text-theme-japanese leading-none">
+              <div className="flex items-center justify-between gap-2.5 sm:gap-3 pb-3 sm:pb-3.5 border-b border-theme-subtle h-[88px] sm:h-[104px]">
+                <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-theme-base-alt border border-theme-subtle flex items-center justify-center shrink-0">
+                    <span className="text-4xl sm:text-5xl font-serif font-bold text-theme-japanese leading-none">
                       {activeEntry.char}
                     </span>
                   </div>
                   <div className="min-w-0">
-                    {activeIsExplainOpen && resolvedSino ? (
-                      <div className="text-lg font-bold text-theme-accent uppercase tracking-wide truncate">
-                        {resolvedSino}
-                      </div>
-                    ) : (
-                      <div className="text-base font-bold text-theme-primary">
-                        Chữ {activeEntry.char}
-                      </div>
-                    )}
-
-                    {activeIsExplainOpen ? (
-                      activeExplainCached?.coreMeaning || activeEntry.exactCard ? (
-                        <div className="mt-1 space-y-0.5">
-                          {(activeExplainCached?.kunyomi || activeEntry.exactCard?.reading) && (
-                            <div className="text-sm font-semibold text-theme-primary truncate">
-                              {activeExplainCached?.kunyomi || activeEntry.exactCard?.reading}
-                            </div>
-                          )}
-                          <p className="text-sm text-theme-primary/90 line-clamp-2">
-                            {activeExplainCached?.coreMeaning || activeEntry.exactCard?.meaning}
-                          </p>
+                    {recallMode && !activeIsRevealed ? (
+                      <>
+                        <div className="text-sm sm:text-base font-bold text-theme-primary">
+                          Chữ {activeEntry.char}
                         </div>
-                      ) : (
-                        <p className="mt-1 text-xs text-theme-muted">
-                          Xuất hiện trong {activeEntry.relatedCards.length} từ vựng bên dưới
+                        <p className="mt-1 text-xs text-theme-muted line-clamp-2">
+                          Thử nhớ Hán Việt, cách đọc và nghĩa trước khi hiện đáp án
                         </p>
-                      )
+                      </>
                     ) : (
-                      <p className="mt-1 text-xs text-theme-muted">
-                        Xuất hiện trong {activeEntry.relatedCards.length} từ vựng bên dưới
-                      </p>
+                      <>
+                        {activeIsExplainOpen && resolvedSino ? (
+                          <div className="text-base sm:text-lg font-bold text-theme-accent uppercase tracking-wide truncate">
+                            {resolvedSino}
+                          </div>
+                        ) : (
+                          <div className="text-sm sm:text-base font-bold text-theme-primary">
+                            Chữ {activeEntry.char}
+                          </div>
+                        )}
+
+                        {activeIsExplainOpen && (activeExplainCached?.coreMeaning || activeEntry.exactCard) ? (
+                          <div className="mt-1 space-y-0.5">
+                            {(activeExplainCached?.kunyomi || activeEntry.exactCard?.reading) && (
+                              <div className="text-xs sm:text-sm font-semibold text-theme-primary truncate">
+                                {activeExplainCached?.kunyomi || activeEntry.exactCard?.reading}
+                              </div>
+                            )}
+                            <p className="text-xs sm:text-sm text-theme-primary/90 line-clamp-2">
+                              {activeExplainCached?.coreMeaning || activeEntry.exactCard?.meaning}
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="mt-1 text-xs text-theme-muted">
+                            Xuất hiện trong {activeEntry.relatedCards.length} từ vựng bên dưới
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -838,7 +902,7 @@ export default function KanjiStudyView({
                       `detail-${activeEntry.id}`
                     )
                   }
-                  className={`min-h-[44px] px-3.5 rounded-xl border inline-flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[40px] sm:min-h-[44px] px-3 sm:px-3.5 rounded-xl border inline-flex items-center gap-1.5 sm:gap-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     playingAudioKey === `detail-${activeEntry.id}`
                       ? 'bg-theme-accent text-theme-inverted border-theme-accent'
                       : 'bg-theme-base-alt text-theme-primary border-theme-subtle hover:bg-theme-hover'
@@ -853,241 +917,261 @@ export default function KanjiStudyView({
 
             {/* Scrollable Middle Details */}
             <div ref={detailScrollRef} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 space-y-4">
-              {/* On-Demand Kanji Explanation Button & Expandable Content */}
-              <div className="space-y-2.5">
-                <button
-                  id="btn-kanji-explain"
-                  type="button"
-                  onClick={() => handleToggleExplain(activeEntry)}
-                  disabled={activeIsExplaining}
-                  className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                    activeIsExplainOpen
-                      ? 'bg-theme-accent/15 text-theme-accent border-theme-accent/40 hover:bg-theme-accent/20'
-                      : 'bg-theme-base-alt text-theme-primary border-theme-subtle hover:bg-theme-hover hover:border-theme-accent/40'
-                  }`}
-                >
-                  {activeIsExplaining ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                      <span>Đang tải giải thích chữ {activeEntry.char}...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Lightbulb className="w-4 h-4 text-theme-accent shrink-0" />
-                      <span>
-                        {activeIsExplainOpen
-                          ? 'Ẩn giải thích'
-                          : 'Giải thích chữ Kanji này'}
-                      </span>
-                    </>
-                  )}
-                </button>
+              {recallMode && !activeIsRevealed ? (
+                <div className="p-4 sm:p-5 rounded-2xl bg-theme-base-alt/70 border border-theme-subtle flex flex-col items-center text-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-theme-accent/15 text-theme-accent flex items-center justify-center">
+                    <EyeOff className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-theme-primary">
+                      Đang ẩn đáp án chữ {activeEntry.char}
+                    </p>
+                    <p className="text-xs text-theme-muted leading-relaxed">
+                      Tất cả từ ghép ({activeEntry.relatedCards.length} từ), câu ví dụ và phần giải thích đang tạm ẩn để bạn tự kiểm tra trí nhớ.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => toggleRevealEntry(activeEntry.id)}
+                    className="w-full sm:w-auto min-h-[42px] px-5 py-2 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
+                  >
+                    <Eye className="w-4 h-4 shrink-0" />
+                    <span>Hiện đáp án</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* On-Demand Kanji Explanation Button & Expandable Content */}
+                  <div className="space-y-2.5">
+                    <button
+                      id="btn-kanji-explain"
+                      type="button"
+                      onClick={() => handleToggleExplain(activeEntry)}
+                      disabled={activeIsExplaining}
+                      className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                        activeIsExplainOpen
+                          ? 'bg-theme-accent/15 text-theme-accent border-theme-accent/40 hover:bg-theme-accent/20'
+                          : 'bg-theme-base-alt text-theme-primary border-theme-subtle hover:bg-theme-hover hover:border-theme-accent/40'
+                      }`}
+                    >
+                      {activeIsExplaining ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          <span>Đang tải giải thích chữ {activeEntry.char}...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lightbulb className="w-4 h-4 text-theme-accent shrink-0" />
+                          <span>
+                            {activeIsExplainOpen
+                              ? 'Ẩn giải thích'
+                              : 'Giải thích chữ Kanji này'}
+                          </span>
+                        </>
+                      )}
+                    </button>
 
-                {activeIsExplainOpen && (
-                  <div className="p-3.5 rounded-xl bg-theme-base-alt/70 border border-theme-subtle space-y-2.5 text-xs sm:text-sm">
-                    {activeIsExplaining && !resolvedExplanationText ? (
-                      <div className="flex items-center gap-2 text-theme-muted py-2">
-                        <Loader2 className="w-4 h-4 animate-spin text-theme-accent shrink-0" />
-                        <span>Đang phân tích Hán Việt, âm đọc và cấu tạo bộ thủ...</span>
-                      </div>
-                    ) : (
-                      <>
-                        {(resolvedSino || activeExplainCached?.onyomi || activeExplainCached?.kunyomi) && (
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2 border-b border-theme-subtle text-xs">
-                            {resolvedSino && (
-                              <span>
-                                <span className="text-theme-muted">Hán Việt:</span>{' '}
-                                <strong className="text-theme-accent uppercase">{resolvedSino}</strong>
-                              </span>
-                            )}
-                            {activeExplainCached?.onyomi && (
-                              <span>
-                                <span className="text-theme-muted">On:</span>{' '}
-                                <span className="font-semibold text-theme-primary">{activeExplainCached.onyomi}</span>
-                              </span>
-                            )}
-                            {activeExplainCached?.kunyomi && (
-                              <span>
-                                <span className="text-theme-muted">Kun:</span>{' '}
-                                <span className="font-semibold text-theme-primary">{activeExplainCached.kunyomi}</span>
-                              </span>
-                            )}
-                          </div>
-                        )}
-
-                        {activeExplainCached?.coreMeaning && (
-                          <div className="text-xs sm:text-sm font-semibold text-theme-primary">
-                            Nghĩa gốc: {activeExplainCached.coreMeaning}
-                          </div>
-                        )}
-
-                        {resolvedExplanationText ? (
-                          <div className="text-xs sm:text-sm text-theme-primary/90 leading-relaxed whitespace-pre-line">
-                            {resolvedExplanationText}
-                          </div>
-                        ) : activeExplainError ? (
-                          <div className="space-y-2 text-xs text-theme-danger">
-                            <p>{activeExplainError}</p>
-                            <button
-                              type="button"
-                              onClick={() => fetchKanjiExplanation(activeEntry)}
-                              className="px-3 py-1.5 rounded-lg bg-theme-panel border border-theme-subtle text-theme-primary hover:bg-theme-hover font-semibold cursor-pointer"
-                            >
-                              Thử lại
-                            </button>
+                    {activeIsExplainOpen && (
+                      <div className="p-3.5 rounded-xl bg-theme-base-alt/70 border border-theme-subtle space-y-2.5 text-xs sm:text-sm">
+                        {activeIsExplaining && !resolvedExplanationText ? (
+                          <div className="flex items-center gap-2 text-theme-muted py-2">
+                            <Loader2 className="w-4 h-4 animate-spin text-theme-accent shrink-0" />
+                            <span>Đang phân tích Hán Việt, âm đọc và cấu tạo bộ thủ...</span>
                           </div>
                         ) : (
-                          <div className="space-y-2 text-xs text-theme-muted">
-                            <p>Chưa có giải thích chi tiết cho chữ {activeEntry.char}.</p>
-                            <button
-                              type="button"
-                              onClick={() => fetchKanjiExplanation(activeEntry)}
-                              className="px-3 py-1.5 rounded-lg bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover font-semibold cursor-pointer"
-                            >
-                              Tải giải thích ngay
-                            </button>
-                          </div>
+                          <>
+                            {(resolvedSino || activeExplainCached?.onyomi || activeExplainCached?.kunyomi) && (
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2 border-b border-theme-subtle text-xs">
+                                {resolvedSino && (
+                                  <span>
+                                    <span className="text-theme-muted">Hán Việt:</span>{' '}
+                                    <strong className="text-theme-accent uppercase">{resolvedSino}</strong>
+                                  </span>
+                                )}
+                                {activeExplainCached?.onyomi && (
+                                  <span>
+                                    <span className="text-theme-muted">On:</span>{' '}
+                                    <span className="font-semibold text-theme-primary">{activeExplainCached.onyomi}</span>
+                                  </span>
+                                )}
+                                {activeExplainCached?.kunyomi && (
+                                  <span>
+                                    <span className="text-theme-muted">Kun:</span>{' '}
+                                    <span className="font-semibold text-theme-primary">{activeExplainCached.kunyomi}</span>
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            {activeExplainCached?.coreMeaning && (
+                              <div className="text-xs sm:text-sm font-semibold text-theme-primary">
+                                Nghĩa gốc: {activeExplainCached.coreMeaning}
+                              </div>
+                            )}
+
+                            {resolvedExplanationText ? (
+                              <div className="text-xs sm:text-sm text-theme-primary/90 leading-relaxed whitespace-pre-line">
+                                {resolvedExplanationText}
+                              </div>
+                            ) : activeExplainError ? (
+                              <div className="space-y-2 text-xs text-theme-danger">
+                                <p>{activeExplainError}</p>
+                                <button
+                                  type="button"
+                                  onClick={() => fetchKanjiExplanation(activeEntry)}
+                                  className="px-3 py-1.5 rounded-lg bg-theme-panel border border-theme-subtle text-theme-primary hover:bg-theme-hover font-semibold cursor-pointer"
+                                >
+                                  Thử lại
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="space-y-2 text-xs text-theme-muted">
+                                <p>Chưa có giải thích chi tiết cho chữ {activeEntry.char}.</p>
+                                <button
+                                  type="button"
+                                  onClick={() => fetchKanjiExplanation(activeEntry)}
+                                  className="px-3 py-1.5 rounded-lg bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover font-semibold cursor-pointer"
+                                >
+                                  Tải giải thích ngay
+                                </button>
+                              </div>
+                            )}
+                          </>
                         )}
-                      </>
+                      </div>
                     )}
                   </div>
-                )}
-              </div>
 
-              {/* Vocabulary Words Using This Kanji */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-theme-muted">
-                    Từ vựng chứa chữ <strong className="text-theme-japanese font-serif">{activeEntry.char}</strong> ({activeEntry.relatedCards.length})
-                  </span>
-                  {recallMode && (
-                    <button
-                      type="button"
-                      onClick={() => toggleRevealEntry(activeEntry.id)}
-                      className="text-xs font-semibold text-theme-accent hover:underline cursor-pointer"
-                    >
-                      {activeIsRevealed ? 'Ẩn đáp án' : 'Hiện đáp án'}
-                    </button>
-                  )}
-                </div>
-
-                {activeIsRevealed ? (
+                  {/* Vocabulary Words Using This Kanji */}
                   <div className="space-y-2">
-                    {activeEntry.relatedCards.slice(0, 8).map((card) => {
-                      const audioUrl = getEffectiveCardAudioUrl(card);
-                      const isPlaying = playingAudioKey === `word-${card.id}`;
-                      return (
-                        <div
-                          key={card.id}
-                          className="p-2.5 rounded-xl bg-theme-base-alt/60 border border-theme-subtle flex items-center justify-between gap-2.5"
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-theme-muted">
+                        Từ vựng chứa chữ <strong className="text-theme-japanese font-serif">{activeEntry.char}</strong> ({activeEntry.relatedCards.length})
+                      </span>
+                      {recallMode && (
+                        <button
+                          type="button"
+                          onClick={() => toggleRevealEntry(activeEntry.id)}
+                          className="text-xs font-semibold text-theme-accent hover:underline cursor-pointer"
                         >
-                          <div className="min-w-0">
-                            <div className="flex items-baseline gap-2 flex-wrap">
-                              <span className="text-base font-serif font-bold text-theme-japanese">
-                                {card.kanji}
-                              </span>
-                              {card.reading && (
-                                <span className="text-xs font-medium text-theme-primary/85">
-                                  {card.reading}
+                          Ẩn lại đáp án
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="space-y-2">
+                      {activeEntry.relatedCards.slice(0, 8).map((card) => {
+                        const audioUrl = getEffectiveCardAudioUrl(card);
+                        const isPlaying = playingAudioKey === `word-${card.id}`;
+                        return (
+                          <div
+                            key={card.id}
+                            className="p-2.5 rounded-xl bg-theme-base-alt/60 border border-theme-subtle flex items-center justify-between gap-2.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-baseline gap-2 flex-wrap">
+                                <span className="text-base font-serif font-bold text-theme-japanese">
+                                  {card.kanji}
                                 </span>
-                              )}
-                              {card.sinoVietnamese && (
-                                <span className="text-[11px] font-semibold text-theme-accent uppercase">
-                                  {card.sinoVietnamese}
-                                </span>
+                                {card.reading && (
+                                  <span className="text-xs font-medium text-theme-primary/85">
+                                    {card.reading}
+                                  </span>
+                                )}
+                                {card.sinoVietnamese && (
+                                  <span className="text-[11px] font-semibold text-theme-accent uppercase">
+                                    {card.sinoVietnamese}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-theme-primary/90 truncate mt-0.5">
+                                {card.meaning}
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handlePlayAudio(card.kanji, audioUrl, `word-${card.id}`)
+                                }
+                                className={`p-2 min-h-[36px] min-w-[36px] rounded-lg border transition-colors cursor-pointer ${
+                                  isPlaying
+                                    ? 'bg-theme-accent text-theme-inverted border-theme-accent'
+                                    : 'bg-theme-panel border-theme-subtle text-theme-primary/80 hover:text-theme-accent hover:bg-theme-hover'
+                                }`}
+                                aria-label={`Nghe ${card.kanji}`}
+                                title="Nghe phát âm từ ghép"
+                              >
+                                <Volume2 className="w-3.5 h-3.5" />
+                              </button>
+                              {!isUsingFallbackN4 && onOpenInList && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenInList(card.kanji, card.id)}
+                                  className="p-2 min-h-[36px] min-w-[36px] rounded-lg bg-theme-panel border border-theme-subtle text-theme-muted hover:text-theme-primary hover:bg-theme-hover transition-colors cursor-pointer"
+                                  aria-label={`Mở ${card.kanji} trong Kho từ`}
+                                  title="Mở trong Kho từ vựng"
+                                >
+                                  <ArrowUpRight className="w-3.5 h-3.5" />
+                                </button>
                               )}
                             </div>
-                            <p className="text-xs text-theme-primary/90 truncate mt-0.5">
-                              {card.meaning}
-                            </p>
                           </div>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                          <div className="flex items-center gap-1 shrink-0">
+                  {/* Example Sentences */}
+                  {exampleItems.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      <span className="text-xs font-semibold text-theme-muted block">
+                        Câu ví dụ thực tế
+                      </span>
+                      <div className="space-y-2">
+                        {exampleItems.map((ex) => (
+                          <div
+                            key={ex.id}
+                            className="p-2.5 rounded-xl bg-theme-base-alt/55 border border-theme-subtle flex items-start justify-between gap-2.5"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="text-sm font-medium text-theme-japanese leading-relaxed">
+                                {renderExampleHighlight(ex.sentence, ex.targetKanji)}
+                              </div>
+                              {ex.reading && (
+                                <div className="text-xs text-theme-muted">{ex.reading}</div>
+                              )}
+                              {ex.translation && (
+                                <div className="text-xs text-theme-primary/90">{ex.translation}</div>
+                              )}
+                            </div>
                             <button
                               type="button"
                               onClick={() =>
-                                handlePlayAudio(card.kanji, audioUrl, `word-${card.id}`)
+                                handlePlayAudio(ex.sentence, ex.audioUrl, `ex-${ex.id}`)
                               }
-                              className={`p-2 min-h-[36px] min-w-[36px] rounded-lg border transition-colors cursor-pointer ${
-                                isPlaying
-                                  ? 'bg-theme-accent text-theme-inverted border-theme-accent'
-                                  : 'bg-theme-panel border-theme-subtle text-theme-primary/80 hover:text-theme-accent hover:bg-theme-hover'
-                              }`}
-                              aria-label={`Nghe ${card.kanji}`}
-                              title="Nghe phát âm từ ghép"
+                              className="p-2 min-h-[36px] min-w-[36px] rounded-lg bg-theme-panel border border-theme-subtle text-theme-primary/80 hover:text-theme-accent hover:bg-theme-hover shrink-0 cursor-pointer"
+                              aria-label="Nghe câu ví dụ"
                             >
                               <Volume2 className="w-3.5 h-3.5" />
                             </button>
-                            {!isUsingFallbackN4 && onOpenInList && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenInList(card.kanji, card.id)}
-                                className="p-2 min-h-[36px] min-w-[36px] rounded-lg bg-theme-panel border border-theme-subtle text-theme-muted hover:text-theme-primary hover:bg-theme-hover transition-colors cursor-pointer"
-                                aria-label={`Mở ${card.kanji} trong Kho từ`}
-                                title="Mở trong Kho từ vựng"
-                              >
-                                <ArrowUpRight className="w-3.5 h-3.5" />
-                              </button>
-                            )}
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="p-3.5 rounded-xl bg-theme-base-alt/55 border border-theme-subtle text-xs text-theme-muted italic">
-                    Thử nhớ âm Hán Việt, cách đọc và các từ ghép của chữ {activeEntry.char} trước khi bấm hiện đáp án.
-                  </div>
-                )}
-              </div>
-
-              {/* Example Sentences */}
-              {activeIsRevealed && exampleItems.length > 0 && (
-                <div className="space-y-2 pt-1">
-                  <span className="text-xs font-semibold text-theme-muted block">
-                    Câu ví dụ thực tế
-                  </span>
-                  <div className="space-y-2">
-                    {exampleItems.map((ex) => (
-                      <div
-                        key={ex.id}
-                        className="p-2.5 rounded-xl bg-theme-base-alt/55 border border-theme-subtle flex items-start justify-between gap-2.5"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="text-sm font-medium text-theme-japanese leading-relaxed">
-                            {renderExampleHighlight(ex.sentence, ex.targetKanji)}
-                          </div>
-                          {ex.reading && (
-                            <div className="text-xs text-theme-muted">{ex.reading}</div>
-                          )}
-                          {ex.translation && (
-                            <div className="text-xs text-theme-primary/90">{ex.translation}</div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handlePlayAudio(ex.sentence, ex.audioUrl, `ex-${ex.id}`)
-                          }
-                          className="p-2 min-h-[36px] min-w-[36px] rounded-lg bg-theme-panel border border-theme-subtle text-theme-primary/80 hover:text-theme-accent hover:bg-theme-hover shrink-0 cursor-pointer"
-                          aria-label="Nghe câu ví dụ"
-                        >
-                          <Volume2 className="w-3.5 h-3.5" />
-                        </button>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
             {/* Learning Action Footer */}
             <div className="shrink-0 pt-3 border-t border-theme-subtle space-y-2">
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
                 <button
                   type="button"
                   onClick={() => handleMarkKanji(false)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl border border-theme-subtle bg-theme-base-alt hover:bg-theme-hover text-theme-primary text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                  className="min-h-[44px] px-2.5 sm:px-4 py-2 rounded-xl border border-theme-subtle bg-theme-base-alt hover:bg-theme-hover text-theme-primary text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <X className="w-4 h-4 text-theme-danger shrink-0" />
                   <span>Chưa nhớ · Tiếp</span>
@@ -1095,7 +1179,7 @@ export default function KanjiStudyView({
                 <button
                   type="button"
                   onClick={() => handleMarkKanji(true)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                  className="min-h-[44px] px-2.5 sm:px-4 py-2 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                 >
                   <Check className="w-4 h-4 shrink-0" />
                   <span>Đã nhớ · Tiếp</span>

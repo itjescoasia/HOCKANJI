@@ -44,6 +44,13 @@
   mask-image: linear-gradient(to right, transparent, #000000 12%, #000000 88%, transparent);
 }
 
+@media (max-width: 639px) {
+  .circular-carousel[data-shape='cylinder'] .circular-carousel__view {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000000 7%, #000000 93%, transparent);
+    mask-image: linear-gradient(to right, transparent, #000000 7%, #000000 93%, transparent);
+  }
+}
+
 .circular-carousel__stage {
   position: absolute;
   inset: 0;
