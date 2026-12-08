@@ -118,6 +118,7 @@ export default function KanjiStudyView({
     {}
   );
   const [openExplainChars, setOpenExplainChars] = useState<Record<string, boolean>>({});
+  const [stageExplainOpen, setStageExplainOpen] = useState(false);
   const [explainingChar, setExplainingChar] = useState<string | null>(null);
   const [explainErrorMap, setExplainErrorMap] = useState<Record<string, string>>({});
 
@@ -245,6 +246,7 @@ export default function KanjiStudyView({
   const activeEntry = ringEntries[safeActiveIndex] || null;
 
   useEffect(() => {
+    setStageExplainOpen(false);
     if (detailScrollRef.current) {
       detailScrollRef.current.scrollTop = 0;
     }
@@ -295,23 +297,121 @@ export default function KanjiStudyView({
       setRevealedIds({});
       if (next) {
         setOpenExplainChars({});
+        setStageExplainOpen(false);
       }
       return next;
     });
   }, [setRecallMode]);
+
+  const fetchKanjiExplanation = useCallback(async (entry: SingleKanjiEntry) => {
+    const ch = entry.char;
+    setExplainingChar(ch);
+    setExplainErrorMap((prev) => {
+      const next = { ...prev };
+      delete next[ch];
+      return next;
+    });
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 25000);
+    try {
+      const rawRes = await fetch(getApiEndpoint('/api/explain-kanji'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kanji: ch,
+          relatedWords: entry.relatedCards.slice(0, 6).map((c) => ({
+            kanji: c.kanji,
+            reading: c.reading,
+            meaning: c.meaning,
+          })),
+        }),
+        signal: controller.signal,
+      });
+      const res = await safeFetchJson<Partial<KanjiExplainData> & { error?: string }>(rawRes);
+
+      if (!res.ok || !res.data || res.error || res.data.error) {
+        throw new Error(res.data?.error || res.error || 'Không thể tải giải thích chữ Kanji lúc này.');
+      }
+
+      const payload: KanjiExplainData = {
+        kanji: ch,
+        sinoVietnamese: String(res.data.sinoVietnamese || entry.sinoVietnamese || '').trim(),
+        onyomi: String(res.data.onyomi || '').trim(),
+        kunyomi: String(res.data.kunyomi || '').trim(),
+        coreMeaning: String(res.data.coreMeaning || entry.exactCard?.meaning || '').trim(),
+        explanation: String(res.data.explanation || '').trim(),
+      };
+      setExplainedCache((prev) => ({ ...prev, [ch]: payload }));
+    } catch (err: any) {
+      const msg =
+        err?.name === 'AbortError'
+          ? 'Yêu cầu mất quá lâu, vui lòng thử lại.'
+          : err?.message || 'Không thể tải giải thích lúc này.';
+      setExplainErrorMap((prev) => ({
+        ...prev,
+        [ch]: msg,
+      }));
+    } finally {
+      window.clearTimeout(timeoutId);
+      setExplainingChar((prev) => (prev === ch ? null : prev));
+    }
+  }, [setExplainedCache]);
+
+  const openExplanationForEntry = useCallback(
+    (entry: SingleKanjiEntry) => {
+      const ch = entry.char;
+      setOpenExplainChars((prev) => ({ ...prev, [ch]: true }));
+      const cached = explainedCache[ch];
+      const hasLocalExplanation = Boolean(
+        entry.sinoVietnamese?.trim() &&
+          entry.relatedCards.some((c) => c.kanjiExplanation?.trim())
+      );
+      if (!cached && !hasLocalExplanation && explainingChar !== ch) {
+        void fetchKanjiExplanation(entry);
+      }
+    },
+    [explainedCache, explainingChar, fetchKanjiExplanation]
+  );
+
+  const handleToggleExplain = useCallback(
+    (entry: SingleKanjiEntry) => {
+      const ch = entry.char;
+      const isOpen = Boolean(openExplainChars[ch]);
+      if (isOpen) {
+        setOpenExplainChars((prev) => ({ ...prev, [ch]: false }));
+        return;
+      }
+      openExplanationForEntry(entry);
+    },
+    [openExplainChars, openExplanationForEntry]
+  );
+
+  const handleToggleStageExplain = useCallback(() => {
+    if (!activeEntry) return;
+    const next = !stageExplainOpen;
+    setStageExplainOpen(next);
+    if (next) {
+      if (recallMode && !revealedIds[activeEntry.id]) {
+        setRevealedIds((r) => ({ ...r, [activeEntry.id]: true }));
+      }
+      openExplanationForEntry(activeEntry);
+    }
+  }, [activeEntry, stageExplainOpen, recallMode, revealedIds, openExplanationForEntry]);
 
   const handleCarouselItemClick = useCallback(
     (item: (typeof carouselItems)[number], _index: number, wasActive: boolean) => {
       if (!wasActive) return;
       if (recallMode && !revealedIds[item.id]) {
         setRevealedIds((prev) => ({ ...prev, [item.id]: true }));
-      } else {
-        const primaryCard = item.entry.exactCard || item.entry.relatedCards[0];
-        const audioUrl = primaryCard ? getEffectiveCardAudioUrl(primaryCard) : null;
-        handlePlayAudio(item.entry.char, audioUrl, `card-${item.id}`);
+        return;
+      }
+      const next = !stageExplainOpen;
+      setStageExplainOpen(next);
+      if (next) {
+        openExplanationForEntry(item.entry);
       }
     },
-    [recallMode, revealedIds, handlePlayAudio]
+    [recallMode, revealedIds, stageExplainOpen, openExplanationForEntry]
   );
 
   const renderCarouselCard = useCallback(
@@ -325,9 +425,7 @@ export default function KanjiStudyView({
       const activePrompt =
         recallMode && !cardRevealed
           ? 'Chạm thẻ để hiện đáp án'
-          : recallMode && cardRevealed
-            ? 'Đã hiện · Chạm để nghe'
-            : 'Chạm thẻ để nghe';
+          : 'Chạm để xem giải thích';
 
       return (
         <div className="kanji-3d-card w-full h-full flex flex-col justify-between p-4 select-none rounded-[18px] border bg-theme-base-alt border-theme-subtle">
@@ -412,82 +510,6 @@ export default function KanjiStudyView({
     if (!activeEntry) return [];
     return activeEntry.relatedCards.filter((c) => c.kanjiExplanation?.trim()).slice(0, 2);
   }, [activeEntry]);
-
-  const fetchKanjiExplanation = useCallback(async (entry: SingleKanjiEntry) => {
-    const ch = entry.char;
-    setExplainingChar(ch);
-    setExplainErrorMap((prev) => {
-      const next = { ...prev };
-      delete next[ch];
-      return next;
-    });
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 25000);
-    try {
-      const rawRes = await fetch(getApiEndpoint('/api/explain-kanji'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          kanji: ch,
-          relatedWords: entry.relatedCards.slice(0, 6).map((c) => ({
-            kanji: c.kanji,
-            reading: c.reading,
-            meaning: c.meaning,
-          })),
-        }),
-        signal: controller.signal,
-      });
-      const res = await safeFetchJson<Partial<KanjiExplainData> & { error?: string }>(rawRes);
-
-      if (!res.ok || !res.data || res.error || res.data.error) {
-        throw new Error(res.data?.error || res.error || 'Không thể tải giải thích chữ Kanji lúc này.');
-      }
-
-      const payload: KanjiExplainData = {
-        kanji: ch,
-        sinoVietnamese: String(res.data.sinoVietnamese || entry.sinoVietnamese || '').trim(),
-        onyomi: String(res.data.onyomi || '').trim(),
-        kunyomi: String(res.data.kunyomi || '').trim(),
-        coreMeaning: String(res.data.coreMeaning || entry.exactCard?.meaning || '').trim(),
-        explanation: String(res.data.explanation || '').trim(),
-      };
-      setExplainedCache((prev) => ({ ...prev, [ch]: payload }));
-    } catch (err: any) {
-      const msg =
-        err?.name === 'AbortError'
-          ? 'Yêu cầu mất quá lâu, vui lòng thử lại.'
-          : err?.message || 'Không thể tải giải thích lúc này.';
-      setExplainErrorMap((prev) => ({
-        ...prev,
-        [ch]: msg,
-      }));
-    } finally {
-      window.clearTimeout(timeoutId);
-      setExplainingChar((prev) => (prev === ch ? null : prev));
-    }
-  }, [setExplainedCache]);
-
-  const handleToggleExplain = useCallback(
-    (entry: SingleKanjiEntry) => {
-      const ch = entry.char;
-      const isOpen = Boolean(openExplainChars[ch]);
-      if (isOpen) {
-        setOpenExplainChars((prev) => ({ ...prev, [ch]: false }));
-        return;
-      }
-
-      setOpenExplainChars((prev) => ({ ...prev, [ch]: true }));
-      const cached = explainedCache[ch];
-      const hasLocalExplanation = Boolean(
-        entry.sinoVietnamese?.trim() &&
-          entry.relatedCards.some((c) => c.kanjiExplanation?.trim())
-      );
-      if (!cached && !hasLocalExplanation && explainingChar !== ch) {
-        void fetchKanjiExplanation(entry);
-      }
-    },
-    [openExplainChars, explainedCache, explainingChar, fetchKanjiExplanation]
-  );
 
   const activeExplainCached = activeEntry ? explainedCache[activeEntry.char] : undefined;
   const activeIsExplainOpen = activeEntry ? Boolean(openExplainChars[activeEntry.char]) : false;
@@ -722,6 +744,48 @@ export default function KanjiStudyView({
               }}
             />
 
+            {/* Quick Stage Top Actions: Audio & Instant In-Stage Explanation */}
+            <div className="relative z-20 px-3 sm:px-4 pt-2.5 sm:pt-3 flex items-center justify-between gap-2 pointer-events-none">
+              <div className="pointer-events-auto text-[11px] font-medium text-theme-muted tabular-nums">
+                {recallMode && !activeIsRevealed ? 'Tự nhớ Kanji · Đang ẩn' : 'Trụ tròn 3D'}
+              </div>
+              <div className="pointer-events-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handlePlayAudio(
+                      activeEntry.char,
+                      activeExactAudioUrl,
+                      `stage-${activeEntry.id}`
+                    )
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 min-h-[34px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    playingAudioKey === `stage-${activeEntry.id}`
+                      ? 'bg-theme-accent text-theme-inverted border-theme-accent'
+                      : 'bg-theme-base-alt/90 text-theme-primary border-theme-subtle hover:bg-theme-hover'
+                  }`}
+                  title="Nghe phát âm chữ Kanji này"
+                >
+                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Nghe</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleStageExplain}
+                  aria-expanded={stageExplainOpen}
+                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 min-h-[34px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    stageExplainOpen
+                      ? 'bg-theme-accent text-theme-inverted border-theme-accent'
+                      : 'bg-theme-base-alt/90 text-theme-primary border-theme-subtle hover:bg-theme-hover hover:border-theme-accent/50'
+                  }`}
+                  title="Xem giải thích ngay tại đây không cần cuộn xuống"
+                >
+                  <Lightbulb className={`w-3.5 h-3.5 shrink-0 ${stageExplainOpen ? '' : 'text-theme-accent'}`} />
+                  <span>{stageExplainOpen ? 'Đóng giải thích' : 'Giải thích'}</span>
+                </button>
+              </div>
+            </div>
+
             <div className="relative flex-1 min-h-0 w-full">
               <CircularCarousel
                 ref={carouselRef}
@@ -748,6 +812,194 @@ export default function KanjiStudyView({
                 onItemClick={handleCarouselItemClick}
                 renderCard={renderCarouselCard}
               />
+
+              {/* In-Stage Quick Explanation Overlay (eliminates scrolling down on mobile/desktop) */}
+              {stageExplainOpen && activeEntry && (
+                <div
+                  role="dialog"
+                  aria-label={`Giải thích chữ ${activeEntry.char}`}
+                  className="absolute inset-2 sm:inset-3 z-20 rounded-2xl bg-theme-panel border border-theme-accent/55 shadow-xl flex flex-col overflow-hidden"
+                >
+                  {/* Overlay Header */}
+                  <div className="shrink-0 px-3.5 py-2.5 border-b border-theme-subtle bg-theme-base-alt/80 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-theme-base border border-theme-subtle flex items-center justify-center shrink-0">
+                        <span className="font-serif font-bold text-2xl text-theme-japanese leading-none">
+                          {activeEntry.char}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-bold text-theme-accent uppercase tracking-wide truncate">
+                          {resolvedSino ? `Hán Việt: ${resolvedSino}` : `Chữ ${activeEntry.char}`}
+                        </div>
+                        {activeExplainCached?.coreMeaning && (
+                          <div className="text-xs text-theme-primary/90 truncate">
+                            {activeExplainCached.coreMeaning}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handlePlayAudio(
+                            activeEntry.char,
+                            activeExactAudioUrl,
+                            `overlay-${activeEntry.id}`
+                          )
+                        }
+                        className={`p-2 min-h-[36px] min-w-[36px] rounded-xl border transition-colors cursor-pointer ${
+                          playingAudioKey === `overlay-${activeEntry.id}`
+                            ? 'bg-theme-accent text-theme-inverted border-theme-accent'
+                            : 'bg-theme-panel border-theme-subtle text-theme-primary hover:bg-theme-hover'
+                        }`}
+                        aria-label="Nghe phát âm chữ Kanji"
+                        title="Nghe phát âm"
+                      >
+                        <Volume2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStageExplainOpen(false)}
+                        className="p-2 min-h-[36px] min-w-[36px] rounded-xl bg-theme-panel border border-theme-subtle text-theme-muted hover:text-theme-primary hover:bg-theme-hover transition-colors cursor-pointer"
+                        aria-label="Đóng giải thích"
+                        title="Đóng"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Overlay Scrollable Content */}
+                  <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3.5 space-y-3 text-xs sm:text-sm">
+                    {activeIsExplaining && !resolvedExplanationText ? (
+                      <div className="flex items-center justify-center gap-2 text-theme-muted py-10">
+                        <Loader2 className="w-4 h-4 animate-spin text-theme-accent shrink-0" />
+                        <span>Đang phân tích Hán Việt, âm đọc và bộ thủ chữ {activeEntry.char}...</span>
+                      </div>
+                    ) : (
+                      <>
+                        {(activeExplainCached?.onyomi || activeExplainCached?.kunyomi) && (
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 p-2.5 rounded-xl bg-theme-base-alt/70 border border-theme-subtle text-xs">
+                            {activeExplainCached?.onyomi && (
+                              <span>
+                                <span className="text-theme-muted">On:</span>{' '}
+                                <strong className="text-theme-primary">{activeExplainCached.onyomi}</strong>
+                              </span>
+                            )}
+                            {activeExplainCached?.kunyomi && (
+                              <span>
+                                <span className="text-theme-muted">Kun:</span>{' '}
+                                <strong className="text-theme-primary">{activeExplainCached.kunyomi}</strong>
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {resolvedExplanationText ? (
+                          <div className="text-xs sm:text-sm text-theme-primary/95 leading-relaxed whitespace-pre-line">
+                            {resolvedExplanationText}
+                          </div>
+                        ) : activeExplainError ? (
+                          <div className="space-y-2 text-xs text-theme-danger">
+                            <p>{activeExplainError}</p>
+                            <button
+                              type="button"
+                              onClick={() => fetchKanjiExplanation(activeEntry)}
+                              className="px-3 py-1.5 rounded-lg bg-theme-base-alt border border-theme-subtle text-theme-primary hover:bg-theme-hover font-semibold cursor-pointer"
+                            >
+                              Thử lại
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="space-y-2 text-xs text-theme-muted">
+                            <p>Chưa có giải thích chi tiết cho chữ {activeEntry.char}.</p>
+                            <button
+                              type="button"
+                              onClick={() => fetchKanjiExplanation(activeEntry)}
+                              className="px-3 py-1.5 rounded-lg bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover font-semibold cursor-pointer"
+                            >
+                              Tải giải thích ngay
+                            </button>
+                          </div>
+                        )}
+
+                        {activeEntry.relatedCards.length > 0 && (
+                          <div className="pt-2 border-t border-theme-subtle space-y-1.5">
+                            <div className="text-[11px] font-semibold text-theme-muted uppercase tracking-wide">
+                              Từ ghép tiêu biểu
+                            </div>
+                            <div className="space-y-1.5">
+                              {activeEntry.relatedCards.slice(0, 3).map((card) => {
+                                const audioUrl = getEffectiveCardAudioUrl(card);
+                                const isPlaying = playingAudioKey === `ov-word-${card.id}`;
+                                return (
+                                  <div
+                                    key={card.id}
+                                    className="px-2.5 py-2 rounded-xl bg-theme-base-alt/65 border border-theme-subtle flex items-center justify-between gap-2"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="flex items-baseline gap-2 flex-wrap">
+                                        <span className="font-serif font-bold text-sm text-theme-japanese">
+                                          {card.kanji}
+                                        </span>
+                                        {card.reading && (
+                                          <span className="text-xs text-theme-primary/80">
+                                            {card.reading}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-xs text-theme-primary/90 truncate">
+                                        {card.meaning}
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handlePlayAudio(card.kanji, audioUrl, `ov-word-${card.id}`)
+                                      }
+                                      className={`p-1.5 min-h-[32px] min-w-[32px] rounded-lg border shrink-0 cursor-pointer ${
+                                        isPlaying
+                                          ? 'bg-theme-accent text-theme-inverted border-theme-accent'
+                                          : 'bg-theme-panel border-theme-subtle text-theme-primary/80 hover:text-theme-accent'
+                                      }`}
+                                      aria-label={`Nghe ${card.kanji}`}
+                                    >
+                                      <Volume2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  {/* Overlay Quick Grade Footer */}
+                  <div className="shrink-0 px-3.5 py-2 border-t border-theme-subtle bg-theme-base-alt/70 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleMarkKanji(false)}
+                      className="min-h-[38px] px-3 rounded-xl border border-theme-subtle bg-theme-panel hover:bg-theme-hover text-theme-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <X className="w-3.5 h-3.5 text-theme-danger shrink-0" />
+                      <span>Chưa nhớ · Tiếp</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleMarkKanji(true)}
+                      className="min-h-[38px] px-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>Đã nhớ · Tiếp</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Stage Bottom Control Bar */}
