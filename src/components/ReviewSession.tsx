@@ -2038,11 +2038,18 @@ export default function ReviewSession({
               /* 2 BIG BUTTONS: "Không nhớ" (Red) & "Nhớ" (Green) - Optimized for Mobile & iPhone 14 Pro */
               <div className="w-full flex flex-col items-center gap-1.5">
                 <div className="grid grid-cols-2 gap-2.5 sm:gap-4 w-full">
-                  <button 
+                  <motion.button 
                     type="button"
                     id="btn-review-forgot"
                     onClick={() => isFreeStudy ? handleFreeStudyForgot() : handleGrade('forgot')}
-                    className="py-3.5 sm:py-4 px-3 sm:px-4 rounded-2xl border-2 border-red-500/45 bg-red-500/10 hover:bg-red-500/20 active:bg-red-500/30 text-red-700 dark:text-red-300 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer group shadow-sm active:scale-[0.98] select-none"
+                    whileHover={{
+                      x: [0, -4, 4, -3, 3, -1.5, 1.5, 0],
+                      rotate: [0, -1.5, 1.5, -1, 1, -0.4, 0.4, 0],
+                      scale: 1.02,
+                      transition: { duration: 0.48, ease: 'easeInOut' },
+                    }}
+                    whileTap={{ scale: 0.96 }}
+                    className="py-3.5 sm:py-4 px-3 sm:px-4 rounded-2xl border-2 border-red-500/45 bg-red-500/10 hover:bg-red-500/15 hover:border-red-500/70 active:bg-red-500/25 text-red-700 hover:text-red-800 dark:text-red-300 dark:hover:text-red-200 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer group shadow-sm select-none"
                     title="Chưa nhớ từ này, sẽ lặp lại sớm để học kỹ (Phím 1)"
                   >
                     <div className="flex items-center gap-2 font-bold text-sm sm:text-base">
@@ -2053,13 +2060,20 @@ export default function ReviewSession({
                     <span className="text-[10px] sm:text-[11px] opacity-90 font-medium leading-none">
                       {isFreeStudy ? 'Sẽ lặp lại sớm trong phiên' : 'Lặp lại (< 10 phút)'}
                     </span>
-                  </button>
+                  </motion.button>
 
-                  <button 
+                  <motion.button 
                     type="button"
                     id="btn-review-remember"
                     onClick={() => isFreeStudy ? handleFreeStudyRemember() : handleGrade('good')}
-                    className="py-3.5 sm:py-4 px-3 sm:px-4 rounded-2xl border-2 border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 active:bg-emerald-500/35 text-emerald-800 dark:text-emerald-300 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer group shadow-sm active:scale-[0.98] select-none"
+                    whileHover={{
+                      x: [0, -4, 4, -3, 3, -1.5, 1.5, 0],
+                      rotate: [0, -1.5, 1.5, -1, 1, -0.4, 0.4, 0],
+                      scale: 1.02,
+                      transition: { duration: 0.48, ease: 'easeInOut' },
+                    }}
+                    whileTap={{ scale: 0.96 }}
+                    className="py-3.5 sm:py-4 px-3 sm:px-4 rounded-2xl border-2 border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/22 hover:border-emerald-500/75 active:bg-emerald-500/30 text-emerald-800 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-emerald-200 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer group shadow-sm select-none"
                     title="Đã nhớ từ này, chuyển sang từ tiếp theo (Phím 2 hoặc Space)"
                   >
                     <div className="flex items-center gap-2 font-bold text-sm sm:text-base">
@@ -2076,7 +2090,7 @@ export default function ReviewSession({
                           ? 'Đã thuộc từ này (+ điểm)'
                           : 'Ghi nhận thuộc (3 - 4 ngày)'}
                     </span>
-                  </button>
+                  </motion.button>
                 </div>
 
                 {!isFreeStudy && (

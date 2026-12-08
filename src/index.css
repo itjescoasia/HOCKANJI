@@ -868,25 +868,25 @@ rt {
   font-weight: 700;
 }
 
-.theme-sepia [class*="hover:bg-red"]:hover,
-.theme-sepia [class*="hover:bg-amber"]:hover,
-.theme-sepia [class*="hover:bg-emerald"]:hover,
-.theme-sepia [class*="hover:bg-green"]:hover,
-.theme-sepia [class*="hover:bg-indigo"]:hover,
-.theme-sepia [class*="hover:bg-blue"]:hover,
-.theme-sepia [class*="hover:bg-purple"]:hover,
-.theme-sepia [class*="hover:bg-rose"]:hover {
+.theme-sepia [class*="hover:bg-red"]:not([class*="hover:bg-red-400/"]):not([class*="hover:bg-red-500/"]):not([class*="hover:bg-red-600/"]):hover,
+.theme-sepia [class*="hover:bg-amber"]:not([class*="hover:bg-amber-400/"]):not([class*="hover:bg-amber-500/"]):not([class*="hover:bg-amber-600/"]):hover,
+.theme-sepia [class*="hover:bg-emerald"]:not([class*="hover:bg-emerald-400/"]):not([class*="hover:bg-emerald-500/"]):not([class*="hover:bg-emerald-600/"]):hover,
+.theme-sepia [class*="hover:bg-green"]:not([class*="hover:bg-green-400/"]):not([class*="hover:bg-green-500/"]):not([class*="hover:bg-green-600/"]):hover,
+.theme-sepia [class*="hover:bg-indigo"]:not([class*="hover:bg-indigo-400/"]):not([class*="hover:bg-indigo-500/"]):not([class*="hover:bg-indigo-600/"]):hover,
+.theme-sepia [class*="hover:bg-blue"]:not([class*="hover:bg-blue-400/"]):not([class*="hover:bg-blue-500/"]):not([class*="hover:bg-blue-600/"]):hover,
+.theme-sepia [class*="hover:bg-purple"]:not([class*="hover:bg-purple-400/"]):not([class*="hover:bg-purple-500/"]):not([class*="hover:bg-purple-600/"]):hover,
+.theme-sepia [class*="hover:bg-rose"]:not([class*="hover:bg-rose-400/"]):not([class*="hover:bg-rose-500/"]):not([class*="hover:bg-rose-600/"]):hover {
   color: #ffffff !important;
 }
 
-.theme-sepia [class*="hover:bg-red"]:hover *,
-.theme-sepia [class*="hover:bg-amber"]:hover *,
-.theme-sepia [class*="hover:bg-emerald"]:hover *,
-.theme-sepia [class*="hover:bg-green"]:hover *,
-.theme-sepia [class*="hover:bg-indigo"]:hover *,
-.theme-sepia [class*="hover:bg-blue"]:hover *,
-.theme-sepia [class*="hover:bg-purple"]:hover *,
-.theme-sepia [class*="hover:bg-rose"]:hover * {
+.theme-sepia [class*="hover:bg-red"]:not([class*="hover:bg-red-400/"]):not([class*="hover:bg-red-500/"]):not([class*="hover:bg-red-600/"]):hover *,
+.theme-sepia [class*="hover:bg-amber"]:not([class*="hover:bg-amber-400/"]):not([class*="hover:bg-amber-500/"]):not([class*="hover:bg-amber-600/"]):hover *,
+.theme-sepia [class*="hover:bg-emerald"]:not([class*="hover:bg-emerald-400/"]):not([class*="hover:bg-emerald-500/"]):not([class*="hover:bg-emerald-600/"]):hover *,
+.theme-sepia [class*="hover:bg-green"]:not([class*="hover:bg-green-400/"]):not([class*="hover:bg-green-500/"]):not([class*="hover:bg-green-600/"]):hover *,
+.theme-sepia [class*="hover:bg-indigo"]:not([class*="hover:bg-indigo-400/"]):not([class*="hover:bg-indigo-500/"]):not([class*="hover:bg-indigo-600/"]):hover *,
+.theme-sepia [class*="hover:bg-blue"]:not([class*="hover:bg-blue-400/"]):not([class*="hover:bg-blue-500/"]):not([class*="hover:bg-blue-600/"]):hover *,
+.theme-sepia [class*="hover:bg-purple"]:not([class*="hover:bg-purple-400/"]):not([class*="hover:bg-purple-500/"]):not([class*="hover:bg-purple-600/"]):hover *,
+.theme-sepia [class*="hover:bg-rose"]:not([class*="hover:bg-rose-400/"]):not([class*="hover:bg-rose-500/"]):not([class*="hover:bg-rose-600/"]):hover * {
   color: #ffffff !important;
   stroke: #ffffff !important;
 }
