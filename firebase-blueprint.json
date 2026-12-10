@@ -69,6 +69,7 @@
         "chunkCount": { "type": "number" },
         "durationSec": { "type": "number" },
         "fileSize": { "type": "number" },
+        "fileHash": { "type": "string", "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
         "uploadedByUid": { "type": "string" },
         "uploadedByName": { "type": "string" },
         "createdAt": { "type": "number" }

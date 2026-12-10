@@ -28,7 +28,7 @@ service cloud.firestore {
 
     function isValidMusicTrack(data) {
       return data.keys().hasAll(['id', 'title', 'artist', 'audioUrl', 'filename', 'uploadedByUid', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'title', 'artist', 'album', 'note', 'audioUrl', 'filename', 'coverUrl', 'coverFilename', 'chunkCount', 'durationSec', 'fileSize', 'uploadedByUid', 'uploadedByName', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'title', 'artist', 'album', 'note', 'audioUrl', 'filename', 'coverUrl', 'coverFilename', 'chunkCount', 'durationSec', 'fileSize', 'fileHash', 'uploadedByUid', 'uploadedByName', 'createdAt']) &&
         isValidMusicId(data.id) &&
         data.title is string && data.title.size() > 0 && data.title.size() <= 160 &&
         data.artist is string && data.artist.size() > 0 && data.artist.size() <= 120 &&
@@ -49,6 +49,7 @@ service cloud.firestore {
         (!('chunkCount' in data) || (data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 80)) &&
         (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 14400)) &&
         (!('fileSize' in data) || (data.fileSize is number && data.fileSize > 0 && data.fileSize <= 52428800)) &&
+        (!('fileHash' in data) || (data.fileHash is string && data.fileHash.size() == 64 && data.fileHash.matches('^[a-f0-9]{64}$'))) &&
         data.uploadedByUid is string && data.uploadedByUid.size() > 0 && data.uploadedByUid.size() <= 128 &&
         (!('uploadedByName' in data) || (data.uploadedByName is string && data.uploadedByName.size() <= 120)) &&
         data.createdAt is number && data.createdAt > 0;

@@ -165,6 +165,7 @@ export interface MusicTrack {
   chunkCount?: number;
   durationSec?: number;
   fileSize?: number;
+  fileHash?: string;
   uploadedByUid: string;
   uploadedByName?: string;
   createdAt: number;

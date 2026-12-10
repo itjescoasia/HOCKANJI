@@ -71,6 +71,67 @@ export function isTrackStoredInCloud(track: MusicTrack): boolean {
   return Boolean(track.audioUrl && track.audioUrl.startsWith('cloud-music://'));
 }
 
+export function normalizeMusicKeyPart(value?: string): string {
+  return (value || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export async function computeM4aFileHash(buffer: ArrayBuffer): Promise<string | undefined> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) return undefined;
+  try {
+    const digest = await crypto.subtle.digest('SHA-256', buffer);
+    const bytes = new Uint8Array(digest);
+    let hex = '';
+    for (let i = 0; i < bytes.length; i++) {
+      hex += bytes[i].toString(16).padStart(2, '0');
+    }
+    return hex;
+  } catch {
+    return undefined;
+  }
+}
+
+export interface DuplicateTrackMatch {
+  track: MusicTrack;
+  reason: 'fileHash' | 'metadata';
+}
+
+export function findDuplicateMusicTrack(
+  existingTracks: MusicTrack[],
+  candidate: {
+    fileHash?: string;
+    title: string;
+    artist?: string;
+    album?: string;
+    fileSize?: number;
+  }
+): DuplicateTrackMatch | null {
+  const normTitle = normalizeMusicKeyPart(candidate.title);
+  const normArtist = normalizeMusicKeyPart(candidate.artist || 'Nhạc thư giãn');
+  const normAlbum = normalizeMusicKeyPart(candidate.album);
+
+  for (const track of existingTracks) {
+    if (candidate.fileHash && track.fileHash && track.fileHash === candidate.fileHash) {
+      return { track, reason: 'fileHash' };
+    }
+
+    const trackTitle = normalizeMusicKeyPart(track.title);
+    const trackArtist = normalizeMusicKeyPart(track.artist || 'Nhạc thư giãn');
+    if (normTitle && trackTitle === normTitle && trackArtist === normArtist) {
+      const trackAlbum = normalizeMusicKeyPart(track.album);
+      if (
+        !normAlbum ||
+        !trackAlbum ||
+        normAlbum === trackAlbum ||
+        (candidate.fileSize && track.fileSize && candidate.fileSize === track.fileSize)
+      ) {
+        return { track, reason: 'metadata' };
+      }
+    }
+  }
+
+  return null;
+}
+
 /**
  * Compresses/normalizes cover artwork extracted from Apple .m4a `covr` atom
  * so it strictly matches Firestore's data-URL rule (`<= 850000` chars).

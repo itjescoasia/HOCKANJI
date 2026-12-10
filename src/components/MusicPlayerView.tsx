@@ -10,6 +10,7 @@ import {
   Disc3,
   LayoutList,
   LayoutGrid,
+  AlertTriangle,
 } from 'lucide-react';
 import { MusicTrack } from '../types';
 import { useMusicTracks } from '../hooks/useMusicTracks';
@@ -18,6 +19,9 @@ import { notify } from '../utils/feedback';
 import { parseM4aMetadata } from '../utils/m4aMetadata';
 import {
   MAX_CLOUD_MUSIC_BYTES,
+  DuplicateTrackMatch,
+  computeM4aFileHash,
+  findDuplicateMusicTrack,
   getCachedAudioUrlSync,
   resolveCloudCoverUrl,
   resolveCloudMusicAudioUrl,
@@ -179,6 +183,7 @@ export default function MusicPlayerView({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [duplicateMatch, setDuplicateMatch] = useState<DuplicateTrackMatch | null>(null);
 
   // Admin delete state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -513,6 +518,7 @@ export default function MusicPlayerView({
     setUploadArtist('');
     setUploadAlbum('');
     setDetectedDuration(undefined);
+    setDuplicateMatch(null);
     if (coverPreviewUrl) {
       URL.revokeObjectURL(coverPreviewUrl);
       setCoverPreviewUrl(null);
@@ -525,11 +531,18 @@ export default function MusicPlayerView({
         file.arrayBuffer(),
         probeM4aDuration(file),
       ]);
-      const parsed = parseM4aMetadata(buf);
+      const [parsed, fileHash] = await Promise.all([
+        Promise.resolve(parseM4aMetadata(buf)),
+        computeM4aFileHash(buf),
+      ]);
 
-      setUploadTitle(parsed.title || fallbackTitle);
-      setUploadArtist(parsed.artist || '');
-      setUploadAlbum(parsed.album || '');
+      const nextTitle = parsed.title || fallbackTitle;
+      const nextArtist = parsed.artist || '';
+      const nextAlbum = parsed.album || '';
+
+      setUploadTitle(nextTitle);
+      setUploadArtist(nextArtist);
+      setUploadAlbum(nextAlbum);
       setDetectedDuration(probedDur ?? parsed.durationSec);
 
       if (parsed.cover) {
@@ -538,10 +551,31 @@ export default function MusicPlayerView({
         const blob = new Blob([copy.buffer], { type: parsed.cover.mimeType });
         setCoverPreviewUrl(URL.createObjectURL(blob));
       }
+
+      const dup = findDuplicateMusicTrack(tracks, {
+        fileHash,
+        title: nextTitle,
+        artist: nextArtist || 'Nhạc thư giãn',
+        album: nextAlbum,
+        fileSize: file.size,
+      });
+      if (dup) {
+        setDuplicateMatch(dup);
+        notify.warning(`Bài nhạc này bị trùng với "${dup.track.title}" đã có trong danh sách.`);
+      }
     } catch {
       setUploadTitle(fallbackTitle);
       const dur = await probeM4aDuration(file);
       setDetectedDuration(dur);
+      const dup = findDuplicateMusicTrack(tracks, {
+        title: fallbackTitle,
+        artist: 'Nhạc thư giãn',
+        fileSize: file.size,
+      });
+      if (dup) {
+        setDuplicateMatch(dup);
+        notify.warning(`Bài nhạc này bị trùng với "${dup.track.title}" đã có trong danh sách.`);
+      }
     }
   };
 
@@ -554,6 +588,10 @@ export default function MusicPlayerView({
     }
     if (!uploadTitle.trim()) {
       notify.error('Không đọc được tên bài nhạc từ file .m4a.');
+      return;
+    }
+    if (duplicateMatch) {
+      notify.error(`Bài nhạc "${duplicateMatch.track.title}" đã tồn tại — không thể tải trùng.`);
       return;
     }
 
@@ -571,6 +609,7 @@ export default function MusicPlayerView({
       notify.success(`Đã đồng bộ "${created.title}" lên Đám mây thành công!`);
       setSelectedFile(null);
       setDetectedDuration(undefined);
+      setDuplicateMatch(null);
       if (coverPreviewUrl) {
         URL.revokeObjectURL(coverPreviewUrl);
         setCoverPreviewUrl(null);
@@ -744,17 +783,35 @@ export default function MusicPlayerView({
             </label>
           </div>
 
+          {duplicateMatch && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-700 dark:text-amber-300"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+              <div>
+                <span className="font-semibold">Phát hiện bài nhạc trùng lặp: </span>
+                <span>
+                  Bài &ldquo;{duplicateMatch.track.title}&rdquo; ({duplicateMatch.track.artist}) đã có sẵn trong danh sách phát nên không thể tải lên lại.
+                </span>
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-2.5 pt-1">
             <button
               type="button"
-              onClick={() => setIsUploadOpen(false)}
+              onClick={() => {
+                setDuplicateMatch(null);
+                setIsUploadOpen(false);
+              }}
               className="min-h-[44px] px-4 rounded-xl border border-theme-subtle text-sm font-medium text-theme-primary hover:bg-theme-hover cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
-              disabled={isUploading || !selectedFile}
+              disabled={isUploading || !selectedFile || Boolean(duplicateMatch)}
               className="min-h-[44px] px-5 rounded-xl bg-theme-accent text-theme-inverted text-sm font-semibold flex items-center gap-2 disabled:opacity-50 cursor-pointer"
             >
               {isUploading ? (
@@ -1125,32 +1182,47 @@ export default function MusicPlayerView({
                     </button>
 
                     {isAdmin && (
-                      <div className="flex items-center justify-end gap-1 pt-1 border-t border-theme-subtle/70">
+                      <div
+                        className={`absolute top-4 right-4 z-10 flex items-center gap-1 transition-all duration-200 ${
+                          isConfirmingDelete
+                            ? 'opacity-100'
+                            : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
+                        }`}
+                      >
                         {isConfirmingDelete ? (
-                          <>
+                          <div className="flex items-center gap-1 bg-black/75 backdrop-blur-md p-1 rounded-full shadow-lg">
                             <button
                               type="button"
                               disabled={deletingId === track.id}
-                              onClick={() => handleDeleteTrack(track)}
-                              className="min-h-[34px] px-2.5 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteTrack(track);
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-red-600 hover:bg-red-500 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                             >
                               {deletingId === track.id ? 'Đang xóa...' : 'Xóa'}
                             </button>
                             <button
                               type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="min-h-[34px] px-2 rounded-lg border border-theme-subtle text-xs text-theme-primary hover:bg-theme-hover cursor-pointer"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDeleteId(null);
+                              }}
+                              className="px-2 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-medium cursor-pointer"
                             >
                               Hủy
                             </button>
-                          </>
+                          </div>
                         ) : (
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteId(track.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDeleteId(track.id);
+                            }}
                             aria-label={`Xóa bài ${track.title}`}
                             title="Xóa bài nhạc"
-                            className="min-h-[36px] min-w-[36px] rounded-lg text-theme-muted hover:text-red-500 hover:bg-red-500/10 flex items-center justify-center cursor-pointer"
+                            className="w-8 h-8 rounded-full bg-black/55 backdrop-blur-md text-white/90 hover:bg-red-600 hover:text-white shadow-md flex items-center justify-center transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

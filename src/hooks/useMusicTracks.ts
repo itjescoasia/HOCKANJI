@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   collection,
   doc,
+  getDoc,
+  getDocs,
   setDoc,
   deleteDoc,
   onSnapshot,
@@ -15,6 +17,8 @@ import { getApiEndpoint } from '../utils/playTTS';
 import { parseM4aMetadata } from '../utils/m4aMetadata';
 import {
   MAX_CLOUD_MUSIC_BYTES,
+  computeM4aFileHash,
+  findDuplicateMusicTrack,
   uploadTrackToCloud,
   deleteCloudMusicData,
   isLegacyServerUrl,
@@ -165,7 +169,10 @@ export function useMusicTracks() {
     }
 
     const buffer = await file.arrayBuffer();
-    const parsedMeta = parseM4aMetadata(buffer);
+    const [parsedMeta, fileHash] = await Promise.all([
+      Promise.resolve(parseM4aMetadata(buffer)),
+      computeM4aFileHash(buffer),
+    ]);
 
     const cleanTitle = (title.trim() || parsedMeta.title || file.name.replace(/\.m4a$/i, '')).slice(0, 160);
     const cleanArtist = (artist.trim() || parsedMeta.artist || 'Nhạc thư giãn').slice(0, 120);
@@ -182,7 +189,40 @@ export function useMusicTracks() {
       throw new Error('Vui lòng nhập tên bài nhạc.');
     }
 
-    const trackId = `track_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const trackId = fileHash
+      ? `track_${fileHash.slice(0, 28)}`
+      : `track_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    // Check Firestore before uploading cover or chunks to block duplicate tracks
+    if (fileHash) {
+      const existingById = await getDoc(doc(db, 'global_music', trackId));
+      if (existingById.exists()) {
+        const existingTitle = existingById.data()?.title || cleanTitle;
+        throw new Error(`Bài nhạc "${existingTitle}" đã có trong danh sách phát (trùng file nhạc).`);
+      }
+    }
+
+    const serverSnap = await getDocs(
+      query(collection(db, 'global_music'), orderBy('createdAt', 'desc'), limit(200))
+    );
+    const serverTracks: MusicTrack[] = [];
+    serverSnap.forEach((docSnap) => {
+      serverTracks.push({ id: docSnap.id, ...docSnap.data() } as MusicTrack);
+    });
+
+    const dupMatch = findDuplicateMusicTrack(serverTracks, {
+      fileHash,
+      title: cleanTitle,
+      artist: cleanArtist,
+      album: cleanAlbum,
+      fileSize: buffer.byteLength,
+    });
+    if (dupMatch) {
+      throw new Error(
+        `Bài nhạc "${dupMatch.track.title}" (${dupMatch.track.artist}) đã tồn tại trong danh sách phát — không thể tải trùng.`
+      );
+    }
+
     const safeFilename = buildSafeAsciiM4aFilename(file.name, trackId);
 
     const cloudResult = await uploadTrackToCloud({
@@ -205,6 +245,7 @@ export function useMusicTracks() {
       chunkCount: cloudResult.chunkCount,
       ...(finalDuration !== undefined ? { durationSec: finalDuration } : {}),
       fileSize: buffer.byteLength,
+      ...(fileHash ? { fileHash } : {}),
       uploadedByUid: currentUser.uid,
       ...(currentUser.displayName ? { uploadedByName: currentUser.displayName.slice(0, 120) } : {}),
       createdAt: Date.now(),
@@ -214,6 +255,14 @@ export function useMusicTracks() {
       await setDoc(doc(db, 'global_music', trackId), newTrack);
       return newTrack;
     } catch (err) {
+      const winnerSnap = fileHash
+        ? await getDoc(doc(db, 'global_music', trackId)).catch(() => null)
+        : null;
+      if (winnerSnap?.exists()) {
+        throw new Error(
+          `Bài nhạc "${winnerSnap.data()?.title || cleanTitle}" vừa được tải lên trước đó — không thể tải trùng.`
+        );
+      }
       await deleteCloudMusicData(newTrack).catch(() => {});
       handleFirestoreError(err, OperationType.CREATE, `global_music/${trackId}`);
       throw err;
