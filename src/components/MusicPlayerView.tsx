@@ -18,6 +18,7 @@ import { notify } from '../utils/feedback';
 import { parseM4aMetadata } from '../utils/m4aMetadata';
 import {
   MAX_CLOUD_MUSIC_BYTES,
+  getCachedAudioUrlSync,
   resolveCloudCoverUrl,
   resolveCloudMusicAudioUrl,
   isLegacyServerUrl,
@@ -261,6 +262,40 @@ export default function MusicPlayerView({
     if (!audio) return;
 
     const seq = ++activeLoadSeqRef.current;
+
+    const syncUrl = getCachedAudioUrlSync(track);
+    if (syncUrl) {
+      if (
+        audio.getAttribute('data-track-id') !== track.id ||
+        audio.getAttribute('data-resolved-url') !== syncUrl
+      ) {
+        audio.setAttribute('data-track-id', track.id);
+        audio.setAttribute('data-resolved-url', syncUrl);
+        audio.src = syncUrl;
+        audio.load();
+      }
+      loadedTrackIdRef.current = track.id;
+      setIsLoadingAudio(false);
+
+      if (autoPlay) {
+        try {
+          await audio.play();
+          if (activeLoadSeqRef.current === seq) {
+            setIsPlaying(true);
+          }
+        } catch (playErr: any) {
+          console.warn('[Music] Auto-play deferred by browser:', playErr);
+          if (activeLoadSeqRef.current === seq) {
+            setIsPlaying(false);
+            if (playErr?.name === 'NotAllowedError') {
+              notify.info('Bấm nút Phát để bắt đầu nghe nhạc.');
+            }
+          }
+        }
+      }
+      return;
+    }
+
     setIsLoadingAudio(true);
     setAudioLoadProgress(0);
 
@@ -292,10 +327,13 @@ export default function MusicPlayerView({
           if (activeLoadSeqRef.current === seq) {
             setIsPlaying(true);
           }
-        } catch (playErr) {
+        } catch (playErr: any) {
           console.warn('[Music] Auto-play deferred by browser:', playErr);
           if (activeLoadSeqRef.current === seq) {
             setIsPlaying(false);
+            if (playErr?.name === 'NotAllowedError') {
+              notify.info('Đã tải bài nhạc xong — bấm Phát để nghe.');
+            }
           }
         }
       }
@@ -576,6 +614,7 @@ export default function MusicPlayerView({
     <>
       <audio
         ref={audioRef}
+        playsInline
         preload="metadata"
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => {
@@ -1129,19 +1168,8 @@ export default function MusicPlayerView({
 
       {/* Compact Floating Corner Vinyl Dock (persists while switching menus if music is playing) */}
       {showFloatingDock && (
-        <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-4 sm:right-6 z-40 flex flex-col items-end pointer-events-none">
-          <div className="pointer-events-auto relative group/dock">
-            {!isActive && (
-              <button
-                type="button"
-                onClick={() => setDismissedAwayDock(true)}
-                aria-label="Ẩn trình phát thu nhỏ (nhạc vẫn phát)"
-                title="Ẩn trình phát thu nhỏ (nhạc vẫn phát)"
-                className="absolute -top-2 -right-2 z-50 w-6 h-6 rounded-full bg-theme-panel border border-theme-subtle text-theme-muted hover:text-theme-primary shadow-sm flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover/dock:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+        <div className="fixed inset-x-3 bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] sm:inset-x-auto sm:right-6 md:bottom-6 z-[35] flex flex-col items-center sm:items-end pointer-events-none">
+          <div className="pointer-events-auto w-full sm:w-auto flex justify-center sm:justify-end">
             <PrettyPantherPlayer
               title={currentTrack ? currentTrack.title : 'Chưa có bài nhạc'}
               artist={
@@ -1168,6 +1196,7 @@ export default function MusicPlayerView({
               onNext={() => handleNext(false)}
               onToggleShuffle={() => setIsShuffle((prev) => !prev)}
               onSeek={handleSeek}
+              onDismiss={!isActive ? () => setDismissedAwayDock(true) : undefined}
               onFocusPlaylist={() => {
                 if (isActive) {
                   playlistSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });

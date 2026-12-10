@@ -312,6 +312,19 @@ export async function resolveCloudCoverUrl(track: MusicTrack): Promise<string | 
   return task;
 }
 
+export function getCachedAudioUrlSync(track: MusicTrack): string | null {
+  const rawUrl = track.audioUrl;
+  if (!rawUrl) return null;
+  if (rawUrl.startsWith('https://') || rawUrl.startsWith('blob:')) {
+    return rawUrl;
+  }
+  if (rawUrl.startsWith('cloud-music://')) {
+    const cloudId = rawUrl.slice('cloud-music://'.length);
+    return blobUrlCache.get(cloudId) || null;
+  }
+  return null;
+}
+
 export async function resolveCloudMusicAudioUrl(
   track: MusicTrack,
   onProgress?: (percent: number) => void
