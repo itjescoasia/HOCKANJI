@@ -195,7 +195,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadArtist, setUploadArtist] = useState('');
   const [uploadAlbum, setUploadAlbum] = useState('');
-  const [uploadNote, setUploadNote] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -540,6 +539,10 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     }
 
     setSelectedFile(file);
+    setUploadTitle('');
+    setUploadArtist('');
+    setUploadAlbum('');
+    setDetectedDuration(undefined);
     if (coverPreviewUrl) {
       URL.revokeObjectURL(coverPreviewUrl);
       setCoverPreviewUrl(null);
@@ -580,7 +583,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
       return;
     }
     if (!uploadTitle.trim()) {
-      notify.error('Vui lòng nhập tên bài nhạc.');
+      notify.error('Không đọc được tên bài nhạc từ file .m4a.');
       return;
     }
 
@@ -592,7 +595,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
         title: uploadTitle,
         artist: uploadArtist || 'Nhạc thư giãn',
         album: uploadAlbum,
-        note: uploadNote,
         durationSec: detectedDuration,
         onProgress: setUploadProgress,
       });
@@ -606,7 +608,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
       setUploadTitle('');
       setUploadArtist('');
       setUploadAlbum('');
-      setUploadNote('');
       if (fileInputRef.current) fileInputRef.current.value = '';
       setIsUploadOpen(false);
       setCurrentTrackId(created.id);
@@ -800,48 +801,36 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
               <input
                 type="text"
                 required
-                maxLength={160}
+                readOnly
+                aria-readonly="true"
                 value={uploadTitle}
-                onChange={(e) => setUploadTitle(e.target.value)}
-                placeholder="Tự động điền từ file .m4a"
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
+                placeholder="Tự động lấy từ file .m4a"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt/70 border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none cursor-default select-text"
               />
             </label>
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-theme-primary">Ca sĩ / Nghệ sĩ</span>
               <input
                 type="text"
-                maxLength={120}
+                readOnly
+                aria-readonly="true"
                 value={uploadArtist}
-                onChange={(e) => setUploadArtist(e.target.value)}
-                placeholder="Tự động điền từ file .m4a"
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
+                placeholder="Tự động lấy từ file .m4a"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt/70 border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none cursor-default select-text"
               />
             </label>
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-theme-primary">Album</span>
               <input
                 type="text"
-                maxLength={160}
+                readOnly
+                aria-readonly="true"
                 value={uploadAlbum}
-                onChange={(e) => setUploadAlbum(e.target.value)}
-                placeholder="Tự động điền từ file .m4a"
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
+                placeholder="Tự động lấy từ file .m4a"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt/70 border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none cursor-default select-text"
               />
             </label>
           </div>
-
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-theme-primary">Ghi chú cho người nghe (tùy chọn)</span>
-            <input
-              type="text"
-              maxLength={400}
-              value={uploadNote}
-              onChange={(e) => setUploadNote(e.target.value)}
-              placeholder="Ví dụ: Thích hợp nghe nghỉ ngơi 10 phút sau bài tập Kanji"
-              className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
-            />
-          </label>
 
           <div className="flex items-center justify-end gap-2.5 pt-1">
             <button
