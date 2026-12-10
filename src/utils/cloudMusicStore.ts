@@ -5,11 +5,83 @@ import { MusicTrack } from '../types';
 import { ParsedM4aCover } from './m4aMetadata';
 import { getApiEndpoint } from './playTTS';
 
-export const MUSIC_CHUNK_BYTES = 512 * 1024; // 512 KB raw -> ~683 KB base64 (< 800,000 rule limit)
+export const DEFAULT_MUSIC_CHUNK_BYTES = 256 * 1024; // 256 KB raw -> ~341 KB base64 (fast, avoids WebChannel stalls)
+export const LARGE_MUSIC_CHUNK_BYTES = 460 * 1024; // 460 KB raw for 19.5MB-35MB tracks -> <= 80 chunks
 export const MAX_MUSIC_CHUNKS = 80;
-export const MAX_CLOUD_MUSIC_BYTES = 35 * 1024 * 1024; // 35 MB (~70 chunks, safely under 80 chunk cap)
+export const MAX_CLOUD_MUSIC_BYTES = 35 * 1024 * 1024; // 35 MB (safely under 80 chunk cap)
 const MAX_COVER_DATA_URL_CHARS = 800_000;
-const DIRECT_COVER_DATA_URL_THRESHOLD = 350_000;
+const DIRECT_COVER_DATA_URL_THRESHOLD = 180_000;
+const FIRESTORE_WRITE_TIMEOUT_MS = 22_000;
+
+export class UploadAbortedError extends Error {
+  constructor(message = 'Đã hủy tải nhạc lên.') {
+    super(message);
+    this.name = 'UploadAbortedError';
+  }
+}
+
+export function isUploadAbortedError(err: unknown): boolean {
+  return err instanceof UploadAbortedError || (err instanceof Error && err.name === 'UploadAbortedError');
+}
+
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new UploadAbortedError();
+  }
+}
+
+export async function runAbortableWithTimeout<T>(
+  operation: () => Promise<T>,
+  options: { signal?: AbortSignal; timeoutMs?: number; timeoutMessage?: string } = {}
+): Promise<T> {
+  const {
+    signal,
+    timeoutMs = FIRESTORE_WRITE_TIMEOUT_MS,
+    timeoutMessage = 'Kết nối máy chủ bị gián đoạn khi đồng bộ. Vui lòng thử lại.',
+  } = options;
+  throwIfAborted(signal);
+
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new UploadAbortedError());
+    };
+
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error(timeoutMessage));
+    }, timeoutMs);
+
+    operation().then(
+      (res) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(res);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      }
+    );
+  });
+}
 
 const musicAudioStore = localforage.createInstance({
   name: 'kanjiflow-music',
@@ -139,12 +211,14 @@ export function findDuplicateMusicTrack(
 export async function prepareCoverDataUrl(cover: ParsedM4aCover): Promise<string> {
   const rawBase64 = uint8ToBase64(cover.data);
   const direct = `data:${cover.mimeType};base64,${rawBase64}`;
-  if (direct.length <= DIRECT_COVER_DATA_URL_THRESHOLD) {
+  const isRuleSupportedMime =
+    cover.mimeType === 'image/jpeg' || cover.mimeType === 'image/png';
+  if (isRuleSupportedMime && direct.length <= DIRECT_COVER_DATA_URL_THRESHOLD) {
     return direct;
   }
 
   if (typeof document === 'undefined') {
-    if (direct.length <= MAX_COVER_DATA_URL_CHARS) return direct;
+    if (isRuleSupportedMime && direct.length <= MAX_COVER_DATA_URL_CHARS) return direct;
     throw new Error('Ảnh bìa vượt quá kích thước cho phép.');
   }
 
@@ -155,12 +229,19 @@ export async function prepareCoverDataUrl(cover: ParsedM4aCover): Promise<string
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Không thể đọc ảnh bìa từ tệp nhạc.'));
+      const t = window.setTimeout(() => reject(new Error('Hết thời gian đọc ảnh bìa.')), 4000);
+      el.onload = () => {
+        window.clearTimeout(t);
+        resolve(el);
+      };
+      el.onerror = () => {
+        window.clearTimeout(t);
+        reject(new Error('Không thể đọc ảnh bìa từ tệp nhạc.'));
+      };
       el.src = blobUrl;
     });
 
-    const maxDim = 640;
+    const maxDim = 480;
     const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
     const width = Math.max(1, Math.round((img.naturalWidth || maxDim) * scale));
     const height = Math.max(1, Math.round((img.naturalHeight || maxDim) * scale));
@@ -170,15 +251,15 @@ export async function prepareCoverDataUrl(cover: ParsedM4aCover): Promise<string
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      if (direct.length <= MAX_COVER_DATA_URL_CHARS) return direct;
+      if (isRuleSupportedMime && direct.length <= MAX_COVER_DATA_URL_CHARS) return direct;
       throw new Error('Trình duyệt không hỗ trợ xử lý ảnh bìa.');
     }
 
     ctx.drawImage(img, 0, 0, width, height);
 
-    let dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    let dataUrl = canvas.toDataURL('image/jpeg', 0.84);
     if (dataUrl.length > MAX_COVER_DATA_URL_CHARS) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+      dataUrl = canvas.toDataURL('image/jpeg', 0.7);
     }
     if (dataUrl.length > MAX_COVER_DATA_URL_CHARS) {
       dataUrl = canvas.toDataURL('image/jpeg', 0.55);
@@ -194,6 +275,7 @@ export interface CloudMusicUploadInput {
   buffer: ArrayBuffer;
   uid: string;
   cover?: ParsedM4aCover;
+  signal?: AbortSignal;
   onProgress?: (percent: number) => void;
 }
 
@@ -203,10 +285,30 @@ export interface CloudMusicUploadResult {
   chunkCount: number;
 }
 
+async function writeDocWithRetry(
+  writeFn: () => Promise<void>,
+  signal?: AbortSignal
+): Promise<void> {
+  try {
+    await runAbortableWithTimeout(writeFn, { signal, timeoutMs: FIRESTORE_WRITE_TIMEOUT_MS });
+  } catch (err) {
+    if (isUploadAbortedError(err)) throw err;
+    const msg = err instanceof Error ? err.message : '';
+    const isPermOrInvalid = /permission|denied|invalid/i.test(msg);
+    if (isPermOrInvalid) throw err;
+
+    // One automatic retry after short backoff on transient stall/timeout
+    await new Promise((r) => window.setTimeout(r, 400));
+    await runAbortableWithTimeout(writeFn, { signal, timeoutMs: FIRESTORE_WRITE_TIMEOUT_MS });
+  }
+}
+
 export async function uploadTrackToCloud(
   input: CloudMusicUploadInput
 ): Promise<CloudMusicUploadResult> {
-  const { trackId, buffer, uid, cover, onProgress } = input;
+  const { trackId, buffer, uid, cover, signal, onProgress } = input;
+  throwIfAborted(signal);
+
   const totalBytes = buffer.byteLength;
   if (totalBytes <= 0) {
     throw new Error('Tệp nhạc trống.');
@@ -215,7 +317,11 @@ export async function uploadTrackToCloud(
     throw new Error('Dung lượng file .m4a tối đa để lưu Đám mây là 35MB.');
   }
 
-  const chunkCount = Math.max(1, Math.ceil(totalBytes / MUSIC_CHUNK_BYTES));
+  const chunkBytes =
+    totalBytes <= DEFAULT_MUSIC_CHUNK_BYTES * MAX_MUSIC_CHUNKS
+      ? DEFAULT_MUSIC_CHUNK_BYTES
+      : LARGE_MUSIC_CHUNK_BYTES;
+  const chunkCount = Math.max(1, Math.ceil(totalBytes / chunkBytes));
   if (chunkCount > MAX_MUSIC_CHUNKS) {
     throw new Error('File nhạc vượt quá số phân mảnh cho phép (tối đa 35MB).');
   }
@@ -237,12 +343,14 @@ export async function uploadTrackToCloud(
     }
   }
 
+  throwIfAborted(signal);
+
   const totalSteps = chunkCount + (coverDataUrl ? 1 : 0);
   let completedSteps = 0;
   const report = () => {
     completedSteps += 1;
     if (onProgress) {
-      onProgress(Math.min(98, Math.round((completedSteps / totalSteps) * 100)));
+      onProgress(Math.min(98, Math.max(2, Math.round((completedSteps / totalSteps) * 100))));
     }
   };
 
@@ -250,18 +358,24 @@ export async function uploadTrackToCloud(
 
   try {
     if (coverDataUrl) {
-      await setDoc(doc(db, 'global_music_covers', trackId), {
-        trackId,
-        data: coverDataUrl,
-        uploadedByUid: uid,
-        createdAt,
-      });
+      await writeDocWithRetry(
+        () =>
+          setDoc(doc(db, 'global_music_covers', trackId), {
+            trackId,
+            data: coverDataUrl,
+            uploadedByUid: uid,
+            createdAt,
+          }),
+        signal
+      );
       uploadedCover = true;
       report();
     }
 
-    const BATCH_SIZE = 3;
+    const BATCH_SIZE = 2;
     for (let startIdx = 0; startIdx < chunkCount; startIdx += BATCH_SIZE) {
+      throwIfAborted(signal);
+
       const batchIndices: number[] = [];
       for (let i = startIdx; i < Math.min(startIdx + BATCH_SIZE, chunkCount); i++) {
         batchIndices.push(i);
@@ -269,25 +383,32 @@ export async function uploadTrackToCloud(
 
       await Promise.all(
         batchIndices.map(async (idx) => {
-          const byteStart = idx * MUSIC_CHUNK_BYTES;
-          const byteEnd = Math.min(byteStart + MUSIC_CHUNK_BYTES, totalBytes);
+          throwIfAborted(signal);
+          const byteStart = idx * chunkBytes;
+          const byteEnd = Math.min(byteStart + chunkBytes, totalBytes);
           const slice = bytes.subarray(byteStart, byteEnd);
           const chunkB64 = uint8ToBase64(slice);
           const chunkId = `${trackId}_part_${idx}`;
 
-          await setDoc(doc(db, 'global_music_chunks', chunkId), {
-            trackId,
-            index: idx,
-            data: chunkB64,
-            uploadedByUid: uid,
-            createdAt,
-          });
+          await writeDocWithRetry(
+            () =>
+              setDoc(doc(db, 'global_music_chunks', chunkId), {
+                trackId,
+                index: idx,
+                data: chunkB64,
+                uploadedByUid: uid,
+                createdAt,
+              }),
+            signal
+          );
 
           uploadedChunkIds.push(chunkId);
           report();
         })
       );
     }
+
+    throwIfAborted(signal);
 
     // Cache locally right away so playback & artwork work instantaneously with 0 extra reads
     try {
@@ -309,7 +430,7 @@ export async function uploadTrackToCloud(
       chunkCount,
     };
   } catch (err) {
-    // Roll back partial cover & chunks if any step failed
+    // Roll back partial cover & chunks if aborted or failed
     await Promise.allSettled([
       ...(uploadedCover ? [deleteDoc(doc(db, 'global_music_covers', trackId))] : []),
       ...uploadedChunkIds.map((id) => deleteDoc(doc(db, 'global_music_chunks', id))),

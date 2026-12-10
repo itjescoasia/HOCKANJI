@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { initializeFirestore, persistentLocalCache, persistentSingleTabManager } from "firebase/firestore";
+import { initializeFirestore, memoryLocalCache } from "firebase/firestore";
 import { 
   initializeAuth, 
   browserLocalPersistence, 
@@ -16,10 +16,26 @@ import { cleanupAndMigrateStorage } from "../utils/cleanupStorage";
 // Purge any bloated keys from localStorage before initializing Firestore
 cleanupAndMigrateStorage();
 
+// Clean up any legacy persistent Firestore IndexedDB queues that could stall large uploads
+if (typeof window !== 'undefined' && 'indexedDB' in window && typeof indexedDB.databases === 'function') {
+  indexedDB.databases().then((dbs) => {
+    for (const dbInfo of dbs) {
+      if (dbInfo.name && dbInfo.name.startsWith('firestore/')) {
+        try {
+          indexedDB.deleteDatabase(dbInfo.name);
+        } catch {}
+      }
+    }
+  }).catch(() => {});
+}
+
 export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const db = initializeFirestore(
-  app, 
-  { localCache: persistentLocalCache({ tabManager: persistentSingleTabManager({}) }) },
+  app,
+  {
+    localCache: memoryLocalCache(),
+    experimentalAutoDetectLongPolling: true,
+  },
   (firebaseConfig as any).firestoreDatabaseId
 );
 

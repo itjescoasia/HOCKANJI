@@ -19,6 +19,9 @@ import {
   MAX_CLOUD_MUSIC_BYTES,
   computeM4aFileHash,
   findDuplicateMusicTrack,
+  isUploadAbortedError,
+  runAbortableWithTimeout,
+  throwIfAborted,
   uploadTrackToCloud,
   deleteCloudMusicData,
   isLegacyServerUrl,
@@ -100,6 +103,7 @@ export interface UploadM4aParams {
   album?: string;
   note?: string;
   durationSec?: number;
+  signal?: AbortSignal;
   onProgress?: (percent: number) => void;
 }
 
@@ -157,7 +161,9 @@ export function useMusicTracks() {
       throw new Error('Bạn cần đăng nhập tài khoản quản trị để tải nhạc lên.');
     }
 
-    const { file, title, artist, album, note, durationSec, onProgress } = params;
+    const { file, title, artist, album, note, durationSec, signal, onProgress } = params;
+    throwIfAborted(signal);
+
     if (!/\.m4a$/i.test(file.name.trim())) {
       throw new Error('Chỉ chấp nhận tệp âm thanh định dạng .m4a');
     }
@@ -169,10 +175,13 @@ export function useMusicTracks() {
     }
 
     const buffer = await file.arrayBuffer();
+    throwIfAborted(signal);
+
     const [parsedMeta, fileHash] = await Promise.all([
       Promise.resolve(parseM4aMetadata(buffer)),
       computeM4aFileHash(buffer),
     ]);
+    throwIfAborted(signal);
 
     const cleanTitle = (title.trim() || parsedMeta.title || file.name.replace(/\.m4a$/i, '')).slice(0, 160);
     const cleanArtist = (artist.trim() || parsedMeta.artist || 'Nhạc thư giãn').slice(0, 120);
@@ -195,15 +204,19 @@ export function useMusicTracks() {
 
     // Check Firestore before uploading cover or chunks to block duplicate tracks
     if (fileHash) {
-      const existingById = await getDoc(doc(db, 'global_music', trackId));
+      const existingById = await runAbortableWithTimeout(
+        () => getDoc(doc(db, 'global_music', trackId)),
+        { signal, timeoutMs: 12_000 }
+      );
       if (existingById.exists()) {
         const existingTitle = existingById.data()?.title || cleanTitle;
         throw new Error(`Bài nhạc "${existingTitle}" đã có trong danh sách phát (trùng file nhạc).`);
       }
     }
 
-    const serverSnap = await getDocs(
-      query(collection(db, 'global_music'), orderBy('createdAt', 'desc'), limit(200))
+    const serverSnap = await runAbortableWithTimeout(
+      () => getDocs(query(collection(db, 'global_music'), orderBy('createdAt', 'desc'), limit(200))),
+      { signal, timeoutMs: 15_000 }
     );
     const serverTracks: MusicTrack[] = [];
     serverSnap.forEach((docSnap) => {
@@ -230,8 +243,11 @@ export function useMusicTracks() {
       buffer,
       uid: currentUser.uid,
       cover: parsedMeta.cover,
+      signal,
       onProgress,
     });
+
+    throwIfAborted(signal);
 
     const newTrack: MusicTrack = removeUndefined({
       id: trackId,
@@ -252,9 +268,16 @@ export function useMusicTracks() {
     });
 
     try {
-      await setDoc(doc(db, 'global_music', trackId), newTrack);
+      await runAbortableWithTimeout(
+        () => setDoc(doc(db, 'global_music', trackId), newTrack),
+        { signal, timeoutMs: 20_000 }
+      );
       return newTrack;
     } catch (err) {
+      if (isUploadAbortedError(err)) {
+        await deleteCloudMusicData(newTrack).catch(() => {});
+        throw err;
+      }
       const winnerSnap = fileHash
         ? await getDoc(doc(db, 'global_music', trackId)).catch(() => null)
         : null;

@@ -23,6 +23,7 @@ import {
   computeM4aFileHash,
   findDuplicateMusicTrack,
   getCachedAudioUrlSync,
+  isUploadAbortedError,
   resolveCloudCoverUrl,
   resolveCloudMusicAudioUrl,
   isLegacyServerUrl,
@@ -184,6 +185,7 @@ export default function MusicPlayerView({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [duplicateMatch, setDuplicateMatch] = useState<DuplicateTrackMatch | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   // Admin delete state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -195,6 +197,12 @@ export default function MusicPlayerView({
       setDismissedAwayDock(false);
     }
   }, [isActive, isPlaying, isLoadingAudio]);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -579,9 +587,20 @@ export default function MusicPlayerView({
     }
   };
 
+  const handleCancelUpload = useCallback(() => {
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+      uploadAbortRef.current = null;
+    }
+    setIsUploading(false);
+    setUploadProgress(0);
+    setDuplicateMatch(null);
+    setIsUploadOpen(false);
+  }, []);
+
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin) return;
+    if (!isAdmin || isUploading) return;
     if (!selectedFile) {
       notify.error('Vui lòng chọn một file nhạc .m4a.');
       return;
@@ -595,8 +614,10 @@ export default function MusicPlayerView({
       return;
     }
 
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setIsUploading(true);
-    setUploadProgress(0);
+    setUploadProgress(1);
     try {
       const created = await uploadM4aTrack({
         file: selectedFile,
@@ -604,6 +625,7 @@ export default function MusicPlayerView({
         artist: uploadArtist || 'Nhạc thư giãn',
         album: uploadAlbum,
         durationSec: detectedDuration,
+        signal: controller.signal,
         onProgress: setUploadProgress,
       });
       notify.success(`Đã đồng bộ "${created.title}" lên Đám mây thành công!`);
@@ -621,8 +643,15 @@ export default function MusicPlayerView({
       setIsUploadOpen(false);
       setCurrentTrackId(created.id);
     } catch (err: any) {
-      notify.error(err?.message || 'Không thể tải nhạc lên.');
+      if (isUploadAbortedError(err)) {
+        notify.info('Đã hủy tải nhạc lên.');
+      } else {
+        notify.error(err?.message || 'Không thể tải nhạc lên.');
+      }
     } finally {
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+      }
       setIsUploading(false);
       setUploadProgress(0);
     }
@@ -687,25 +716,31 @@ export default function MusicPlayerView({
           <div
             onDragOver={(e) => {
               e.preventDefault();
-              setIsDragging(true);
+              if (!isUploading) setIsDragging(true);
             }}
             onDragLeave={() => setIsDragging(false)}
             onDrop={(e) => {
               e.preventDefault();
               setIsDragging(false);
+              if (isUploading) return;
               const file = e.dataTransfer.files?.[0] || null;
               handleChooseFile(file);
             }}
-            onClick={() => fileInputRef.current?.click()}
-            className={`border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition-colors ${
-              isDragging
-                ? 'border-theme-accent bg-theme-accent/10'
-                : 'border-theme-subtle bg-theme-base-alt/50 hover:border-theme-accent/60 hover:bg-theme-hover'
+            onClick={() => {
+              if (!isUploading) fileInputRef.current?.click();
+            }}
+            className={`border-2 border-dashed rounded-xl p-5 text-center transition-colors ${
+              isUploading
+                ? 'border-theme-subtle bg-theme-base-alt/30 opacity-80 cursor-not-allowed'
+                : isDragging
+                  ? 'border-theme-accent bg-theme-accent/10 cursor-pointer'
+                  : 'border-theme-subtle bg-theme-base-alt/50 hover:border-theme-accent/60 hover:bg-theme-hover cursor-pointer'
             }`}
           >
             <input
               ref={fileInputRef}
               type="file"
+              disabled={isUploading}
               accept=".m4a,audio/mp4,audio/x-m4a,audio/m4a"
               className="hidden"
               onChange={(e) => handleChooseFile(e.target.files?.[0] || null)}
@@ -798,16 +833,31 @@ export default function MusicPlayerView({
             </div>
           )}
 
+          {isUploading && (
+            <div className="space-y-1.5">
+              <div className="h-2 w-full rounded-full bg-theme-base-alt overflow-hidden">
+                <div
+                  className="h-full bg-theme-accent transition-all duration-200 rounded-full"
+                  style={{ width: `${Math.max(2, uploadProgress)}%` }}
+                />
+              </div>
+              <p className="text-xs text-theme-muted tabular-nums text-right">
+                Đang đồng bộ lên Đám mây ({uploadProgress}%) — có thể bấm Hủy tải lên bất cứ lúc nào
+              </p>
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-2.5 pt-1">
             <button
               type="button"
-              onClick={() => {
-                setDuplicateMatch(null);
-                setIsUploadOpen(false);
-              }}
-              className="min-h-[44px] px-4 rounded-xl border border-theme-subtle text-sm font-medium text-theme-primary hover:bg-theme-hover cursor-pointer"
+              onClick={handleCancelUpload}
+              className={`min-h-[44px] px-4 rounded-xl border text-sm font-medium cursor-pointer transition-colors ${
+                isUploading
+                  ? 'border-red-500/40 text-red-500 hover:bg-red-500/10'
+                  : 'border-theme-subtle text-theme-primary hover:bg-theme-hover'
+              }`}
             >
-              Hủy
+              {isUploading ? 'Hủy tải lên' : 'Hủy'}
             </button>
             <button
               type="submit"
@@ -881,7 +931,13 @@ export default function MusicPlayerView({
               {isAdmin && (
                 <button
                   type="button"
-                  onClick={() => setIsUploadOpen((prev) => !prev)}
+                  onClick={() => {
+                    if (isUploadOpen) {
+                      handleCancelUpload();
+                    } else {
+                      setIsUploadOpen(true);
+                    }
+                  }}
                   aria-label={isUploadOpen ? 'Đóng tải lên' : 'Tải nhạc .m4a lên'}
                   title={isUploadOpen ? 'Đóng tải lên' : 'Tải nhạc .m4a lên'}
                   className="w-[44px] h-[44px] min-h-[44px] min-w-[44px] rounded-xl bg-theme-accent text-theme-inverted flex items-center justify-center shadow-xs hover:opacity-95 transition-opacity cursor-pointer shrink-0"
