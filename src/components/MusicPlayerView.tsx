@@ -593,7 +593,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   const effectiveDuration = duration > 0 ? duration : currentTrack?.durationSec || 0;
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-3 sm:px-5 py-4 sm:py-6 flex-1 flex flex-col gap-5">
+    <div className="w-full max-w-6xl mx-auto px-3 sm:px-5 pt-4 sm:pt-6 pb-40 md:pb-32 flex-1 flex flex-col gap-5">
       <audio
         ref={audioRef}
         preload="metadata"
@@ -612,21 +612,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
           }
         }}
       />
-
-      {/* Admin Upload Action */}
-      {isAdmin && (
-        <div className="flex items-center justify-end">
-          <button
-            type="button"
-            onClick={() => setIsUploadOpen((prev) => !prev)}
-            aria-label={isUploadOpen ? 'Đóng tải lên' : 'Tải nhạc .m4a lên'}
-            title={isUploadOpen ? 'Đóng tải lên' : 'Tải nhạc .m4a lên'}
-            className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl bg-theme-accent text-theme-inverted flex items-center justify-center shadow-xs hover:opacity-95 transition-opacity cursor-pointer shrink-0"
-          >
-            {isUploadOpen ? <X className="w-5 h-5" /> : <Upload className="w-5 h-5" />}
-          </button>
-        </div>
-      )}
 
       {/* Admin Upload Drawer */}
       {isAdmin && isUploadOpen && (
@@ -769,80 +754,24 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
         </form>
       )}
 
-      {/* Main 2-Column Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Deck: Sticky Balanced Turntable Stage with PrettyPantherPlayer */}
-        <section
-          aria-label="Trình phát nhạc thư giãn"
-          className="lg:col-span-5 lg:sticky lg:top-24 relative bg-theme-panel border border-theme-subtle rounded-3xl shadow-sm min-h-[270px] sm:min-h-[300px] pt-14 pb-8 px-6 sm:px-8 flex flex-col items-center justify-center"
-        >
-          {currentTrack && resolvedCovers[currentTrack.id] && !brokenCoverIds[currentTrack.id] && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-3xl overflow-hidden"
-            >
-              <div
-                className="w-full h-full opacity-[0.12] blur-3xl scale-110 transition-opacity duration-500"
-                style={{
-                  backgroundImage: `url("${resolvedCovers[currentTrack.id]}")`,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center',
-                }}
-              />
+      {/* Full-Width Interactive Playlist */}
+      <section
+        ref={playlistSectionRef}
+        aria-label="Danh sách bài nhạc"
+        className="w-full bg-theme-panel border border-theme-subtle rounded-3xl p-4 sm:p-6 shadow-sm flex flex-col gap-4"
+      >
+        {/* Header + View Switch + Admin Upload Button */}
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-base sm:text-lg font-bold text-theme-primary">Danh sách phát</h2>
+              <span className="text-xs sm:text-sm text-theme-muted tabular-nums">
+                · {tracks.length} bài nhạc
+              </span>
             </div>
-          )}
 
-          <div className="relative z-10 flex flex-col items-center">
-            <PrettyPantherPlayer
-              title={currentTrack ? currentTrack.title : 'Chưa có bài nhạc'}
-              artist={
-                currentTrack
-                  ? currentTrack.album
-                    ? `${currentTrack.artist} · ${currentTrack.album}`
-                    : currentTrack.artist
-                  : 'Chọn bài nhạc .m4a'
-              }
-              coverSrc={
-                currentTrack && !brokenCoverIds[currentTrack.id]
-                  ? resolvedCovers[currentTrack.id]
-                  : undefined
-              }
-              currentTime={currentTime}
-              duration={effectiveDuration}
-              isPlaying={isPlaying}
-              isShuffle={isShuffle}
-              hasTrack={Boolean(currentTrack)}
-              isLoadingAudio={isLoadingAudio}
-              audioLoadProgress={audioLoadProgress}
-              onTogglePlay={handleTogglePlay}
-              onPrev={handlePrev}
-              onNext={() => handleNext(false)}
-              onToggleShuffle={() => setIsShuffle((prev) => !prev)}
-              onSeek={handleSeek}
-              onFocusPlaylist={() =>
-                playlistSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-              }
-            />
-          </div>
-        </section>
-
-        {/* Right Panel: Cover-Forward Interactive Playlist */}
-        <section
-          ref={playlistSectionRef}
-          aria-label="Danh sách bài nhạc"
-          className="lg:col-span-7 bg-theme-panel border border-theme-subtle rounded-3xl p-4 sm:p-6 shadow-sm flex flex-col gap-4"
-        >
-          {/* Header + Search + View Switch */}
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-baseline gap-2">
-                <h2 className="text-base sm:text-lg font-bold text-theme-primary">Danh sách phát</h2>
-                <span className="text-xs sm:text-sm text-theme-muted tabular-nums">
-                  · {tracks.length} bài nhạc
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-theme-base-alt border border-theme-subtle shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-theme-base-alt border border-theme-subtle">
                 <button
                   type="button"
                   onClick={() => setPlaylistViewMode('list')}
@@ -870,7 +799,20 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                   <span>Bìa album</span>
                 </button>
               </div>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setIsUploadOpen((prev) => !prev)}
+                  aria-label={isUploadOpen ? 'Đóng tải lên' : 'Tải nhạc .m4a lên'}
+                  title={isUploadOpen ? 'Đóng tải lên' : 'Tải nhạc .m4a lên'}
+                  className="w-[44px] h-[44px] min-h-[44px] min-w-[44px] rounded-xl bg-theme-accent text-theme-inverted flex items-center justify-center shadow-xs hover:opacity-95 transition-opacity cursor-pointer shrink-0"
+                >
+                  {isUploadOpen ? <X className="w-5 h-5" /> : <Upload className="w-5 h-5" />}
+                </button>
+              )}
             </div>
+          </div>
 
             <div className="relative w-full">
               <Search className="w-4 h-4 text-theme-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1140,7 +1082,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
             </div>
           ) : (
             /* GRID MODE: Album Cover Showcase Cards with crisp scrim & hover zoom Play button */
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 max-h-[62vh] overflow-y-auto custom-scrollbar p-1 -m-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 p-1 -m-1">
               {filteredTracks.map((track) => {
                 const isActive = currentTrack?.id === track.id;
                 const coverSrc = resolvedCovers[track.id];
@@ -1278,7 +1220,42 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
               })}
             </div>
           )}
-        </section>
+      </section>
+
+      {/* Compact Floating Corner Vinyl Dock */}
+      <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-4 sm:right-6 z-40 flex flex-col items-end pointer-events-none">
+        <div className="pointer-events-auto">
+          <PrettyPantherPlayer
+            title={currentTrack ? currentTrack.title : 'Chưa có bài nhạc'}
+            artist={
+              currentTrack
+                ? currentTrack.album
+                  ? `${currentTrack.artist} · ${currentTrack.album}`
+                  : currentTrack.artist
+                : 'Chọn bài nhạc .m4a'
+            }
+            coverSrc={
+              currentTrack && !brokenCoverIds[currentTrack.id]
+                ? resolvedCovers[currentTrack.id]
+                : undefined
+            }
+            currentTime={currentTime}
+            duration={effectiveDuration}
+            isPlaying={isPlaying}
+            isShuffle={isShuffle}
+            hasTrack={Boolean(currentTrack)}
+            isLoadingAudio={isLoadingAudio}
+            audioLoadProgress={audioLoadProgress}
+            onTogglePlay={handleTogglePlay}
+            onPrev={handlePrev}
+            onNext={() => handleNext(false)}
+            onToggleShuffle={() => setIsShuffle((prev) => !prev)}
+            onSeek={handleSeek}
+            onFocusPlaylist={() =>
+              playlistSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+          />
+        </div>
       </div>
     </div>
   );

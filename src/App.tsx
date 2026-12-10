@@ -260,6 +260,9 @@ export default function App() {
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const [isAccountDropdownOpen, setIsAccountDropdownOpen] = useState(false);
   const accountDropdownRef = useRef<HTMLDivElement>(null);
+  const [isWideDesktop, setIsWideDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1420px)').matches : true
+  );
   const [isXlDesktop, setIsXlDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1280px)').matches : true
   );
@@ -268,16 +271,20 @@ export default function App() {
   );
 
   useEffect(() => {
+    const wideQuery = window.matchMedia('(min-width: 1420px)');
     const xlQuery = window.matchMedia('(min-width: 1280px)');
     const lgQuery = window.matchMedia('(min-width: 1024px)');
     const syncMedia = () => {
+      setIsWideDesktop(wideQuery.matches);
       setIsXlDesktop(xlQuery.matches);
       setIsLgDesktop(lgQuery.matches);
     };
     syncMedia();
+    wideQuery.addEventListener('change', syncMedia);
     xlQuery.addEventListener('change', syncMedia);
     lgQuery.addEventListener('change', syncMedia);
     return () => {
+      wideQuery.removeEventListener('change', syncMedia);
       xlQuery.removeEventListener('change', syncMedia);
       lgQuery.removeEventListener('change', syncMedia);
     };
@@ -664,7 +671,8 @@ export default function App() {
   ], [primaryNavItems, secondaryNavItems]);
   const pillNavItems = useMemo<PillNavItem[]>(() => {
     const source = isXlDesktop ? [...primaryNavItems, ...secondaryNavItems] : primaryNavItems;
-    const showIcons = isXlDesktop || isLgDesktop;
+    // With 9 items inline on 1280-1419px, omit inline icons to prevent horizontal overflow
+    const showIcons = isXlDesktop ? isWideDesktop : isLgDesktop;
     return source.map((item) => ({
       id: item.id,
       domId: `nav-item-${item.id}`,
@@ -672,7 +680,7 @@ export default function App() {
       icon: showIcons ? <item.icon className="w-3.5 h-3.5 shrink-0" /> : undefined,
       ariaLabel: item.label,
     }));
-  }, [primaryNavItems, secondaryNavItems, isXlDesktop, isLgDesktop]);
+  }, [primaryNavItems, secondaryNavItems, isWideDesktop, isXlDesktop, isLgDesktop]);
 
   if (authLoading || !isLoaded || !isStatsLoaded) return <div className="min-h-screen-ios bg-theme-base-alt flex items-center justify-center font-sans"><div className="w-8 h-8 border-4 border-theme-subtle border-t-theme-accent rounded-full animate-spin"></div></div>;
 
@@ -860,7 +868,7 @@ export default function App() {
     <div className="min-h-screen-ios bg-theme-base-alt text-theme-primary font-sans flex flex-col overflow-x-clip">
       {/* Header / Nav */}
       <header id="app-header" className="bg-theme-panel/95 backdrop-blur-md border-b border-theme-subtle sticky top-0 z-30 pt-safe pl-safe pr-safe">
-        <div id="app-header-container" className="max-w-7xl mx-auto px-3 sm:px-5 h-[56px] md:h-[68px] flex items-center justify-between gap-2.5 md:gap-4">
+        <div id="app-header-container" className="max-w-[1440px] mx-auto px-3 sm:px-5 h-[56px] md:h-[68px] flex items-center justify-between gap-2.5 md:gap-4">
           {/* Zone 1: Brand Pill Capsule / Active View Title on Mobile */}
           <button
             id="app-header-logo"
@@ -1423,7 +1431,9 @@ export default function App() {
                           key={item.id}
                           type="button"
                           onClick={() => handleNavigate(item.id)}
-                          className={`min-h-[54px] px-3.5 py-2.5 rounded-2xl border text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                          className={`${
+                            item.id === 'music' ? 'col-span-2 ' : ''
+                          }min-h-[54px] px-3.5 py-2.5 rounded-2xl border text-left flex items-center gap-3 transition-colors cursor-pointer ${
                             active
                               ? 'bg-theme-accent text-theme-inverted border-theme-accent shadow-xs'
                               : 'bg-theme-base-alt/60 text-theme-primary border-theme-subtle hover:bg-theme-hover'

@@ -165,18 +165,26 @@ export default function PrettyPantherPlayer({
       {/* From Uiverse.io by hoshikawamaki */}
       <div className="flex flex-col items-center group/he select-none text-zinc-900">
         <div className="relative z-0 h-16 -mb-2 transition-all duration-200 group-hover/he:h-0">
-          <VinylDisc
-            size={128}
-            coverSrc={activeCover}
-            onImageError={() => setCoverBroken(true)}
-            className="duration-500 border-4 rounded-full overflow-hidden shadow-md border-zinc-400 border-spacing-5 animate-[spin_3s_linear_infinite] transition-all"
-          />
+          <div
+            className="duration-500 animate-[spin_3s_linear_infinite] transition-all"
+            style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
+          >
+            <VinylDisc
+              size={128}
+              coverSrc={activeCover}
+              onImageError={() => setCoverBroken(true)}
+              className="border-4 rounded-full overflow-hidden shadow-md border-zinc-400 border-spacing-5"
+            />
+          </div>
           <div className="absolute z-10 w-8 h-8 bg-white border-4 rounded-full shadow-sm border-zinc-400 top-12 left-12" />
         </div>
 
         <div className="z-30 flex flex-col w-40 h-20 transition-all duration-300 bg-white shadow-md group-hover/he:h-40 group-hover/he:w-72 rounded-2xl shadow-zinc-400">
           <div className="flex flex-row w-full h-0 group-hover/he:h-20">
-            <div className="relative flex items-center justify-center w-24 h-24 shrink-0 group-hover/he:-top-6 group-hover/he:-left-4 opacity-0 group-hover/he:animate-[spin_3s_linear_infinite] group-hover/he:opacity-100 transition-all duration-100">
+            <div
+              className="relative flex items-center justify-center w-24 h-24 shrink-0 group-hover/he:-top-6 group-hover/he:-left-4 opacity-0 group-hover/he:animate-[spin_3s_linear_infinite] group-hover/he:opacity-100 transition-all duration-100"
+              style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
+            >
               <VinylDisc
                 size={96}
                 coverSrc={activeCover}
