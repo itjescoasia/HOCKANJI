@@ -66,6 +66,7 @@
         "filename": { "type": "string" },
         "coverUrl": { "type": "string" },
         "coverFilename": { "type": "string" },
+        "chunkCount": { "type": "number" },
         "durationSec": { "type": "number" },
         "fileSize": { "type": "number" },
         "uploadedByUid": { "type": "string" },
@@ -73,6 +74,31 @@
         "createdAt": { "type": "number" }
       },
       "required": ["id", "title", "artist", "audioUrl", "filename", "uploadedByUid", "createdAt"]
+    },
+    "MusicCover": {
+      "title": "MusicCover",
+      "description": "Embedded album cover image for a music track",
+      "type": "object",
+      "properties": {
+        "trackId": { "type": "string" },
+        "data": { "type": "string" },
+        "uploadedByUid": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["trackId", "data", "uploadedByUid", "createdAt"]
+    },
+    "MusicChunk": {
+      "title": "MusicChunk",
+      "description": "Binary base64 chunk of a .m4a music track stored in Firestore for static host playback",
+      "type": "object",
+      "properties": {
+        "trackId": { "type": "string" },
+        "index": { "type": "number" },
+        "data": { "type": "string" },
+        "uploadedByUid": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["trackId", "index", "data", "uploadedByUid", "createdAt"]
     }
   },
   "firestore": {
@@ -99,6 +125,14 @@
     "/global_music/{trackId}": {
       "schema": "MusicTrack",
       "description": "Shared relaxation .m4a music playlist managed by admin"
+    },
+    "/global_music_covers/{trackId}": {
+      "schema": "MusicCover",
+      "description": "Album cover artwork data URLs for shared music tracks"
+    },
+    "/global_music_chunks/{chunkId}": {
+      "schema": "MusicChunk",
+      "description": "Chunked .m4a audio payloads for cross-host static playback"
     }
   }
 }

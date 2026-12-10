@@ -162,6 +162,7 @@ export interface MusicTrack {
   filename: string;
   coverUrl?: string;
   coverFilename?: string;
+  chunkCount?: number;
   durationSec?: number;
   fileSize?: number;
   uploadedByUid: string;

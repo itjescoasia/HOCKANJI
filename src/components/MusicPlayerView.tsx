@@ -22,18 +22,28 @@ import {
   Disc3,
   Disc,
   User,
+  LayoutList,
+  LayoutGrid,
 } from 'lucide-react';
 import { MusicTrack } from '../types';
 import { useMusicTracks } from '../hooks/useMusicTracks';
-import { getApiEndpoint } from '../utils/playTTS';
 import { notify } from '../utils/feedback';
 import { parseM4aMetadata } from '../utils/m4aMetadata';
+import {
+  MAX_CLOUD_MUSIC_BYTES,
+  resolveCloudCoverUrl,
+  resolveCloudMusicAudioUrl,
+  isLegacyServerUrl,
+  isStaticExternalHost,
+  hasCustomBackend,
+} from '../utils/cloudMusicStore';
 
 interface MusicPlayerViewProps {
   isAdmin: boolean;
 }
 
 type RepeatMode = 'off' | 'all' | 'one';
+type PlaylistViewMode = 'list' | 'grid';
 
 const BREAK_TIMER_OPTIONS = [
   { label: 'Không hẹn giờ', minutes: 0 },
@@ -88,6 +98,66 @@ function probeM4aDuration(file: File): Promise<number | undefined> {
   });
 }
 
+function EqualizerBars({
+  playing,
+  tone = 'accent',
+  compact = false,
+}: {
+  playing: boolean;
+  tone?: 'accent' | 'light';
+  compact?: boolean;
+}) {
+  const barBg = tone === 'light' ? 'bg-white' : 'bg-theme-accent';
+  const heightClass = compact ? 'h-3.5' : 'h-4';
+  const delays = ['0ms', '180ms', '90ms', '260ms'];
+
+  return (
+    <span
+      className={`inline-flex items-end gap-[2.5px] ${heightClass} shrink-0`}
+      aria-hidden="true"
+    >
+      {delays.map((delay, idx) => (
+        <span
+          key={idx}
+          className={`w-[2.5px] h-full rounded-full ${barBg} ${
+            playing ? 'music-eq-bar' : 'music-eq-bar-paused'
+          }`}
+          style={playing ? { animationDelay: delay } : undefined}
+        />
+      ))}
+    </span>
+  );
+}
+
+function FallbackArtwork({
+  title,
+  size = 'md',
+}: {
+  title?: string;
+  size?: 'sm' | 'md' | 'lg';
+}) {
+  const iconSize =
+    size === 'lg' ? 'w-14 h-14' : size === 'md' ? 'w-6 h-6' : 'w-4 h-4';
+
+  return (
+    <div
+      className="w-full h-full flex items-center justify-center relative overflow-hidden bg-theme-base-alt"
+      aria-label={title ? `Đĩa nhạc ${title}` : 'Ảnh bìa mặc định'}
+    >
+      <div
+        className="absolute inset-0 opacity-45"
+        style={{
+          background:
+            'radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 65%), radial-gradient(circle at 80% 80%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%)',
+        }}
+      />
+      <div className="relative flex items-center justify-center w-[72%] h-[72%] rounded-full border border-theme-strong/35 bg-theme-panel/70 shadow-inner">
+        <Disc3 className={`${iconSize} text-theme-accent`} />
+      </div>
+    </div>
+  );
+}
+
 export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   const { tracks, isLoaded, uploadM4aTrack, updateTrack, deleteTrack } = useMusicTracks();
 
@@ -103,6 +173,15 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('all');
   const [isShuffle, setIsShuffle] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [playlistViewMode, setPlaylistViewMode] = useState<PlaylistViewMode>('list');
+  const [brokenCoverIds, setBrokenCoverIds] = useState<Record<string, boolean>>({});
+  const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+  const [audioLoadProgress, setAudioLoadProgress] = useState(0);
+
+  const activeLoadSeqRef = useRef(0);
+  const loadedTrackIdRef = useRef<string | null>(null);
+  const shouldAutoPlayRef = useRef(false);
 
   // Break sleep timer
   const [timerMinutes, setTimerMinutes] = useState(0);
@@ -118,6 +197,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   const [uploadAlbum, setUploadAlbum] = useState('');
   const [uploadNote, setUploadNote] = useState('');
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
   // Admin inline edit & delete state
@@ -130,7 +210,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Revoke object URL whenever preview changes or component unmounts
   useEffect(() => {
     return () => {
       if (coverPreviewUrl) {
@@ -138,6 +217,33 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
       }
     };
   }, [coverPreviewUrl]);
+
+  const markCoverBroken = useCallback((trackId: string) => {
+    setBrokenCoverIds((prev) => (prev[trackId] ? prev : { ...prev, [trackId]: true }));
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const pending = tracks.filter(
+      (t) => t.coverUrl && !resolvedCovers[t.id] && !brokenCoverIds[t.id]
+    );
+    if (pending.length === 0) return;
+
+    Promise.all(
+      pending.map(async (track) => {
+        const url = await resolveCloudCoverUrl(track);
+        if (!cancelled && url) {
+          setResolvedCovers((prev) =>
+            prev[track.id] === url ? prev : { ...prev, [track.id]: url }
+          );
+        }
+      })
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tracks, resolvedCovers, brokenCoverIds]);
 
   const filteredTracks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -201,28 +307,92 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     setTimerRemainingSec(mins > 0 ? mins * 60 : 0);
   };
 
-  const playTrackById = useCallback((trackId: string, autoPlay = true) => {
-    setCurrentTrackId(trackId);
-    setCurrentTime(0);
-    setIsPlaying(autoPlay);
+  const loadTrackIntoAudio = useCallback(async (track: MusicTrack, autoPlay: boolean) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const seq = ++activeLoadSeqRef.current;
+    setIsLoadingAudio(true);
+    setAudioLoadProgress(0);
+
+    try {
+      const resolvedUrl = await resolveCloudMusicAudioUrl(track, (pct) => {
+        if (activeLoadSeqRef.current === seq) {
+          setAudioLoadProgress(pct);
+        }
+      });
+
+      if (activeLoadSeqRef.current !== seq) return;
+
+      if (
+        audio.getAttribute('data-track-id') !== track.id ||
+        audio.getAttribute('data-resolved-url') !== resolvedUrl
+      ) {
+        audio.setAttribute('data-track-id', track.id);
+        audio.setAttribute('data-resolved-url', resolvedUrl);
+        audio.src = resolvedUrl;
+        audio.load();
+      }
+
+      loadedTrackIdRef.current = track.id;
+      setIsLoadingAudio(false);
+
+      if (autoPlay) {
+        try {
+          await audio.play();
+          if (activeLoadSeqRef.current === seq) {
+            setIsPlaying(true);
+          }
+        } catch (playErr) {
+          console.warn('[Music] Auto-play deferred by browser:', playErr);
+          if (activeLoadSeqRef.current === seq) {
+            setIsPlaying(false);
+          }
+        }
+      }
+    } catch (err: any) {
+      if (activeLoadSeqRef.current !== seq) return;
+      setIsLoadingAudio(false);
+      setIsPlaying(false);
+      loadedTrackIdRef.current = null;
+      audio.removeAttribute('src');
+      audio.removeAttribute('data-track-id');
+      audio.removeAttribute('data-resolved-url');
+      notify.error(err?.message || 'Không thể phát bài nhạc này.');
+    }
   }, []);
 
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !currentTrack) return;
-
-    const targetSrc = getApiEndpoint(currentTrack.audioUrl);
-    if (audio.getAttribute('data-track-id') !== currentTrack.id) {
-      audio.setAttribute('data-track-id', currentTrack.id);
-      audio.src = targetSrc;
-      audio.load();
-      if (isPlaying) {
-        audio.play().catch(() => {
-          setIsPlaying(false);
-        });
+  const playTrackById = useCallback(
+    (trackId: string, autoPlay = true) => {
+      shouldAutoPlayRef.current = autoPlay;
+      setCurrentTime(0);
+      if (currentTrackId === trackId) {
+        const target = tracks.find((t) => t.id === trackId);
+        if (target) {
+          shouldAutoPlayRef.current = false;
+          loadTrackIntoAudio(target, autoPlay);
+        }
+        return;
       }
+      setCurrentTrackId(trackId);
+      setIsPlaying(autoPlay);
+    },
+    [currentTrackId, tracks, loadTrackIntoAudio]
+  );
+
+  useEffect(() => {
+    if (!currentTrack) {
+      loadedTrackIdRef.current = null;
+      setIsLoadingAudio(false);
+      return;
     }
-  }, [currentTrack, isPlaying]);
+
+    if (loadedTrackIdRef.current !== currentTrack.id) {
+      const autoPlay = shouldAutoPlayRef.current;
+      shouldAutoPlayRef.current = false;
+      loadTrackIntoAudio(currentTrack, autoPlay);
+    }
+  }, [currentTrack, loadTrackIntoAudio]);
 
   const handleTogglePlay = useCallback(async () => {
     const audio = audioRef.current;
@@ -231,17 +401,23 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     if (isPlaying) {
       audio.pause();
       setIsPlaying(false);
-    } else {
-      try {
-        await audio.play();
-        setIsPlaying(true);
-      } catch (err) {
-        console.warn('[Music] Play failed:', err);
-        setIsPlaying(false);
-        notify.error('Không thể phát bài nhạc này. Vui lòng thử lại.');
-      }
+      return;
     }
-  }, [currentTrack, isPlaying]);
+
+    if (loadedTrackIdRef.current !== currentTrack.id || !audio.getAttribute('src')) {
+      await loadTrackIntoAudio(currentTrack, true);
+      return;
+    }
+
+    try {
+      await audio.play();
+      setIsPlaying(true);
+    } catch (err) {
+      console.warn('[Music] Play failed:', err);
+      setIsPlaying(false);
+      notify.error('Không thể phát bài nhạc này. Vui lòng thử lại.');
+    }
+  }, [currentTrack, isPlaying, loadTrackIntoAudio]);
 
   const handleNext = useCallback(
     (fromEnded = false) => {
@@ -301,7 +477,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     playTrackById(tracks[prevIdx].id, true);
   }, [tracks, currentTrack, isShuffle, playTrackById]);
 
-  // Sync Media Session API so iOS Lock Screen / Control Center / Browser displays cover art, artist & album
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     if (!currentTrack) {
@@ -309,9 +484,13 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
       return;
     }
 
-    const coverSrc = currentTrack.coverUrl
-      ? new URL(getApiEndpoint(currentTrack.coverUrl), window.location.origin).toString()
-      : undefined;
+    const rawCover = resolvedCovers[currentTrack.id];
+    const coverSrc =
+      rawCover && (rawCover.startsWith('https://') || rawCover.startsWith('data:'))
+        ? rawCover
+        : rawCover && rawCover.startsWith('/')
+          ? new URL(rawCover, window.location.origin).toString()
+          : undefined;
 
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -323,7 +502,9 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
               {
                 src: coverSrc,
                 sizes: '512x512',
-                type: currentTrack.coverUrl?.endsWith('.png') ? 'image/png' : 'image/jpeg',
+                type: coverSrc.startsWith('data:image/png') || coverSrc.endsWith('.png')
+                  ? 'image/png'
+                  : 'image/jpeg',
               },
             ]
           : [],
@@ -333,7 +514,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
       navigator.mediaSession.setActionHandler('previoustrack', () => handlePrev());
       navigator.mediaSession.setActionHandler('nexttrack', () => handleNext(false));
     } catch {}
-  }, [currentTrack, handleTogglePlay, handlePrev, handleNext]);
+  }, [currentTrack, resolvedCovers, handleTogglePlay, handlePrev, handleNext]);
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
     const nextTime = Number(e.target.value);
@@ -353,8 +534,8 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
       notify.error('Chỉ hỗ trợ file nhạc định dạng .m4a');
       return;
     }
-    if (file.size > 50 * 1024 * 1024) {
-      notify.error('File nhạc .m4a vượt quá dung lượng tối đa 50MB.');
+    if (file.size > MAX_CLOUD_MUSIC_BYTES) {
+      notify.error('File nhạc .m4a vượt quá dung lượng tối đa 35MB để lưu Đám mây.');
       return;
     }
 
@@ -404,6 +585,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     }
 
     setIsUploading(true);
+    setUploadProgress(0);
     try {
       const created = await uploadM4aTrack({
         file: selectedFile,
@@ -412,8 +594,9 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
         album: uploadAlbum,
         note: uploadNote,
         durationSec: detectedDuration,
+        onProgress: setUploadProgress,
       });
-      notify.success(`Đã tải lên "${created.title}" thành công!`);
+      notify.success(`Đã đồng bộ "${created.title}" lên Đám mây thành công!`);
       setSelectedFile(null);
       setDetectedDuration(undefined);
       if (coverPreviewUrl) {
@@ -431,6 +614,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
       notify.error(err?.message || 'Không thể tải nhạc lên.');
     } finally {
       setIsUploading(false);
+      setUploadProgress(0);
     }
   };
 
@@ -483,9 +667,13 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   const effectiveDuration = duration > 0 ? duration : currentTrack?.durationSec || 0;
   const progressPercent =
     effectiveDuration > 0 ? Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100)) : 0;
+  const currentCoverSrc = currentTrack ? resolvedCovers[currentTrack.id] : undefined;
+  const currentHasValidCover = Boolean(
+    currentTrack && currentCoverSrc && !brokenCoverIds[currentTrack.id]
+  );
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-3 sm:px-5 py-4 sm:py-6 flex-1 flex flex-col gap-5">
+    <div className="w-full max-w-7xl mx-auto px-3 sm:px-5 py-4 sm:py-6 flex-1 flex flex-col gap-5">
       <audio
         ref={audioRef}
         preload="metadata"
@@ -497,22 +685,22 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
         onEnded={() => handleNext(true)}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
-        onError={() => {
+        onError={(e) => {
           setIsPlaying(false);
-          if (currentTrack) {
-            notify.error('Không thể tải luồng âm thanh cho bài nhạc này.');
+          if (e.currentTarget.getAttribute('src') && currentTrack) {
+            notify.error('Không thể phát luồng âm thanh cho bài nhạc này.');
           }
         }}
       />
 
       {/* Page Heading */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-3.5 min-w-0">
           <div className="w-11 h-11 rounded-2xl bg-theme-accent/15 border border-theme-accent/30 text-theme-accent flex items-center justify-center shrink-0">
             <Headphones className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-2xl font-serif font-bold text-theme-primary leading-tight truncate">
+            <h1 className="text-lg sm:text-2xl font-serif font-bold text-theme-primary leading-tight truncate text-balance">
               Góc nghe nhạc thư giãn
             </h1>
             <p className="text-xs sm:text-sm text-theme-muted mt-0.5">
@@ -525,7 +713,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
           <button
             type="button"
             onClick={() => setIsUploadOpen((prev) => !prev)}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-theme-accent text-theme-inverted font-semibold text-sm flex items-center gap-2 shadow-xs hover:opacity-95 transition-opacity cursor-pointer shrink-0"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-theme-accent text-theme-inverted font-semibold text-sm flex items-center gap-2 shadow-xs hover:opacity-95 transition-opacity cursor-pointer shrink-0 whitespace-nowrap"
           >
             {isUploadOpen ? <X className="w-4 h-4 shrink-0" /> : <Plus className="w-4 h-4 shrink-0" />}
             <span>{isUploadOpen ? 'Đóng tải lên' : 'Tải nhạc .m4a lên'}</span>
@@ -533,17 +721,15 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
         )}
       </div>
 
-      {/* Admin Upload Drawer (Only rendered for Admins) */}
+      {/* Admin Upload Drawer */}
       {isAdmin && isUploadOpen && (
         <form
           onSubmit={handleUploadSubmit}
-          className="bg-theme-panel border border-theme-subtle rounded-2xl p-4 sm:p-5 shadow-sm space-y-4"
+          className="bg-theme-panel border border-theme-subtle rounded-2xl p-4 sm:p-5 shadow-sm space-y-4 animate-in fade-in"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-bold text-theme-primary">
-              <Upload className="w-4 h-4 text-theme-accent" />
-              <span>Tải lên file nhạc Apple .m4a (tự động đọc ảnh bìa, ca sĩ &amp; album)</span>
-            </div>
+          <div className="flex items-center gap-2 text-sm font-bold text-theme-primary">
+            <Upload className="w-4 h-4 text-theme-accent shrink-0" />
+            <span>Tải lên file nhạc Apple .m4a (tự động đọc ảnh bìa, ca sĩ &amp; album)</span>
           </div>
 
           <div
@@ -578,11 +764,12 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                   <img
                     src={coverPreviewUrl}
                     alt="Ảnh bìa album"
+                    referrerPolicy="no-referrer"
                     className="w-20 h-20 rounded-xl object-cover border border-theme-strong shadow-sm shrink-0"
                   />
                 ) : (
-                  <div className="w-20 h-20 rounded-xl bg-theme-panel border border-theme-subtle flex items-center justify-center shrink-0">
-                    <Music className="w-8 h-8 text-theme-accent" />
+                  <div className="w-20 h-20 rounded-xl overflow-hidden border border-theme-subtle shrink-0">
+                    <FallbackArtwork size="md" />
                   </div>
                 )}
                 <div className="space-y-1 text-center sm:text-left min-w-0">
@@ -601,7 +788,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                   Bấm để chọn hoặc kéo thả file nhạc <span className="font-bold text-theme-accent">.m4a</span> vào đây
                 </p>
                 <p className="text-xs text-theme-muted">
-                  Hệ thống sẽ tự trích xuất ảnh bìa, tên bài, ca sĩ và tên album có sẵn trong tệp .m4a
+                  Tự động trích xuất ảnh bìa, ca sĩ, album và đồng bộ trực tiếp lên Đám mây (tối đa 35MB/bài) để phát ổn định trên mọi tên miền
                 </p>
               </div>
             )}
@@ -672,7 +859,9 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
               {isUploading ? (
                 <>
                   <span className="w-4 h-4 border-2 border-theme-inverted/40 border-t-theme-inverted rounded-full animate-spin" />
-                  <span>Đang tải lên...</span>
+                  <span className="tabular-nums">
+                    {uploadProgress > 0 ? `Đang tải lên (${uploadProgress}%)...` : 'Đang xử lý...'}
+                  </span>
                 </>
               ) : (
                 <>
@@ -687,50 +876,88 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
 
       {/* Main 2-Column Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Deck: Now Playing Player */}
+        {/* Left Deck: Vinyl + Album Artwork Stage */}
         <section
           aria-label="Trình phát nhạc thư giãn"
-          className="lg:col-span-5 bg-theme-panel border border-theme-subtle rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col gap-5"
+          className="lg:col-span-5 relative overflow-hidden bg-theme-panel border border-theme-subtle rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col gap-5"
         >
-          {/* Album Artwork / Disc + Track Details */}
-          <div className="flex flex-col items-center text-center gap-4 pt-1">
-            {currentTrack?.coverUrl ? (
+          {/* Ambient soft color bloom extracted dynamically from album artwork */}
+          {currentHasValidCover && currentCoverSrc && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-16 inset-x-0 h-64 opacity-[0.18] blur-3xl transition-opacity duration-500"
+              style={{
+                backgroundImage: `url("${currentCoverSrc}")`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }}
+            />
+          )}
+
+          {/* Vinyl + Sleeve Stage */}
+          <div className="relative flex flex-col items-center text-center gap-4 pt-2">
+            <div className="relative flex items-center justify-center">
+              {/* Peeking spinning vinyl record behind sleeve */}
               <div
-                className={`relative w-44 h-44 sm:w-52 sm:h-52 rounded-2xl overflow-hidden border border-theme-strong shadow-lg bg-theme-base-alt transition-transform duration-500 ${
-                  isPlaying ? 'scale-[1.02]' : ''
+                aria-hidden="true"
+                className={`hidden sm:flex absolute right-0 w-40 h-40 rounded-full bg-[#151518] border border-white/15 shadow-xl items-center justify-center transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                  isPlaying ? 'translate-x-10' : 'translate-x-5'
                 }`}
               >
-                <img
-                  src={getApiEndpoint(currentTrack.coverUrl)}
-                  alt={`Ảnh bìa ${currentTrack.title}`}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-            ) : (
-              <div className="relative flex items-center justify-center">
                 <div
-                  className={`w-36 h-36 sm:w-44 sm:h-44 rounded-full bg-theme-base-alt border-2 border-theme-strong shadow-inner flex items-center justify-center transition-transform duration-500 ${
-                    isPlaying ? 'scale-[1.02]' : ''
+                  className={`w-full h-full rounded-full flex items-center justify-center ${
+                    isPlaying ? 'animate-[spin_10s_linear_infinite]' : ''
                   }`}
+                  style={{
+                    background:
+                      'repeating-radial-gradient(circle at center, rgba(255,255,255,0.06) 0px, rgba(255,255,255,0.06) 1px, transparent 2px, transparent 6px)',
+                  }}
                 >
-                  <div
-                    className={`w-24 h-24 sm:w-32 sm:h-32 rounded-full bg-theme-accent/15 border border-theme-accent/40 flex items-center justify-center ${
-                      isPlaying ? 'animate-[spin_10s_linear_infinite]' : ''
-                    }`}
-                  >
-                    <Disc3 className="w-12 h-12 sm:w-16 sm:h-16 text-theme-accent" />
+                  <div className="w-12 h-12 rounded-full bg-theme-accent/85 border-4 border-[#151518] flex items-center justify-center">
+                    <div className="w-2.5 h-2.5 rounded-full bg-[#151518]" />
                   </div>
                 </div>
               </div>
-            )}
+
+              {/* Front Album Sleeve */}
+              <div
+                className={`relative z-10 w-44 h-44 sm:w-48 sm:h-48 rounded-2xl overflow-hidden border border-theme-strong/60 shadow-xl bg-theme-base-alt transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                  isPlaying ? 'scale-[1.02]' : 'scale-100'
+                }`}
+              >
+                {currentHasValidCover && currentCoverSrc && currentTrack ? (
+                  <img
+                    src={currentCoverSrc}
+                    alt={`Ảnh bìa ${currentTrack.title}`}
+                    referrerPolicy="no-referrer"
+                    onError={() => markCoverBroken(currentTrack.id)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <FallbackArtwork title={currentTrack?.title} size="lg" />
+                )}
+              </div>
+            </div>
 
             {currentTrack ? (
-              <div className="w-full min-w-0 space-y-1.5">
-                <h2 className="text-lg sm:text-xl font-bold text-theme-primary leading-snug break-words">
+              <div className="w-full min-w-0 space-y-1.5 pt-1">
+                <div className="inline-flex items-center justify-center gap-2 text-xs font-medium text-theme-accent tabular-nums">
+                  <EqualizerBars playing={isPlaying} compact />
+                  <span>
+                    {isLoadingAudio
+                      ? `Đang tải từ đám mây${audioLoadProgress > 0 ? ` (${audioLoadProgress}%)` : '...'}`
+                      : isPlaying
+                        ? 'Đang phát'
+                        : 'Sẵn sàng phát'}
+                  </span>
+                </div>
+
+                <h2 className="text-lg sm:text-xl font-bold text-theme-primary leading-snug break-words text-balance">
                   {currentTrack.title}
                 </h2>
+
                 <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs sm:text-sm text-theme-muted">
-                  <span className="inline-flex items-center gap-1 font-medium text-theme-primary/85">
+                  <span className="inline-flex items-center gap-1 font-medium text-theme-primary/90">
                     <User className="w-3.5 h-3.5 text-theme-accent shrink-0" />
                     <span>{currentTrack.artist}</span>
                   </span>
@@ -744,8 +971,9 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                     </>
                   )}
                 </div>
+
                 {currentTrack.note && (
-                  <p className="text-xs text-theme-primary/75 bg-theme-base-alt/70 border border-theme-subtle rounded-xl px-3 py-2 mt-2">
+                  <p className="text-xs text-theme-primary/80 bg-theme-base-alt/70 border border-theme-subtle rounded-xl px-3.5 py-2 mt-2">
                     {currentTrack.note}
                   </p>
                 )}
@@ -763,7 +991,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
           </div>
 
           {/* Seek Bar */}
-          <div className="space-y-1.5">
+          <div className="relative space-y-1.5">
             <div className="relative flex items-center h-6">
               <input
                 type="range"
@@ -787,7 +1015,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
           </div>
 
           {/* Primary Transport Controls */}
-          <div className="flex items-center justify-between gap-2">
+          <div className="relative flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setIsShuffle((prev) => !prev)}
@@ -811,7 +1039,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                 disabled={!currentTrack}
                 aria-label="Bài trước"
                 title="Bài trước"
-                className="min-h-[46px] min-w-[46px] rounded-full border border-theme-subtle bg-theme-base-alt text-theme-primary hover:bg-theme-hover flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+                className="min-h-[46px] min-w-[46px] rounded-full border border-theme-subtle bg-theme-base-alt text-theme-primary hover:bg-theme-hover flex items-center justify-center transition-transform duration-150 active:scale-95 cursor-pointer disabled:opacity-40"
               >
                 <SkipBack className="w-5 h-5" />
               </button>
@@ -819,11 +1047,17 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
               <button
                 type="button"
                 onClick={handleTogglePlay}
-                disabled={!currentTrack}
+                disabled={!currentTrack || isLoadingAudio}
                 aria-label={isPlaying ? 'Tạm dừng' : 'Phát nhạc'}
-                className="w-14 h-14 rounded-full bg-theme-accent text-theme-inverted shadow-md hover:opacity-95 flex items-center justify-center transition-transform active:scale-95 cursor-pointer disabled:opacity-40"
+                className="w-14 h-14 rounded-full bg-theme-accent text-theme-inverted shadow-md hover:opacity-95 flex items-center justify-center transition-transform duration-150 active:scale-95 cursor-pointer disabled:opacity-60"
               >
-                {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 ml-0.5" />}
+                {isLoadingAudio ? (
+                  <span className="w-5 h-5 border-2 border-theme-inverted/40 border-t-theme-inverted rounded-full animate-spin" />
+                ) : isPlaying ? (
+                  <Pause className="w-6 h-6" />
+                ) : (
+                  <Play className="w-6 h-6 ml-0.5" />
+                )}
               </button>
 
               <button
@@ -832,7 +1066,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                 disabled={!currentTrack}
                 aria-label="Bài tiếp theo"
                 title="Bài tiếp theo"
-                className="min-h-[46px] min-w-[46px] rounded-full border border-theme-subtle bg-theme-base-alt text-theme-primary hover:bg-theme-hover flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+                className="min-h-[46px] min-w-[46px] rounded-full border border-theme-subtle bg-theme-base-alt text-theme-primary hover:bg-theme-hover flex items-center justify-center transition-transform duration-150 active:scale-95 cursor-pointer disabled:opacity-40"
               >
                 <SkipForward className="w-5 h-5" />
               </button>
@@ -860,7 +1094,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
           </div>
 
           {/* Volume + Break Timer Controls */}
-          <div className="pt-4 border-t border-theme-subtle space-y-3">
+          <div className="relative pt-4 border-t border-theme-subtle space-y-3">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -915,34 +1149,70 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
           </div>
         </section>
 
-        {/* Right List: Playlist */}
+        {/* Right Panel: Cover-Forward Interactive Playlist */}
         <section
           aria-label="Danh sách bài nhạc"
-          className="lg:col-span-7 bg-theme-panel border border-theme-subtle rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col gap-4"
+          className="lg:col-span-7 bg-theme-panel border border-theme-subtle rounded-3xl p-4 sm:p-6 shadow-sm flex flex-col gap-4"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-sm font-bold text-theme-primary">
-              Danh sách phát <span className="text-theme-muted font-medium">· {tracks.length} bài (.m4a)</span>
+          {/* Header + Search + View Switch */}
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-baseline gap-2">
+                <h2 className="text-base sm:text-lg font-bold text-theme-primary">Danh sách phát</h2>
+                <span className="text-xs sm:text-sm text-theme-muted tabular-nums">
+                  · {tracks.length} bài nhạc
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-theme-base-alt border border-theme-subtle shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPlaylistViewMode('list')}
+                  aria-pressed={playlistViewMode === 'list'}
+                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    playlistViewMode === 'list'
+                      ? 'bg-theme-panel text-theme-primary shadow-xs border border-theme-subtle'
+                      : 'text-theme-muted hover:text-theme-primary'
+                  }`}
+                >
+                  <LayoutList className="w-3.5 h-3.5 shrink-0" />
+                  <span>Danh sách</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlaylistViewMode('grid')}
+                  aria-pressed={playlistViewMode === 'grid'}
+                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    playlistViewMode === 'grid'
+                      ? 'bg-theme-panel text-theme-primary shadow-xs border border-theme-subtle'
+                      : 'text-theme-muted hover:text-theme-primary'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                  <span>Bìa album</span>
+                </button>
+              </div>
             </div>
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 text-theme-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+
+            <div className="relative w-full">
+              <Search className="w-4 h-4 text-theme-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm tên bài, ca sĩ, album..."
-                className="w-full min-h-[42px] pl-9 pr-3 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
+                placeholder="Tìm tên bài, ca sĩ, tên album..."
+                className="w-full min-h-[44px] pl-10 pr-4 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent transition-colors"
               />
             </div>
           </div>
 
           {!isLoaded ? (
-            <div className="py-12 flex items-center justify-center">
+            <div className="py-16 flex items-center justify-center">
               <div className="w-7 h-7 border-[3px] border-theme-subtle border-t-theme-accent rounded-full animate-spin" />
             </div>
           ) : filteredTracks.length === 0 ? (
-            <div className="py-12 px-4 text-center border border-dashed border-theme-subtle rounded-2xl bg-theme-base-alt/40 space-y-2">
-              <Music className="w-9 h-9 text-theme-accent/60 mx-auto" />
+            <div className="py-14 px-4 text-center border border-dashed border-theme-subtle rounded-2xl bg-theme-base-alt/40 space-y-2">
+              <Music className="w-10 h-10 text-theme-accent/60 mx-auto" />
               <p className="text-sm font-semibold text-theme-primary">
                 {tracks.length === 0 ? 'Danh sách nhạc thư giãn đang trống' : 'Không tìm thấy bài nhạc phù hợp'}
               </p>
@@ -954,24 +1224,46 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                   : 'Thử nhập từ khóa khác để tìm kiếm.'}
               </p>
             </div>
-          ) : (
-            <div className="space-y-2 max-h-[60vh] overflow-y-auto custom-scrollbar pr-0.5">
+          ) : playlistViewMode === 'list' ? (
+            /* LIST MODE: Cover-forward elevated track cards with GPU lift + artwork zoom + active aura */
+            <div className="space-y-2.5 max-h-[62vh] overflow-y-auto custom-scrollbar p-1 -m-1">
               {filteredTracks.map((track, idx) => {
                 const isActive = currentTrack?.id === track.id;
                 const isEditing = editingTrackId === track.id;
                 const isConfirmingDelete = confirmDeleteId === track.id;
+                const coverSrc = resolvedCovers[track.id];
+                const hasCover = Boolean(coverSrc && !brokenCoverIds[track.id]);
+                const needsReupload =
+                  isLegacyServerUrl(track.audioUrl) &&
+                  isStaticExternalHost() &&
+                  !hasCustomBackend();
 
                 return (
                   <div
                     key={track.id}
-                    className={`rounded-xl border transition-colors ${
+                    className={`group relative overflow-hidden rounded-2xl border transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                       isActive
-                        ? 'bg-theme-accent/12 border-theme-accent/50'
-                        : 'bg-theme-base-alt/45 border-theme-subtle hover:bg-theme-hover'
+                        ? 'bg-theme-accent/10 border-theme-accent/60 shadow-sm'
+                        : 'bg-theme-base-alt/50 border-theme-subtle hover:-translate-y-[2px] hover:bg-theme-hover/90 hover:border-theme-strong/60 hover:shadow-md'
                     }`}
                   >
+                    {/* Subtle masked ambient artwork reflection on selected row */}
+                    {isActive && hasCover && coverSrc && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 right-0 w-2/3 opacity-[0.1] blur-xl"
+                        style={{
+                          backgroundImage: `url("${coverSrc}")`,
+                          backgroundSize: 'cover',
+                          backgroundPosition: 'center',
+                          maskImage: 'linear-gradient(to left, black, transparent)',
+                          WebkitMaskImage: 'linear-gradient(to left, black, transparent)',
+                        }}
+                      />
+                    )}
+
                     {isEditing ? (
-                      <div className="p-3 space-y-2.5">
+                      <div className="relative p-3.5 space-y-2.5">
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <input
                             type="text"
@@ -1022,7 +1314,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-2 p-2.5 sm:px-3.5 min-h-[64px]">
+                      <div className="relative flex items-center gap-2 p-2.5 sm:px-3.5 min-h-[72px]">
                         <button
                           type="button"
                           onClick={() => {
@@ -1032,59 +1324,94 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                               playTrackById(track.id, true);
                             }
                           }}
-                          className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer min-h-[48px]"
+                          className="flex-1 min-w-0 flex items-center gap-3.5 text-left cursor-pointer min-h-[52px]"
                         >
-                          <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-theme-subtle bg-theme-panel flex items-center justify-center">
-                            {track.coverUrl ? (
-                              <>
-                                <img
-                                  src={getApiEndpoint(track.coverUrl)}
-                                  alt={track.title}
-                                  loading="lazy"
-                                  className="w-full h-full object-cover"
-                                />
-                                {isActive && (
-                                  <div className="absolute inset-0 bg-black/45 flex items-center justify-center text-white">
-                                    {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
-                                  </div>
-                                )}
-                              </>
+                          {/* Track Number (desktop clean editorial cue) */}
+                          <span
+                            className={`hidden sm:flex w-6 items-center justify-center text-xs font-semibold tabular-nums shrink-0 transition-opacity ${
+                              isActive ? 'text-theme-accent' : 'text-theme-muted/75 group-hover:text-theme-primary'
+                            }`}
+                          >
+                            {isActive && isPlaying ? (
+                              <EqualizerBars playing={true} compact />
                             ) : (
-                              <span
-                                className={`w-full h-full flex items-center justify-center text-xs font-bold tabular-nums ${
-                                  isActive ? 'bg-theme-accent text-theme-inverted' : 'text-theme-muted'
-                                }`}
-                              >
-                                {isActive && isPlaying ? (
-                                  <Pause className="w-4 h-4" />
-                                ) : isActive ? (
-                                  <Play className="w-4 h-4 ml-0.5" />
-                                ) : (
-                                  String(idx + 1).padStart(2, '0')
-                                )}
-                              </span>
+                              String(idx + 1).padStart(2, '0')
                             )}
-                          </div>
+                          </span>
 
-                          <div className="min-w-0 flex-1">
+                          {/* Large Album Cover Thumbnail with zoom & hover Play scrim */}
+                          <div
+                            className={`relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                              isActive
+                                ? 'border-theme-accent/60 ring-2 ring-theme-accent/25 scale-[1.03]'
+                                : 'border-theme-subtle group-hover:scale-[1.05]'
+                            }`}
+                          >
+                            {hasCover && coverSrc ? (
+                              <img
+                                src={coverSrc}
+                                alt={`Ảnh bìa ${track.title}`}
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                onError={() => markCoverBroken(track.id)}
+                                className="w-full h-full object-cover transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
+                              />
+                            ) : (
+                              <FallbackArtwork title={track.title} size="md" />
+                            )}
+
+                            {/* Play / Pause Scrim on Hover or Active */}
                             <div
-                              className={`text-sm font-semibold truncate ${
-                                isActive ? 'text-theme-accent' : 'text-theme-primary'
+                              className={`absolute inset-0 bg-black/45 flex items-center justify-center text-white transition-opacity duration-200 ${
+                                isActive
+                                  ? 'opacity-100'
+                                  : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
                               }`}
                             >
-                              {track.title}
-                            </div>
-                            <div className="text-xs text-theme-muted truncate mt-0.5 tabular-nums">
-                              {track.artist}
-                              {track.album ? ` · ${track.album}` : ''}
-                              {track.durationSec ? ` · ${formatDuration(track.durationSec)}` : ''}
-                              {track.fileSize ? ` · ${formatFileSize(track.fileSize)}` : ''}
+                              {isActive && isPlaying ? (
+                                <Pause className="w-5 h-5" />
+                              ) : (
+                                <Play className="w-5 h-5 ml-0.5" />
+                              )}
                             </div>
                           </div>
+
+                          {/* Title + Artist · Album */}
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`text-sm sm:text-[15px] font-semibold truncate transition-colors ${
+                                  isActive
+                                    ? 'text-theme-accent'
+                                    : 'text-theme-primary group-hover:text-theme-accent'
+                                }`}
+                              >
+                                {track.title}
+                              </span>
+                            </div>
+                            <div className="text-xs text-theme-muted truncate tabular-nums">
+                              <span>{track.artist}</span>
+                              {track.album ? <span> · {track.album}</span> : null}
+                              {needsReupload ? (
+                                <span className="text-amber-500"> · Cần tải lại để đồng bộ đám mây</span>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          {/* Right-aligned Duration (tabular-nums) */}
+                          {track.durationSec ? (
+                            <span
+                              className={`text-xs tabular-nums shrink-0 pl-2 hidden xs:inline-block sm:inline-block ${
+                                isActive ? 'font-semibold text-theme-accent' : 'text-theme-muted'
+                              }`}
+                            >
+                              {formatDuration(track.durationSec)}
+                            </span>
+                          ) : null}
                         </button>
 
                         {isAdmin && (
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-0.5 shrink-0">
                             {isConfirmingDelete ? (
                               <>
                                 <button
@@ -1110,7 +1437,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                                   onClick={() => handleStartEdit(track)}
                                   aria-label={`Sửa bài ${track.title}`}
                                   title="Chỉnh sửa thông tin"
-                                  className="min-h-[40px] min-w-[40px] rounded-lg text-theme-muted hover:text-theme-primary hover:bg-theme-panel flex items-center justify-center cursor-pointer"
+                                  className="min-h-[40px] min-w-[40px] rounded-xl text-theme-muted hover:text-theme-primary hover:bg-theme-panel flex items-center justify-center transition-colors cursor-pointer"
                                 >
                                   <Edit3 className="w-4 h-4" />
                                 </button>
@@ -1119,13 +1446,152 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                                   onClick={() => setConfirmDeleteId(track.id)}
                                   aria-label={`Xóa bài ${track.title}`}
                                   title="Xóa bài nhạc"
-                                  className="min-h-[40px] min-w-[40px] rounded-lg text-theme-muted hover:text-red-500 hover:bg-red-500/10 flex items-center justify-center cursor-pointer"
+                                  className="min-h-[40px] min-w-[40px] rounded-xl text-theme-muted hover:text-red-500 hover:bg-red-500/10 flex items-center justify-center transition-colors cursor-pointer"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
                               </>
                             )}
                           </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            /* GRID MODE: Album Cover Showcase Cards with crisp scrim & hover zoom Play button */
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 max-h-[62vh] overflow-y-auto custom-scrollbar p-1 -m-1">
+              {filteredTracks.map((track) => {
+                const isActive = currentTrack?.id === track.id;
+                const coverSrc = resolvedCovers[track.id];
+                const hasCover = Boolean(coverSrc && !brokenCoverIds[track.id]);
+                const isConfirmingDelete = confirmDeleteId === track.id;
+
+                return (
+                  <div
+                    key={track.id}
+                    className={`group relative rounded-2xl border p-2.5 flex flex-col gap-2.5 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                      isActive
+                        ? 'bg-theme-accent/12 border-theme-accent/60 shadow-md'
+                        : 'bg-theme-base-alt/55 border-theme-subtle hover:-translate-y-1 hover:bg-theme-hover/90 hover:border-theme-strong/60 hover:shadow-lg'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isActive) {
+                          handleTogglePlay();
+                        } else {
+                          playTrackById(track.id, true);
+                        }
+                      }}
+                      className="text-left flex flex-col gap-2.5 cursor-pointer w-full"
+                    >
+                      <div className="relative aspect-square w-full rounded-xl overflow-hidden border border-theme-subtle bg-theme-panel shadow-xs">
+                        {hasCover && coverSrc ? (
+                          <img
+                            src={coverSrc}
+                            alt={`Ảnh bìa ${track.title}`}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={() => markCoverBroken(track.id)}
+                            className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
+                          />
+                        ) : (
+                          <FallbackArtwork title={track.title} size="lg" />
+                        )}
+
+                        {/* Bottom gradient scrim for legible active equalizer / duration overlay */}
+                        <div
+                          aria-hidden="true"
+                          className={`absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent transition-opacity duration-200 ${
+                            isActive ? 'opacity-100' : 'opacity-60 group-hover:opacity-90'
+                          }`}
+                        />
+
+                        {/* Bottom-left Equalizer / Duration on media */}
+                        <div className="absolute bottom-2.5 left-2.5 right-14 flex items-center gap-2 text-white text-[11px] font-medium tabular-nums">
+                          {isActive && <EqualizerBars playing={isPlaying} tone="light" compact />}
+                          {track.durationSec ? <span>{formatDuration(track.durationSec)}</span> : null}
+                        </div>
+
+                        {/* Floating Play/Pause Button (rises smoothly on hover or active) */}
+                        <div
+                          className={`absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-theme-accent text-theme-inverted shadow-lg flex items-center justify-center transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                            isActive
+                              ? 'opacity-100 translate-y-0 scale-100'
+                              : 'opacity-0 translate-y-2 scale-90 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100'
+                          }`}
+                        >
+                          {isActive && isPlaying ? (
+                            <Pause className="w-4 h-4" />
+                          ) : (
+                            <Play className="w-4 h-4 ml-0.5" />
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="px-0.5 min-w-0 space-y-0.5">
+                        <div
+                          className={`text-sm font-semibold truncate ${
+                            isActive ? 'text-theme-accent' : 'text-theme-primary group-hover:text-theme-accent'
+                          }`}
+                        >
+                          {track.title}
+                        </div>
+                        <div className="text-xs text-theme-muted truncate">
+                          {track.artist}
+                          {track.album ? ` · ${track.album}` : ''}
+                        </div>
+                      </div>
+                    </button>
+
+                    {isAdmin && (
+                      <div className="flex items-center justify-end gap-1 pt-1 border-t border-theme-subtle/70">
+                        {isConfirmingDelete ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={deletingId === track.id}
+                              onClick={() => handleDeleteTrack(track)}
+                              className="min-h-[34px] px-2.5 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              {deletingId === track.id ? 'Đang xóa...' : 'Xóa'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="min-h-[34px] px-2 rounded-lg border border-theme-subtle text-xs text-theme-primary hover:bg-theme-hover cursor-pointer"
+                            >
+                              Hủy
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPlaylistViewMode('list');
+                                handleStartEdit(track);
+                              }}
+                              aria-label={`Sửa bài ${track.title}`}
+                              title="Chỉnh sửa thông tin"
+                              className="min-h-[36px] min-w-[36px] rounded-lg text-theme-muted hover:text-theme-primary hover:bg-theme-panel flex items-center justify-center cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(track.id)}
+                              aria-label={`Xóa bài ${track.title}`}
+                              title="Xóa bài nhạc"
+                              className="min-h-[36px] min-w-[36px] rounded-lg text-theme-muted hover:text-red-500 hover:bg-red-500/10 flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     )}

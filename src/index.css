@@ -1187,6 +1187,26 @@ input[type="submit"],
   scrollbar-width: none;
 }
 
+@keyframes musicEqBounce {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.music-eq-bar {
+  transform-origin: bottom center;
+  animation: musicEqBounce 0.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.music-eq-bar-paused {
+  transform: scaleY(0.38);
+  animation: none;
+}
+
 /* Respect OS reduced-motion preference on mobile & desktop */
 @media (prefers-reduced-motion: reduce) {
   .animate-liquid-flow,
@@ -1194,7 +1214,8 @@ input[type="submit"],
   .animate-in,
   .animate-fadeIn,
   .animate-spin-reverse,
-  .animate-spin-slow {
+  .animate-spin-slow,
+  .music-eq-bar {
     animation: none !important;
   }
 }
