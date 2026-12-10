@@ -220,52 +220,6 @@ export function useMusicTracks() {
     }
   }, []);
 
-  const updateTrack = useCallback(
-    async (
-      track: MusicTrack,
-      updates: { title: string; artist: string; album?: string; note?: string }
-    ) => {
-      const currentUser = auth.currentUser;
-      if (!currentUser) {
-        throw new Error('Yêu cầu đăng nhập quản trị.');
-      }
-
-      const cleanTitle = updates.title.trim().slice(0, 160);
-      const cleanArtist = (updates.artist.trim() || 'Nhạc thư giãn').slice(0, 120);
-      const cleanAlbum = updates.album?.trim().slice(0, 160);
-      const cleanNote = updates.note?.trim().slice(0, 400);
-
-      if (!cleanTitle) {
-        throw new Error('Tên bài nhạc không được để trống.');
-      }
-
-      const nextDoc: Record<string, unknown> = {
-        id: track.id,
-        title: cleanTitle,
-        artist: cleanArtist,
-        audioUrl: track.audioUrl,
-        filename: track.filename,
-        uploadedByUid: track.uploadedByUid,
-        createdAt: track.createdAt,
-        ...(cleanAlbum ? { album: cleanAlbum } : {}),
-        ...(cleanNote ? { note: cleanNote } : {}),
-        ...(track.coverUrl ? { coverUrl: track.coverUrl } : {}),
-        ...(track.coverFilename ? { coverFilename: track.coverFilename } : {}),
-        ...(track.chunkCount !== undefined ? { chunkCount: track.chunkCount } : {}),
-        ...(track.durationSec !== undefined ? { durationSec: track.durationSec } : {}),
-        ...(track.fileSize !== undefined ? { fileSize: track.fileSize } : {}),
-        ...(track.uploadedByName ? { uploadedByName: track.uploadedByName } : {}),
-      };
-
-      try {
-        await setDoc(doc(db, 'global_music', track.id), nextDoc);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `global_music/${track.id}`);
-      }
-    },
-    []
-  );
-
   const deleteTrack = useCallback(async (track: MusicTrack) => {
     const currentUser = auth.currentUser;
     if (!currentUser) {
@@ -309,7 +263,6 @@ export function useMusicTracks() {
     tracks,
     isLoaded,
     uploadM4aTrack,
-    updateTrack,
     deleteTrack,
   };
 }

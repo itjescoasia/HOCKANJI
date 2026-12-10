@@ -97,7 +97,7 @@ service cloud.firestore {
     match /global_music/{trackId} {
       allow read: if request.auth != null;
       allow create: if isAdmin() && isValidMusicId(trackId) && isValidMusicTrack(request.resource.data) && request.resource.data.id == trackId;
-      allow update: if isAdmin() && isValidMusicId(trackId) && isValidMusicTrack(request.resource.data) && request.resource.data.id == trackId && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.uploadedByUid == resource.data.uploadedByUid;
+      allow update: if false;
       allow delete: if isAdmin();
     }
     match /global_music_covers/{trackId} {

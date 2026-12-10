@@ -477,6 +477,13 @@ export default function App() {
   const { stats, isStatsLoaded, recordReview, recordFreeStudyTime, recordWordOfTheDay } = useStudyStats();
 
   const [view, setView] = usePersistentState<any>('app_currentView_v2', 'dashboard');
+  const [hasOpenedMusic, setHasOpenedMusic] = useState(() => view === 'music');
+
+  useEffect(() => {
+    if (view === 'music') {
+      setHasOpenedMusic(true);
+    }
+  }, [view]);
   const [isFreeStudyMode, setIsFreeStudyMode] = usePersistentState('app_isFreeStudyMode', false);
   const [isDifficultReviewMode, setIsDifficultReviewMode] = usePersistentState('app_isDifficultReviewMode', false);
   const [shortStudyQueue, setShortStudyQueue] = usePersistentState<any[]>('app_shortStudyQueue', []);
@@ -804,6 +811,9 @@ export default function App() {
       setIsDifficultReviewMode(false);
     }
     setIsSentenceReviewOpen(false);
+    if (newView === 'music') {
+      setHasOpenedMusic(true);
+    }
     setView(newView);
     if (newView !== 'list') {
       setListSearchQuery('');
@@ -1231,9 +1241,13 @@ export default function App() {
           </LazyBoundary>
         )}
 
-        {!isSentenceReviewOpen && view === 'music' && (
-          <LazyBoundary fallback={<ViewLoader />} onReset={() => handleNavigate('dashboard')}>
-            <MusicPlayerView isAdmin={isAdmin} />
+        {(hasOpenedMusic || view === 'music') && (
+          <LazyBoundary fallback={!isSentenceReviewOpen && view === 'music' ? <ViewLoader /> : null} onReset={() => handleNavigate('dashboard')}>
+            <MusicPlayerView
+              isAdmin={isAdmin}
+              isActive={!isSentenceReviewOpen && view === 'music'}
+              onOpenMusic={() => handleNavigate('music')}
+            />
           </LazyBoundary>
         )}
 

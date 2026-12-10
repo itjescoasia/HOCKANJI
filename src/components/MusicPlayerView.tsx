@@ -6,8 +6,6 @@ import {
   Music,
   Trash2,
   Search,
-  Edit3,
-  Check,
   X,
   Disc3,
   LayoutList,
@@ -29,6 +27,8 @@ import {
 
 interface MusicPlayerViewProps {
   isAdmin: boolean;
+  isActive: boolean;
+  onOpenMusic?: () => void;
 }
 
 type PlaylistViewMode = 'list' | 'grid';
@@ -138,8 +138,12 @@ function FallbackArtwork({
   );
 }
 
-export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
-  const { tracks, isLoaded, uploadM4aTrack, updateTrack, deleteTrack } = useMusicTracks();
+export default function MusicPlayerView({
+  isAdmin,
+  isActive,
+  onOpenMusic,
+}: MusicPlayerViewProps) {
+  const { tracks, isLoaded, uploadM4aTrack, deleteTrack } = useMusicTracks();
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -156,6 +160,8 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
   const [audioLoadProgress, setAudioLoadProgress] = useState(0);
+  const [awayDockVisible, setAwayDockVisible] = useState(false);
+  const [dismissedAwayDock, setDismissedAwayDock] = useState(false);
 
   const activeLoadSeqRef = useRef(0);
   const loadedTrackIdRef = useRef<string | null>(null);
@@ -173,15 +179,16 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
-  // Admin inline edit & delete state
-  const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editArtist, setEditArtist] = useState('');
-  const [editAlbum, setEditAlbum] = useState('');
-  const [editNote, setEditNote] = useState('');
-  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  // Admin delete state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isActive) {
+      setAwayDockVisible(isPlaying || isLoadingAudio);
+      setDismissedAwayDock(false);
+    }
+  }, [isActive, isPlaying, isLoadingAudio]);
 
   useEffect(() => {
     return () => {
@@ -544,34 +551,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     }
   };
 
-  const handleStartEdit = (track: MusicTrack) => {
-    setEditingTrackId(track.id);
-    setEditTitle(track.title);
-    setEditArtist(track.artist);
-    setEditAlbum(track.album || '');
-    setEditNote(track.note || '');
-    setConfirmDeleteId(null);
-  };
-
-  const handleSaveEdit = async (track: MusicTrack) => {
-    if (!isAdmin) return;
-    setIsSavingEdit(true);
-    try {
-      await updateTrack(track, {
-        title: editTitle,
-        artist: editArtist,
-        album: editAlbum,
-        note: editNote,
-      });
-      setEditingTrackId(null);
-      notify.success('Đã cập nhật thông tin bài nhạc.');
-    } catch (err: any) {
-      notify.error(err?.message || 'Không thể cập nhật.');
-    } finally {
-      setIsSavingEdit(false);
-    }
-  };
-
   const handleDeleteTrack = async (track: MusicTrack) => {
     if (!isAdmin) return;
     setDeletingId(track.id);
@@ -591,9 +570,10 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   };
 
   const effectiveDuration = duration > 0 ? duration : currentTrack?.durationSec || 0;
+  const showFloatingDock = isActive || (!dismissedAwayDock && awayDockVisible);
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-3 sm:px-5 pt-4 sm:pt-6 pb-40 md:pb-32 flex-1 flex flex-col gap-5">
+    <>
       <audio
         ref={audioRef}
         preload="metadata"
@@ -613,7 +593,9 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
         }}
       />
 
-      {/* Admin Upload Drawer */}
+      {isActive && (
+        <div className="w-full max-w-6xl mx-auto px-3 sm:px-5 pt-4 sm:pt-6 pb-40 md:pb-32 flex-1 flex flex-col gap-5">
+          {/* Admin Upload Drawer */}
       {isAdmin && isUploadOpen && (
         <form
           onSubmit={handleUploadSubmit}
@@ -848,8 +830,7 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
             /* LIST MODE: Cover-forward elevated track cards with GPU lift + artwork zoom + active aura */
             <div className="space-y-2.5 max-h-[62vh] overflow-y-auto custom-scrollbar p-1 -m-1">
               {filteredTracks.map((track, idx) => {
-                const isActive = currentTrack?.id === track.id;
-                const isEditing = editingTrackId === track.id;
+                const isActiveRow = currentTrack?.id === track.id;
                 const isConfirmingDelete = confirmDeleteId === track.id;
                 const coverSrc = resolvedCovers[track.id];
                 const hasCover = Boolean(coverSrc && !brokenCoverIds[track.id]);
@@ -862,13 +843,13 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                   <div
                     key={track.id}
                     className={`group relative overflow-hidden rounded-2xl border transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                      isActive
+                      isActiveRow
                         ? 'bg-theme-accent/10 border-theme-accent/60 shadow-sm'
                         : 'bg-theme-base-alt/50 border-theme-subtle hover:-translate-y-[2px] hover:bg-theme-hover/90 hover:border-theme-strong/60 hover:shadow-md'
                     }`}
                   >
                     {/* Subtle masked ambient artwork reflection on selected row */}
-                    {isActive && hasCover && coverSrc && (
+                    {isActiveRow && hasCover && coverSrc && (
                       <div
                         aria-hidden="true"
                         className="pointer-events-none absolute inset-y-0 right-0 w-2/3 opacity-[0.1] blur-xl"
@@ -882,200 +863,136 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                       />
                     )}
 
-                    {isEditing ? (
-                      <div className="relative p-3.5 space-y-2.5">
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          <input
-                            type="text"
-                            value={editTitle}
-                            onChange={(e) => setEditTitle(e.target.value)}
-                            placeholder="Tên bài nhạc"
-                            className="min-h-[40px] px-3 rounded-lg bg-theme-panel border border-theme-subtle text-sm text-theme-primary focus:outline-none focus:border-theme-accent"
-                          />
-                          <input
-                            type="text"
-                            value={editArtist}
-                            onChange={(e) => setEditArtist(e.target.value)}
-                            placeholder="Ca sĩ"
-                            className="min-h-[40px] px-3 rounded-lg bg-theme-panel border border-theme-subtle text-sm text-theme-primary focus:outline-none focus:border-theme-accent"
-                          />
-                          <input
-                            type="text"
-                            value={editAlbum}
-                            onChange={(e) => setEditAlbum(e.target.value)}
-                            placeholder="Album"
-                            className="min-h-[40px] px-3 rounded-lg bg-theme-panel border border-theme-subtle text-sm text-theme-primary focus:outline-none focus:border-theme-accent"
-                          />
-                        </div>
-                        <input
-                          type="text"
-                          value={editNote}
-                          onChange={(e) => setEditNote(e.target.value)}
-                          placeholder="Ghi chú (tùy chọn)"
-                          className="w-full min-h-[40px] px-3 rounded-lg bg-theme-panel border border-theme-subtle text-sm text-theme-primary focus:outline-none focus:border-theme-accent"
-                        />
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setEditingTrackId(null)}
-                            className="min-h-[38px] px-3 rounded-lg border border-theme-subtle text-xs font-medium text-theme-primary hover:bg-theme-hover cursor-pointer"
-                          >
-                            Hủy
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isSavingEdit}
-                            onClick={() => handleSaveEdit(track)}
-                            className="min-h-[38px] px-3.5 rounded-lg bg-theme-accent text-theme-inverted text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Lưu</span>
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="relative flex items-center gap-2 p-2.5 sm:px-3.5 min-h-[72px]">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isActive) {
-                              handleTogglePlay();
-                            } else {
-                              playTrackById(track.id, true);
-                            }
-                          }}
-                          className="flex-1 min-w-0 flex items-center gap-3.5 text-left cursor-pointer min-h-[52px]"
+                    <div className="relative flex items-center gap-2 p-2.5 sm:px-3.5 min-h-[72px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isActiveRow) {
+                            handleTogglePlay();
+                          } else {
+                            playTrackById(track.id, true);
+                          }
+                        }}
+                        className="flex-1 min-w-0 flex items-center gap-3.5 text-left cursor-pointer min-h-[52px]"
+                      >
+                        {/* Track Number (desktop clean editorial cue) */}
+                        <span
+                          className={`hidden sm:flex w-6 items-center justify-center text-xs font-semibold tabular-nums shrink-0 transition-opacity ${
+                            isActiveRow ? 'text-theme-accent' : 'text-theme-muted/75 group-hover:text-theme-primary'
+                          }`}
                         >
-                          {/* Track Number (desktop clean editorial cue) */}
-                          <span
-                            className={`hidden sm:flex w-6 items-center justify-center text-xs font-semibold tabular-nums shrink-0 transition-opacity ${
-                              isActive ? 'text-theme-accent' : 'text-theme-muted/75 group-hover:text-theme-primary'
-                            }`}
-                          >
-                            {isActive && isPlaying ? (
-                              <EqualizerBars playing={true} compact />
-                            ) : (
-                              String(idx + 1).padStart(2, '0')
-                            )}
-                          </span>
+                          {isActiveRow && isPlaying ? (
+                            <EqualizerBars playing={true} compact />
+                          ) : (
+                            String(idx + 1).padStart(2, '0')
+                          )}
+                        </span>
 
-                          {/* Large Album Cover Thumbnail with zoom & hover Play scrim */}
+                        {/* Large Album Cover Thumbnail with zoom & hover Play scrim */}
+                        <div
+                          className={`relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                            isActiveRow
+                              ? 'border-theme-accent/60 ring-2 ring-theme-accent/25 scale-[1.03]'
+                              : 'border-theme-subtle group-hover:scale-[1.05]'
+                          }`}
+                        >
+                          {hasCover && coverSrc ? (
+                            <img
+                              src={coverSrc}
+                              alt={`Ảnh bìa ${track.title}`}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              onError={() => markCoverBroken(track.id)}
+                              className="w-full h-full object-cover transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
+                            />
+                          ) : (
+                            <FallbackArtwork title={track.title} size="md" />
+                          )}
+
+                          {/* Play / Pause Scrim on Hover or Active */}
                           <div
-                            className={`relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                              isActive
-                                ? 'border-theme-accent/60 ring-2 ring-theme-accent/25 scale-[1.03]'
-                                : 'border-theme-subtle group-hover:scale-[1.05]'
+                            className={`absolute inset-0 bg-black/45 flex items-center justify-center text-white transition-opacity duration-200 ${
+                              isActiveRow
+                                ? 'opacity-100'
+                                : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
                             }`}
                           >
-                            {hasCover && coverSrc ? (
-                              <img
-                                src={coverSrc}
-                                alt={`Ảnh bìa ${track.title}`}
-                                loading="lazy"
-                                referrerPolicy="no-referrer"
-                                onError={() => markCoverBroken(track.id)}
-                                className="w-full h-full object-cover transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
-                              />
+                            {isActiveRow && isPlaying ? (
+                              <Pause className="w-5 h-5" />
                             ) : (
-                              <FallbackArtwork title={track.title} size="md" />
+                              <Play className="w-5 h-5 ml-0.5" />
                             )}
-
-                            {/* Play / Pause Scrim on Hover or Active */}
-                            <div
-                              className={`absolute inset-0 bg-black/45 flex items-center justify-center text-white transition-opacity duration-200 ${
-                                isActive
-                                  ? 'opacity-100'
-                                  : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
-                              }`}
-                            >
-                              {isActive && isPlaying ? (
-                                <Pause className="w-5 h-5" />
-                              ) : (
-                                <Play className="w-5 h-5 ml-0.5" />
-                              )}
-                            </div>
                           </div>
+                        </div>
 
-                          {/* Title + Artist · Album */}
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className={`text-sm sm:text-[15px] font-semibold truncate transition-colors ${
-                                  isActive
-                                    ? 'text-theme-accent'
-                                    : 'text-theme-primary group-hover:text-theme-accent'
-                                }`}
-                              >
-                                {track.title}
-                              </span>
-                            </div>
-                            <div className="text-xs text-theme-muted truncate tabular-nums">
-                              <span>{track.artist}</span>
-                              {track.album ? <span> · {track.album}</span> : null}
-                              {needsReupload ? (
-                                <span className="text-amber-500"> · Cần tải lại để đồng bộ đám mây</span>
-                              ) : null}
-                            </div>
-                          </div>
-
-                          {/* Right-aligned Duration (tabular-nums) */}
-                          {track.durationSec ? (
+                        {/* Title + Artist · Album */}
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center gap-2 min-w-0">
                             <span
-                              className={`text-xs tabular-nums shrink-0 pl-2 hidden xs:inline-block sm:inline-block ${
-                                isActive ? 'font-semibold text-theme-accent' : 'text-theme-muted'
+                              className={`text-sm sm:text-[15px] font-semibold truncate transition-colors ${
+                                isActiveRow
+                                  ? 'text-theme-accent'
+                                  : 'text-theme-primary group-hover:text-theme-accent'
                               }`}
                             >
-                              {formatDuration(track.durationSec)}
+                              {track.title}
                             </span>
-                          ) : null}
-                        </button>
-
-                        {isAdmin && (
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            {isConfirmingDelete ? (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={deletingId === track.id}
-                                  onClick={() => handleDeleteTrack(track)}
-                                  className="min-h-[38px] px-2.5 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                                >
-                                  {deletingId === track.id ? 'Đang xóa...' : 'Xóa'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="min-h-[38px] px-2 rounded-lg border border-theme-subtle text-xs text-theme-primary hover:bg-theme-hover cursor-pointer"
-                                >
-                                  Hủy
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => handleStartEdit(track)}
-                                  aria-label={`Sửa bài ${track.title}`}
-                                  title="Chỉnh sửa thông tin"
-                                  className="min-h-[40px] min-w-[40px] rounded-xl text-theme-muted hover:text-theme-primary hover:bg-theme-panel flex items-center justify-center transition-colors cursor-pointer"
-                                >
-                                  <Edit3 className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(track.id)}
-                                  aria-label={`Xóa bài ${track.title}`}
-                                  title="Xóa bài nhạc"
-                                  className="min-h-[40px] min-w-[40px] rounded-xl text-theme-muted hover:text-red-500 hover:bg-red-500/10 flex items-center justify-center transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </>
-                            )}
                           </div>
-                        )}
-                      </div>
-                    )}
+                          <div className="text-xs text-theme-muted truncate tabular-nums">
+                            <span>{track.artist}</span>
+                            {track.album ? <span> · {track.album}</span> : null}
+                            {needsReupload ? (
+                              <span className="text-amber-500"> · Cần tải lại để đồng bộ đám mây</span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        {/* Right-aligned Duration (tabular-nums) */}
+                        {track.durationSec ? (
+                          <span
+                            className={`text-xs tabular-nums shrink-0 pl-2 hidden xs:inline-block sm:inline-block ${
+                              isActiveRow ? 'font-semibold text-theme-accent' : 'text-theme-muted'
+                            }`}
+                          >
+                            {formatDuration(track.durationSec)}
+                          </span>
+                        ) : null}
+                      </button>
+
+                      {isAdmin && (
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          {isConfirmingDelete ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={deletingId === track.id}
+                                onClick={() => handleDeleteTrack(track)}
+                                className="min-h-[38px] px-2.5 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                {deletingId === track.id ? 'Đang xóa...' : 'Xóa'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="min-h-[38px] px-2 rounded-lg border border-theme-subtle text-xs text-theme-primary hover:bg-theme-hover cursor-pointer"
+                              >
+                                Hủy
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(track.id)}
+                              aria-label={`Xóa bài ${track.title}`}
+                              title="Xóa bài nhạc"
+                              className="min-h-[40px] min-w-[40px] rounded-xl text-theme-muted hover:text-red-500 hover:bg-red-500/10 flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -1189,29 +1106,15 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
                             </button>
                           </>
                         ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPlaylistViewMode('list');
-                                handleStartEdit(track);
-                              }}
-                              aria-label={`Sửa bài ${track.title}`}
-                              title="Chỉnh sửa thông tin"
-                              className="min-h-[36px] min-w-[36px] rounded-lg text-theme-muted hover:text-theme-primary hover:bg-theme-panel flex items-center justify-center cursor-pointer"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(track.id)}
-                              aria-label={`Xóa bài ${track.title}`}
-                              title="Xóa bài nhạc"
-                              className="min-h-[36px] min-w-[36px] rounded-lg text-theme-muted hover:text-red-500 hover:bg-red-500/10 flex items-center justify-center cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(track.id)}
+                            aria-label={`Xóa bài ${track.title}`}
+                            title="Xóa bài nhạc"
+                            className="min-h-[36px] min-w-[36px] rounded-lg text-theme-muted hover:text-red-500 hover:bg-red-500/10 flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
                       </div>
                     )}
@@ -1221,42 +1124,61 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
             </div>
           )}
       </section>
-
-      {/* Compact Floating Corner Vinyl Dock */}
-      <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-4 sm:right-6 z-40 flex flex-col items-end pointer-events-none">
-        <div className="pointer-events-auto">
-          <PrettyPantherPlayer
-            title={currentTrack ? currentTrack.title : 'Chưa có bài nhạc'}
-            artist={
-              currentTrack
-                ? currentTrack.album
-                  ? `${currentTrack.artist} · ${currentTrack.album}`
-                  : currentTrack.artist
-                : 'Chọn bài nhạc .m4a'
-            }
-            coverSrc={
-              currentTrack && !brokenCoverIds[currentTrack.id]
-                ? resolvedCovers[currentTrack.id]
-                : undefined
-            }
-            currentTime={currentTime}
-            duration={effectiveDuration}
-            isPlaying={isPlaying}
-            isShuffle={isShuffle}
-            hasTrack={Boolean(currentTrack)}
-            isLoadingAudio={isLoadingAudio}
-            audioLoadProgress={audioLoadProgress}
-            onTogglePlay={handleTogglePlay}
-            onPrev={handlePrev}
-            onNext={() => handleNext(false)}
-            onToggleShuffle={() => setIsShuffle((prev) => !prev)}
-            onSeek={handleSeek}
-            onFocusPlaylist={() =>
-              playlistSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }
-          />
         </div>
-      </div>
-    </div>
+      )}
+
+      {/* Compact Floating Corner Vinyl Dock (persists while switching menus if music is playing) */}
+      {showFloatingDock && (
+        <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-4 sm:right-6 z-40 flex flex-col items-end pointer-events-none">
+          <div className="pointer-events-auto relative group/dock">
+            {!isActive && (
+              <button
+                type="button"
+                onClick={() => setDismissedAwayDock(true)}
+                aria-label="Ẩn trình phát thu nhỏ (nhạc vẫn phát)"
+                title="Ẩn trình phát thu nhỏ (nhạc vẫn phát)"
+                className="absolute -top-2 -right-2 z-50 w-6 h-6 rounded-full bg-theme-panel border border-theme-subtle text-theme-muted hover:text-theme-primary shadow-sm flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover/dock:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <PrettyPantherPlayer
+              title={currentTrack ? currentTrack.title : 'Chưa có bài nhạc'}
+              artist={
+                currentTrack
+                  ? currentTrack.album
+                    ? `${currentTrack.artist} · ${currentTrack.album}`
+                    : currentTrack.artist
+                  : 'Chọn bài nhạc .m4a'
+              }
+              coverSrc={
+                currentTrack && !brokenCoverIds[currentTrack.id]
+                  ? resolvedCovers[currentTrack.id]
+                  : undefined
+              }
+              currentTime={currentTime}
+              duration={effectiveDuration}
+              isPlaying={isPlaying}
+              isShuffle={isShuffle}
+              hasTrack={Boolean(currentTrack)}
+              isLoadingAudio={isLoadingAudio}
+              audioLoadProgress={audioLoadProgress}
+              onTogglePlay={handleTogglePlay}
+              onPrev={handlePrev}
+              onNext={() => handleNext(false)}
+              onToggleShuffle={() => setIsShuffle((prev) => !prev)}
+              onSeek={handleSeek}
+              onFocusPlaylist={() => {
+                if (isActive) {
+                  playlistSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                } else {
+                  onOpenMusic?.();
+                }
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </>
   );
 }
