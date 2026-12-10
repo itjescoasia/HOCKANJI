@@ -19,10 +19,12 @@ import { notify } from '../utils/feedback';
 import { parseM4aMetadata } from '../utils/m4aMetadata';
 import {
   MAX_CLOUD_MUSIC_BYTES,
+  FIRESTORE_QUOTA_CONSOLE_URL,
   DuplicateTrackMatch,
   computeM4aFileHash,
   findDuplicateMusicTrack,
   getCachedAudioUrlSync,
+  isFirestoreQuotaError,
   isUploadAbortedError,
   resolveCloudCoverUrl,
   resolveCloudMusicAudioUrl,
@@ -185,6 +187,8 @@ export default function MusicPlayerView({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [duplicateMatch, setDuplicateMatch] = useState<DuplicateTrackMatch | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadQuotaExceeded, setUploadQuotaExceeded] = useState(false);
   const uploadAbortRef = useRef<AbortController | null>(null);
 
   // Admin delete state
@@ -527,6 +531,8 @@ export default function MusicPlayerView({
     setUploadAlbum('');
     setDetectedDuration(undefined);
     setDuplicateMatch(null);
+    setUploadError(null);
+    setUploadQuotaExceeded(false);
     if (coverPreviewUrl) {
       URL.revokeObjectURL(coverPreviewUrl);
       setCoverPreviewUrl(null);
@@ -595,6 +601,8 @@ export default function MusicPlayerView({
     setIsUploading(false);
     setUploadProgress(0);
     setDuplicateMatch(null);
+    setUploadError(null);
+    setUploadQuotaExceeded(false);
     setIsUploadOpen(false);
   }, []);
 
@@ -618,6 +626,8 @@ export default function MusicPlayerView({
     uploadAbortRef.current = controller;
     setIsUploading(true);
     setUploadProgress(1);
+    setUploadError(null);
+    setUploadQuotaExceeded(false);
     try {
       const created = await uploadM4aTrack({
         file: selectedFile,
@@ -632,6 +642,8 @@ export default function MusicPlayerView({
       setSelectedFile(null);
       setDetectedDuration(undefined);
       setDuplicateMatch(null);
+      setUploadError(null);
+      setUploadQuotaExceeded(false);
       if (coverPreviewUrl) {
         URL.revokeObjectURL(coverPreviewUrl);
         setCoverPreviewUrl(null);
@@ -646,7 +658,20 @@ export default function MusicPlayerView({
       if (isUploadAbortedError(err)) {
         notify.info('Đã hủy tải nhạc lên.');
       } else {
-        notify.error(err?.message || 'Không thể tải nhạc lên.');
+        const rawMsg = typeof err?.message === 'string' ? err.message : '';
+        let displayMsg = rawMsg || 'Không thể tải nhạc lên.';
+        if (rawMsg.trim().startsWith('{')) {
+          try {
+            const parsed = JSON.parse(rawMsg);
+            if (parsed?.error) {
+              displayMsg = `Lỗi quyền hoặc quy tắc Firestore: ${parsed.error}`;
+            }
+          } catch {}
+        }
+        const quotaHit = isFirestoreQuotaError(err) || isFirestoreQuotaError(displayMsg);
+        setUploadQuotaExceeded(quotaHit);
+        setUploadError(displayMsg);
+        notify.error(displayMsg);
       }
     } finally {
       if (uploadAbortRef.current === controller) {
@@ -829,6 +854,31 @@ export default function MusicPlayerView({
                 <span>
                   Bài &ldquo;{duplicateMatch.track.title}&rdquo; ({duplicateMatch.track.artist}) đã có sẵn trong danh sách phát nên không thể tải lên lại.
                 </span>
+              </div>
+            </div>
+          )}
+
+          {uploadError && !isUploading && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/35 text-xs text-red-600 dark:text-red-300"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-500" />
+              <div className="space-y-1">
+                <p className="font-semibold">Tải lên chưa thành công</p>
+                <p className="leading-relaxed">{uploadError}</p>
+                {uploadQuotaExceeded && (
+                  <p>
+                    <a
+                      href={FIRESTORE_QUOTA_CONSOLE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline font-semibold hover:opacity-80"
+                    >
+                      Kiểm tra hạn mức / nâng cấp trên Firebase Console
+                    </a>
+                  </p>
+                )}
               </div>
             </div>
           )}

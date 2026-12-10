@@ -4,8 +4,6 @@ import {
   doc,
   getDoc,
   getDocs,
-  setDoc,
-  deleteDoc,
   onSnapshot,
   query,
   orderBy,
@@ -17,8 +15,13 @@ import { getApiEndpoint } from '../utils/playTTS';
 import { parseM4aMetadata } from '../utils/m4aMetadata';
 import {
   MAX_CLOUD_MUSIC_BYTES,
+  FirestoreRestError,
   computeM4aFileHash,
+  createDocumentRest,
+  deleteDocumentRest,
   findDuplicateMusicTrack,
+  isFirestorePermissionError,
+  isFirestoreQuotaError,
   isUploadAbortedError,
   runAbortableWithTimeout,
   throwIfAborted,
@@ -61,7 +64,7 @@ function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
-) {
+): never {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -82,7 +85,7 @@ function handleFirestoreError(
     path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(errInfo.error || 'Không thể kết nối dữ liệu nhạc.');
+  throw new Error(JSON.stringify(errInfo));
 }
 
 function buildSafeAsciiM4aFilename(rawName: string, trackId: string): string {
@@ -238,14 +241,26 @@ export function useMusicTracks() {
 
     const safeFilename = buildSafeAsciiM4aFilename(file.name, trackId);
 
-    const cloudResult = await uploadTrackToCloud({
-      trackId,
-      buffer,
-      uid: currentUser.uid,
-      cover: parsedMeta.cover,
-      signal,
-      onProgress,
-    });
+    const cloudResult = await (async () => {
+      try {
+        return await uploadTrackToCloud({
+          trackId,
+          buffer,
+          uid: currentUser.uid,
+          cover: parsedMeta.cover,
+          signal,
+          onProgress,
+        });
+      } catch (err) {
+        if (isUploadAbortedError(err) || isFirestoreQuotaError(err)) {
+          throw err;
+        }
+        if (isFirestorePermissionError(err)) {
+          handleFirestoreError(err, OperationType.WRITE, `global_music_chunks/${trackId}`);
+        }
+        throw err;
+      }
+    })();
 
     throwIfAborted(signal);
 
@@ -268,15 +283,21 @@ export function useMusicTracks() {
     });
 
     try {
-      await runAbortableWithTimeout(
-        () => setDoc(doc(db, 'global_music', trackId), newTrack),
-        { signal, timeoutMs: 20_000 }
-      );
+      await createDocumentRest('global_music', trackId, newTrack as unknown as Record<string, unknown>, signal);
+      onProgress?.(100);
       return newTrack;
     } catch (err) {
       if (isUploadAbortedError(err)) {
         await deleteCloudMusicData(newTrack).catch(() => {});
         throw err;
+      }
+      if (err instanceof FirestoreRestError && err.isAlreadyExists) {
+        const winnerSnap = fileHash
+          ? await getDoc(doc(db, 'global_music', trackId)).catch(() => null)
+          : null;
+        throw new Error(
+          `Bài nhạc "${winnerSnap?.data()?.title || cleanTitle}" vừa được tải lên trước đó — không thể tải trùng.`
+        );
       }
       const winnerSnap = fileHash
         ? await getDoc(doc(db, 'global_music', trackId)).catch(() => null)
@@ -287,7 +308,12 @@ export function useMusicTracks() {
         );
       }
       await deleteCloudMusicData(newTrack).catch(() => {});
-      handleFirestoreError(err, OperationType.CREATE, `global_music/${trackId}`);
+      if (isFirestoreQuotaError(err)) {
+        throw err;
+      }
+      if (isFirestorePermissionError(err)) {
+        handleFirestoreError(err, OperationType.CREATE, `global_music/${trackId}`);
+      }
       throw err;
     }
   }, []);
@@ -299,9 +325,12 @@ export function useMusicTracks() {
     }
 
     try {
-      await deleteDoc(doc(db, 'global_music', track.id));
+      await deleteDocumentRest('global_music', track.id);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `global_music/${track.id}`);
+      if (isFirestorePermissionError(err)) {
+        handleFirestoreError(err, OperationType.DELETE, `global_music/${track.id}`);
+      }
+      throw err;
     }
 
     if (

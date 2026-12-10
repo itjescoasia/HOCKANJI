@@ -1,17 +1,24 @@
 import localforage from 'localforage';
-import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db } from '../lib/firebase';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { MusicTrack } from '../types';
 import { ParsedM4aCover } from './m4aMetadata';
 import { getApiEndpoint } from './playTTS';
 
-export const DEFAULT_MUSIC_CHUNK_BYTES = 256 * 1024; // 256 KB raw -> ~341 KB base64 (fast, avoids WebChannel stalls)
+export const DEFAULT_MUSIC_CHUNK_BYTES = 256 * 1024; // 256 KB raw -> ~341 KB base64
 export const LARGE_MUSIC_CHUNK_BYTES = 460 * 1024; // 460 KB raw for 19.5MB-35MB tracks -> <= 80 chunks
 export const MAX_MUSIC_CHUNKS = 80;
 export const MAX_CLOUD_MUSIC_BYTES = 35 * 1024 * 1024; // 35 MB (safely under 80 chunk cap)
 const MAX_COVER_DATA_URL_CHARS = 800_000;
 const DIRECT_COVER_DATA_URL_THRESHOLD = 180_000;
-const FIRESTORE_WRITE_TIMEOUT_MS = 22_000;
+const FIRESTORE_REST_TIMEOUT_MS = 20_000;
+
+const PROJECT_ID = encodeURIComponent(firebaseConfig.projectId);
+const DATABASE_ID = encodeURIComponent((firebaseConfig as any).firestoreDatabaseId || '(default)');
+const FIRESTORE_REST_BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
+
+export const FIRESTORE_QUOTA_CONSOLE_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${(firebaseConfig as any).firestoreDatabaseId || '(default)'}/data?openUpgradeDialog=true`;
 
 export class UploadAbortedError extends Error {
   constructor(message = 'Đã hủy tải nhạc lên.') {
@@ -30,13 +37,63 @@ export function throwIfAborted(signal?: AbortSignal): void {
   }
 }
 
+export class FirestoreRestError extends Error {
+  httpStatus: number;
+  rpcStatus: string;
+  rawMessage: string;
+  isQuotaExceeded: boolean;
+  isPermissionDenied: boolean;
+  isAlreadyExists: boolean;
+  isInvalidArgument: boolean;
+
+  constructor(params: {
+    message: string;
+    httpStatus: number;
+    rpcStatus?: string;
+    rawMessage?: string;
+  }) {
+    super(params.message);
+    this.name = 'FirestoreRestError';
+    this.httpStatus = params.httpStatus;
+    this.rpcStatus = params.rpcStatus || '';
+    this.rawMessage = params.rawMessage || params.message;
+    const upper = `${this.rpcStatus} ${this.rawMessage}`.toUpperCase();
+    this.isQuotaExceeded =
+      params.httpStatus === 429 ||
+      upper.includes('RESOURCE_EXHAUSTED') ||
+      upper.includes('QUOTA');
+    this.isPermissionDenied =
+      params.httpStatus === 403 ||
+      upper.includes('PERMISSION_DENIED') ||
+      upper.includes('INSUFFICIENT PERMISSIONS');
+    this.isAlreadyExists =
+      params.httpStatus === 409 ||
+      upper.includes('ALREADY_EXISTS');
+    this.isInvalidArgument =
+      params.httpStatus === 400 ||
+      upper.includes('INVALID_ARGUMENT');
+  }
+}
+
+export function isFirestoreQuotaError(err: unknown): boolean {
+  if (err instanceof FirestoreRestError && err.isQuotaExceeded) return true;
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /RESOURCE_EXHAUSTED|QUOTA|hạn mức|đơn vị ghi/i.test(msg);
+}
+
+export function isFirestorePermissionError(err: unknown): boolean {
+  if (err instanceof FirestoreRestError && err.isPermissionDenied) return true;
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /PERMISSION_DENIED|insufficient permissions|Missing or insufficient permissions/i.test(msg);
+}
+
 export async function runAbortableWithTimeout<T>(
   operation: () => Promise<T>,
   options: { signal?: AbortSignal; timeoutMs?: number; timeoutMessage?: string } = {}
 ): Promise<T> {
   const {
     signal,
-    timeoutMs = FIRESTORE_WRITE_TIMEOUT_MS,
+    timeoutMs = FIRESTORE_REST_TIMEOUT_MS,
     timeoutMessage = 'Kết nối máy chủ bị gián đoạn khi đồng bộ. Vui lòng thử lại.',
   } = options;
   throwIfAborted(signal);
@@ -285,22 +342,256 @@ export interface CloudMusicUploadResult {
   chunkCount: number;
 }
 
-async function writeDocWithRetry(
-  writeFn: () => Promise<void>,
+type FirestoreValue =
+  | { stringValue: string }
+  | { integerValue: string }
+  | { doubleValue: number }
+  | { booleanValue: boolean }
+  | { nullValue: null };
+
+function toFirestoreFields(data: Record<string, unknown>): Record<string, FirestoreValue> {
+  const fields: Record<string, FirestoreValue> = {};
+  for (const [key, val] of Object.entries(data)) {
+    if (val === undefined) continue;
+    if (val === null) {
+      fields[key] = { nullValue: null };
+    } else if (typeof val === 'string') {
+      fields[key] = { stringValue: val };
+    } else if (typeof val === 'boolean') {
+      fields[key] = { booleanValue: val };
+    } else if (typeof val === 'number' && Number.isFinite(val)) {
+      if (Number.isInteger(val)) {
+        fields[key] = { integerValue: String(val) };
+      } else {
+        fields[key] = { doubleValue: val };
+      }
+    }
+  }
+  return fields;
+}
+
+function createLinkedRequestSignal(parentSignal?: AbortSignal, timeoutMs = FIRESTORE_REST_TIMEOUT_MS) {
+  const controller = new AbortController();
+  let timedOut = false;
+  let userAborted = Boolean(parentSignal?.aborted);
+
+  if (parentSignal?.aborted) {
+    controller.abort(new UploadAbortedError());
+  }
+
+  const onParentAbort = () => {
+    userAborted = true;
+    controller.abort(new UploadAbortedError());
+  };
+
+  if (parentSignal && !parentSignal.aborted) {
+    parentSignal.addEventListener('abort', onParentAbort, { once: true });
+  }
+
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error('Hết thời gian kết nối tới máy chủ Firestore.'));
+  }, timeoutMs);
+
+  const cleanup = () => {
+    window.clearTimeout(timer);
+    if (parentSignal) {
+      parentSignal.removeEventListener('abort', onParentAbort);
+    }
+  };
+
+  return {
+    signal: controller.signal,
+    isTimedOut: () => timedOut,
+    isUserAborted: () => userAborted || Boolean(parentSignal?.aborted),
+    cleanup,
+  };
+}
+
+async function getAuthIdToken(signal?: AbortSignal, forceRefresh = false): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Bạn cần đăng nhập tài khoản quản trị để đồng bộ nhạc.');
+  }
+  return runAbortableWithTimeout(() => user.getIdToken(forceRefresh), {
+    signal,
+    timeoutMs: 12_000,
+    timeoutMessage: 'Không thể xác thực phiên đăng nhập Firebase (hết thời gian chờ).',
+  });
+}
+
+async function parseFirestoreRestError(res: Response): Promise<FirestoreRestError> {
+  let rpcStatus = '';
+  let rawMessage = `HTTP ${res.status}`;
+  try {
+    const json = await res.json();
+    const errObj = json?.error;
+    if (errObj) {
+      rpcStatus = String(errObj.status || '');
+      rawMessage = String(errObj.message || rawMessage);
+    }
+  } catch {
+    try {
+      const txt = await res.text();
+      if (txt) rawMessage = txt.slice(0, 300);
+    } catch {}
+  }
+
+  const upper = `${rpcStatus} ${rawMessage}`.toUpperCase();
+  let friendly = rawMessage;
+
+  if (res.status === 429 || upper.includes('RESOURCE_EXHAUSTED') || upper.includes('QUOTA')) {
+    friendly =
+      'Đã chạm giới hạn lượt ghi miễn phí trong ngày của Firestore (40.000 đơn vị ghi/ngày). ' +
+      'File .m4a sau khi mã hóa tiêu tốn nhiều đơn vị ghi nên tạm thời không thể tải thêm hôm nay — vui lòng đợi sau 15:00 (giờ VN) khi hạn mức tự đặt lại hoặc nâng cấp gói Firebase.';
+  } else if (res.status === 403 || upper.includes('PERMISSION_DENIED')) {
+    friendly = `Không đủ quyền ghi dữ liệu lên Đám mây (${rawMessage}).`;
+  } else if (res.status === 409 || upper.includes('ALREADY_EXISTS')) {
+    friendly = 'Bài nhạc này đã tồn tại trên hệ thống (trùng mã nhận diện).';
+  } else if (res.status === 400 || upper.includes('INVALID_ARGUMENT')) {
+    friendly = `Dữ liệu tải lên không đúng định dạng quy định (${rawMessage}).`;
+  } else if (res.status === 401 || upper.includes('UNAUTHENTICATED')) {
+    friendly = 'Phiên đăng nhập quản trị đã hết hạn, vui lòng đăng nhập lại.';
+  }
+
+  return new FirestoreRestError({
+    message: friendly,
+    httpStatus: res.status,
+    rpcStatus,
+    rawMessage,
+  });
+}
+
+async function performFirestoreRestRequest(
+  url: string,
+  init: Omit<RequestInit, 'signal'>,
+  options: { signal?: AbortSignal; timeoutMs?: number; ignoreNotFound?: boolean } = {}
+): Promise<void> {
+  const { signal, timeoutMs = FIRESTORE_REST_TIMEOUT_MS, ignoreNotFound = false } = options;
+  let forceRefreshToken = false;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    throwIfAborted(signal);
+    const idToken = await getAuthIdToken(signal, forceRefreshToken);
+    const linked = createLinkedRequestSignal(signal, timeoutMs);
+
+    try {
+      const res = await fetch(url, {
+        ...init,
+        headers: {
+          ...(init.headers || {}),
+          Authorization: `Bearer ${idToken}`,
+        },
+        signal: linked.signal,
+      });
+
+      if (res.ok || (ignoreNotFound && res.status === 404)) {
+        return;
+      }
+
+      const restErr = await parseFirestoreRestError(res);
+
+      if (res.status === 401 && attempt === 0) {
+        forceRefreshToken = true;
+        continue;
+      }
+
+      // Never retry quota, permission, conflict, or schema validation errors
+      if (
+        restErr.isQuotaExceeded ||
+        restErr.isPermissionDenied ||
+        restErr.isAlreadyExists ||
+        restErr.isInvalidArgument ||
+        res.status === 401
+      ) {
+        throw restErr;
+      }
+
+      if (attempt === 0 && (res.status >= 500 || res.status === 408)) {
+        await new Promise((r) => window.setTimeout(r, 450));
+        continue;
+      }
+
+      throw restErr;
+    } catch (err: any) {
+      if (linked.isUserAborted() || isUploadAbortedError(err)) {
+        throw new UploadAbortedError();
+      }
+      if (err instanceof FirestoreRestError) {
+        throw err;
+      }
+
+      const isTimeout = linked.isTimedOut() || err?.name === 'TimeoutError';
+      if (attempt === 0) {
+        await new Promise((r) => window.setTimeout(r, 450));
+        continue;
+      }
+
+      if (isTimeout) {
+        throw new Error(
+          'Hết thời gian truyền dữ liệu lên Firestore. Vui lòng kiểm tra kết nối mạng (hoặc thử file nhẹ hơn) rồi thử lại.'
+        );
+      }
+      throw new Error(
+        err?.message
+          ? `Lỗi kết nối khi đồng bộ lên Đám mây: ${err.message}`
+          : 'Mất kết nối mạng khi đồng bộ lên Đám mây.'
+      );
+    } finally {
+      linked.cleanup();
+    }
+  }
+}
+
+export async function upsertDocumentRest(
+  collectionName: string,
+  docId: string,
+  data: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<void> {
-  try {
-    await runAbortableWithTimeout(writeFn, { signal, timeoutMs: FIRESTORE_WRITE_TIMEOUT_MS });
-  } catch (err) {
-    if (isUploadAbortedError(err)) throw err;
-    const msg = err instanceof Error ? err.message : '';
-    const isPermOrInvalid = /permission|denied|invalid/i.test(msg);
-    if (isPermOrInvalid) throw err;
+  const url = `${FIRESTORE_REST_BASE}/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`;
+  await performFirestoreRestRequest(
+    url,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: toFirestoreFields(data) }),
+    },
+    { signal }
+  );
+}
 
-    // One automatic retry after short backoff on transient stall/timeout
-    await new Promise((r) => window.setTimeout(r, 400));
-    await runAbortableWithTimeout(writeFn, { signal, timeoutMs: FIRESTORE_WRITE_TIMEOUT_MS });
-  }
+export async function createDocumentRest(
+  collectionName: string,
+  docId: string,
+  data: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<void> {
+  const url = `${FIRESTORE_REST_BASE}/${encodeURIComponent(collectionName)}?documentId=${encodeURIComponent(docId)}`;
+  await performFirestoreRestRequest(
+    url,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: toFirestoreFields(data) }),
+    },
+    { signal }
+  );
+}
+
+export async function deleteDocumentRest(
+  collectionName: string,
+  docId: string,
+  signal?: AbortSignal
+): Promise<void> {
+  const url = `${FIRESTORE_REST_BASE}/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`;
+  await performFirestoreRestRequest(
+    url,
+    {
+      method: 'DELETE',
+    },
+    { signal, timeoutMs: 12_000, ignoreNotFound: true }
+  );
 }
 
 export async function uploadTrackToCloud(
@@ -335,7 +626,10 @@ export async function uploadTrackToCloud(
   if (cover) {
     try {
       const prepared = await prepareCoverDataUrl(cover);
-      if (prepared.length <= MAX_COVER_DATA_URL_CHARS) {
+      if (
+        prepared.length <= MAX_COVER_DATA_URL_CHARS &&
+        /^data:image\/(jpeg|jpg|png);base64,[A-Za-z0-9+/=]+$/.test(prepared)
+      ) {
         coverDataUrl = prepared;
       }
     } catch (err) {
@@ -350,7 +644,7 @@ export async function uploadTrackToCloud(
   const report = () => {
     completedSteps += 1;
     if (onProgress) {
-      onProgress(Math.min(98, Math.max(2, Math.round((completedSteps / totalSteps) * 100))));
+      onProgress(Math.min(97, Math.max(2, Math.round((completedSteps / totalSteps) * 100))));
     }
   };
 
@@ -358,14 +652,15 @@ export async function uploadTrackToCloud(
 
   try {
     if (coverDataUrl) {
-      await writeDocWithRetry(
-        () =>
-          setDoc(doc(db, 'global_music_covers', trackId), {
-            trackId,
-            data: coverDataUrl,
-            uploadedByUid: uid,
-            createdAt,
-          }),
+      await upsertDocumentRest(
+        'global_music_covers',
+        trackId,
+        {
+          trackId,
+          data: coverDataUrl,
+          uploadedByUid: uid,
+          createdAt,
+        },
         signal
       );
       uploadedCover = true;
@@ -390,15 +685,16 @@ export async function uploadTrackToCloud(
           const chunkB64 = uint8ToBase64(slice);
           const chunkId = `${trackId}_part_${idx}`;
 
-          await writeDocWithRetry(
-            () =>
-              setDoc(doc(db, 'global_music_chunks', chunkId), {
-                trackId,
-                index: idx,
-                data: chunkB64,
-                uploadedByUid: uid,
-                createdAt,
-              }),
+          await upsertDocumentRest(
+            'global_music_chunks',
+            chunkId,
+            {
+              trackId,
+              index: idx,
+              data: chunkB64,
+              uploadedByUid: uid,
+              createdAt,
+            },
             signal
           );
 
@@ -422,7 +718,7 @@ export async function uploadTrackToCloud(
       }
     } catch {}
 
-    onProgress?.(100);
+    onProgress?.(98);
 
     return {
       audioUrl: `cloud-music://${trackId}`,
@@ -430,11 +726,13 @@ export async function uploadTrackToCloud(
       chunkCount,
     };
   } catch (err) {
-    // Roll back partial cover & chunks if aborted or failed
-    await Promise.allSettled([
-      ...(uploadedCover ? [deleteDoc(doc(db, 'global_music_covers', trackId))] : []),
-      ...uploadedChunkIds.map((id) => deleteDoc(doc(db, 'global_music_chunks', id))),
-    ]);
+    // Roll back only partial cover/chunks uploaded in this failed/aborted attempt
+    if (uploadedCover || uploadedChunkIds.length > 0) {
+      await Promise.allSettled([
+        ...(uploadedCover ? [deleteDocumentRest('global_music_covers', trackId).catch(() => {})] : []),
+        ...uploadedChunkIds.map((id) => deleteDocumentRest('global_music_chunks', id).catch(() => {})),
+      ]);
+    }
     throw err;
   }
 }
@@ -633,12 +931,12 @@ export async function deleteCloudMusicData(track: MusicTrack): Promise<void> {
   ]);
 
   const tasks: Promise<unknown>[] = [
-    deleteDoc(doc(db, 'global_music_covers', cloudId)).catch(() => {}),
+    deleteDocumentRest('global_music_covers', cloudId).catch(() => {}),
   ];
 
   const totalChunks = Math.max(0, track.chunkCount || 0);
   for (let i = 0; i < totalChunks; i++) {
-    tasks.push(deleteDoc(doc(db, 'global_music_chunks', `${cloudId}_part_${i}`)).catch(() => {}));
+    tasks.push(deleteDocumentRest('global_music_chunks', `${cloudId}_part_${i}`).catch(() => {}));
   }
 
   await Promise.allSettled(tasks);
