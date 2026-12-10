@@ -2,31 +2,20 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import {
   Play,
   Pause,
-  SkipBack,
-  SkipForward,
-  Repeat,
-  Repeat1,
-  Shuffle,
-  Volume2,
-  VolumeX,
   Upload,
   Music,
-  Headphones,
   Trash2,
   Search,
-  Clock,
   Edit3,
   Check,
   X,
-  Plus,
   Disc3,
-  Disc,
-  User,
   LayoutList,
   LayoutGrid,
 } from 'lucide-react';
 import { MusicTrack } from '../types';
 import { useMusicTracks } from '../hooks/useMusicTracks';
+import PrettyPantherPlayer from './PrettyPantherPlayer';
 import { notify } from '../utils/feedback';
 import { parseM4aMetadata } from '../utils/m4aMetadata';
 import {
@@ -42,16 +31,7 @@ interface MusicPlayerViewProps {
   isAdmin: boolean;
 }
 
-type RepeatMode = 'off' | 'all' | 'one';
 type PlaylistViewMode = 'list' | 'grid';
-
-const BREAK_TIMER_OPTIONS = [
-  { label: 'Không hẹn giờ', minutes: 0 },
-  { label: '5 phút', minutes: 5 },
-  { label: '10 phút', minutes: 10 },
-  { label: '15 phút', minutes: 15 },
-  { label: '30 phút', minutes: 30 },
-];
 
 function formatDuration(seconds?: number): string {
   if (!seconds || !Number.isFinite(seconds) || seconds < 0) return '00:00';
@@ -163,14 +143,12 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const playlistSectionRef = useRef<HTMLElement | null>(null);
 
   const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(0.85);
-  const [isMuted, setIsMuted] = useState(false);
-  const [repeatMode, setRepeatMode] = useState<RepeatMode>('all');
   const [isShuffle, setIsShuffle] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [playlistViewMode, setPlaylistViewMode] = useState<PlaylistViewMode>('list');
@@ -182,10 +160,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   const activeLoadSeqRef = useRef(0);
   const loadedTrackIdRef = useRef<string | null>(null);
   const shouldAutoPlayRef = useRef(false);
-
-  // Break sleep timer
-  const [timerMinutes, setTimerMinutes] = useState(0);
-  const [timerRemainingSec, setTimerRemainingSec] = useState(0);
 
   // Admin upload panel state
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -274,37 +248,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
       setCurrentTime(0);
     }
   }, [tracks, currentTrackId]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.volume = isMuted ? 0 : volume;
-    audio.muted = isMuted;
-  }, [volume, isMuted]);
-
-  useEffect(() => {
-    if (timerRemainingSec <= 0) return;
-    const interval = window.setInterval(() => {
-      setTimerRemainingSec((prev) => {
-        if (prev <= 1) {
-          if (audioRef.current) {
-            audioRef.current.pause();
-          }
-          setIsPlaying(false);
-          setTimerMinutes(0);
-          notify.info('Hết thời gian nghỉ thư giãn. Chúc bạn học tập hiệu quả!');
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [timerRemainingSec]);
-
-  const handleSelectBreakTimer = (mins: number) => {
-    setTimerMinutes(mins);
-    setTimerRemainingSec(mins > 0 ? mins * 60 : 0);
-  };
 
   const loadTrackIntoAudio = useCallback(async (track: MusicTrack, autoPlay: boolean) => {
     const audio = audioRef.current;
@@ -422,15 +365,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     (fromEnded = false) => {
       if (tracks.length === 0 || !currentTrack) return;
 
-      if (fromEnded && repeatMode === 'one') {
-        const audio = audioRef.current;
-        if (audio) {
-          audio.currentTime = 0;
-          audio.play().catch(() => setIsPlaying(false));
-        }
-        return;
-      }
-
       if (isShuffle && tracks.length > 1) {
         const candidates = tracks.filter((t) => t.id !== currentTrack.id);
         const randomTrack = candidates[Math.floor(Math.random() * candidates.length)];
@@ -442,17 +376,13 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
       const nextIdx = idx + 1;
 
       if (nextIdx >= tracks.length) {
-        if (repeatMode === 'all' || !fromEnded) {
-          playTrackById(tracks[0].id, true);
-        } else {
-          setIsPlaying(false);
-        }
+        playTrackById(tracks[0].id, true);
         return;
       }
 
       playTrackById(tracks[nextIdx].id, true);
     },
-    [tracks, currentTrack, repeatMode, isShuffle, playTrackById]
+    [tracks, currentTrack, isShuffle, playTrackById]
   );
 
   const handlePrev = useCallback(() => {
@@ -515,17 +445,12 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
     } catch {}
   }, [currentTrack, resolvedCovers, handleTogglePlay, handlePrev, handleNext]);
 
-  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const nextTime = Number(e.target.value);
+  const handleSeek = useCallback((nextTime: number) => {
     setCurrentTime(nextTime);
     if (audioRef.current && Number.isFinite(nextTime)) {
       audioRef.current.currentTime = nextTime;
     }
-  };
-
-  const handleCycleRepeat = () => {
-    setRepeatMode((prev) => (prev === 'all' ? 'one' : prev === 'one' ? 'off' : 'all'));
-  };
+  }, []);
 
   const handleChooseFile = async (file: File | null) => {
     if (!file) return;
@@ -666,12 +591,6 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
   };
 
   const effectiveDuration = duration > 0 ? duration : currentTrack?.durationSec || 0;
-  const progressPercent =
-    effectiveDuration > 0 ? Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100)) : 0;
-  const currentCoverSrc = currentTrack ? resolvedCovers[currentTrack.id] : undefined;
-  const currentHasValidCover = Boolean(
-    currentTrack && currentCoverSrc && !brokenCoverIds[currentTrack.id]
-  );
 
   return (
     <div className="w-full max-w-7xl mx-auto px-3 sm:px-5 py-4 sm:py-6 flex-1 flex flex-col gap-5">
@@ -694,33 +613,20 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
         }}
       />
 
-      {/* Page Heading */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-2xl bg-theme-accent/15 border border-theme-accent/30 text-theme-accent flex items-center justify-center shrink-0">
-            <Headphones className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-lg sm:text-2xl font-serif font-bold text-theme-primary leading-tight truncate text-balance">
-              Góc nghe nhạc thư giãn
-            </h1>
-            <p className="text-xs sm:text-sm text-theme-muted mt-0.5">
-              Nghỉ ngơi nhẹ nhàng sau những giờ ôn luyện Kanji và từ vựng căng thẳng
-            </p>
-          </div>
-        </div>
-
-        {isAdmin && (
+      {/* Admin Upload Action */}
+      {isAdmin && (
+        <div className="flex items-center justify-end">
           <button
             type="button"
             onClick={() => setIsUploadOpen((prev) => !prev)}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-theme-accent text-theme-inverted font-semibold text-sm flex items-center gap-2 shadow-xs hover:opacity-95 transition-opacity cursor-pointer shrink-0 whitespace-nowrap"
+            aria-label={isUploadOpen ? 'Đóng tải lên' : 'Tải nhạc .m4a lên'}
+            title={isUploadOpen ? 'Đóng tải lên' : 'Tải nhạc .m4a lên'}
+            className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl bg-theme-accent text-theme-inverted flex items-center justify-center shadow-xs hover:opacity-95 transition-opacity cursor-pointer shrink-0"
           >
-            {isUploadOpen ? <X className="w-4 h-4 shrink-0" /> : <Plus className="w-4 h-4 shrink-0" />}
-            <span>{isUploadOpen ? 'Đóng tải lên' : 'Tải nhạc .m4a lên'}</span>
+            {isUploadOpen ? <X className="w-5 h-5" /> : <Upload className="w-5 h-5" />}
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Admin Upload Drawer */}
       {isAdmin && isUploadOpen && (
@@ -865,281 +771,64 @@ export default function MusicPlayerView({ isAdmin }: MusicPlayerViewProps) {
 
       {/* Main 2-Column Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Deck: Vinyl + Album Artwork Stage */}
+        {/* Left Deck: Sticky Balanced Turntable Stage with PrettyPantherPlayer */}
         <section
           aria-label="Trình phát nhạc thư giãn"
-          className="lg:col-span-5 relative overflow-hidden bg-theme-panel border border-theme-subtle rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col gap-5"
+          className="lg:col-span-5 lg:sticky lg:top-24 relative bg-theme-panel border border-theme-subtle rounded-3xl shadow-sm min-h-[270px] sm:min-h-[300px] pt-14 pb-8 px-6 sm:px-8 flex flex-col items-center justify-center"
         >
-          {/* Ambient soft color bloom extracted dynamically from album artwork */}
-          {currentHasValidCover && currentCoverSrc && (
+          {currentTrack && resolvedCovers[currentTrack.id] && !brokenCoverIds[currentTrack.id] && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -top-16 inset-x-0 h-64 opacity-[0.18] blur-3xl transition-opacity duration-500"
-              style={{
-                backgroundImage: `url("${currentCoverSrc}")`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-              }}
-            />
+              className="pointer-events-none absolute inset-0 rounded-3xl overflow-hidden"
+            >
+              <div
+                className="w-full h-full opacity-[0.12] blur-3xl scale-110 transition-opacity duration-500"
+                style={{
+                  backgroundImage: `url("${resolvedCovers[currentTrack.id]}")`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                }}
+              />
+            </div>
           )}
 
-          {/* Vinyl + Sleeve Stage */}
-          <div className="relative flex flex-col items-center text-center gap-4 pt-2">
-            <div className="relative flex items-center justify-center">
-              {/* Peeking spinning vinyl record behind sleeve */}
-              <div
-                aria-hidden="true"
-                className={`hidden sm:flex absolute right-0 w-40 h-40 rounded-full bg-[#151518] border border-white/15 shadow-xl items-center justify-center transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                  isPlaying ? 'translate-x-10' : 'translate-x-5'
-                }`}
-              >
-                <div
-                  className={`w-full h-full rounded-full flex items-center justify-center ${
-                    isPlaying ? 'animate-[spin_10s_linear_infinite]' : ''
-                  }`}
-                  style={{
-                    background:
-                      'repeating-radial-gradient(circle at center, rgba(255,255,255,0.06) 0px, rgba(255,255,255,0.06) 1px, transparent 2px, transparent 6px)',
-                  }}
-                >
-                  <div className="w-12 h-12 rounded-full bg-theme-accent/85 border-4 border-[#151518] flex items-center justify-center">
-                    <div className="w-2.5 h-2.5 rounded-full bg-[#151518]" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Front Album Sleeve */}
-              <div
-                className={`relative z-10 w-44 h-44 sm:w-48 sm:h-48 rounded-2xl overflow-hidden border border-theme-strong/60 shadow-xl bg-theme-base-alt transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                  isPlaying ? 'scale-[1.02]' : 'scale-100'
-                }`}
-              >
-                {currentHasValidCover && currentCoverSrc && currentTrack ? (
-                  <img
-                    src={currentCoverSrc}
-                    alt={`Ảnh bìa ${currentTrack.title}`}
-                    referrerPolicy="no-referrer"
-                    onError={() => markCoverBroken(currentTrack.id)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <FallbackArtwork title={currentTrack?.title} size="lg" />
-                )}
-              </div>
-            </div>
-
-            {currentTrack ? (
-              <div className="w-full min-w-0 space-y-1.5 pt-1">
-                <div className="inline-flex items-center justify-center gap-2 text-xs font-medium text-theme-accent tabular-nums">
-                  <EqualizerBars playing={isPlaying} compact />
-                  <span>
-                    {isLoadingAudio
-                      ? `Đang tải từ đám mây${audioLoadProgress > 0 ? ` (${audioLoadProgress}%)` : '...'}`
-                      : isPlaying
-                        ? 'Đang phát'
-                        : 'Sẵn sàng phát'}
-                  </span>
-                </div>
-
-                <h2 className="text-lg sm:text-xl font-bold text-theme-primary leading-snug break-words text-balance">
-                  {currentTrack.title}
-                </h2>
-
-                <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs sm:text-sm text-theme-muted">
-                  <span className="inline-flex items-center gap-1 font-medium text-theme-primary/90">
-                    <User className="w-3.5 h-3.5 text-theme-accent shrink-0" />
-                    <span>{currentTrack.artist}</span>
-                  </span>
-                  {currentTrack.album && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1">
-                        <Disc className="w-3.5 h-3.5 text-theme-accent shrink-0" />
-                        <span>{currentTrack.album}</span>
-                      </span>
-                    </>
-                  )}
-                </div>
-
-                {currentTrack.note && (
-                  <p className="text-xs text-theme-primary/80 bg-theme-base-alt/70 border border-theme-subtle rounded-xl px-3.5 py-2 mt-2">
-                    {currentTrack.note}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-1">
-                <h2 className="text-base font-bold text-theme-primary">Chưa có bài nhạc nào</h2>
-                <p className="text-xs text-theme-muted">
-                  {isAdmin
-                    ? 'Hãy bấm "Tải nhạc .m4a lên" ở góc trên để thêm nhạc thư giãn.'
-                    : 'Quản trị viên chưa tải bài nhạc .m4a nào lên danh sách.'}
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* Seek Bar */}
-          <div className="relative space-y-1.5">
-            <div className="relative flex items-center h-6">
-              <input
-                type="range"
-                aria-label="Thanh tua thời gian bài nhạc"
-                min={0}
-                max={effectiveDuration || 100}
-                step={0.5}
-                disabled={!currentTrack}
-                value={Math.min(currentTime, effectiveDuration || 100)}
-                onChange={handleSeek}
-                className="w-full h-2 rounded-full appearance-none cursor-pointer accent-[var(--theme-accent)] bg-theme-base-alt border border-theme-subtle disabled:opacity-40"
-                style={{
-                  background: `linear-gradient(to right, var(--theme-accent) ${progressPercent}%, var(--theme-bg-alt) ${progressPercent}%)`,
-                }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-xs text-theme-muted tabular-nums">
-              <span>{formatDuration(currentTime)}</span>
-              <span>{formatDuration(effectiveDuration)}</span>
-            </div>
-          </div>
-
-          {/* Primary Transport Controls */}
-          <div className="relative flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setIsShuffle((prev) => !prev)}
-              disabled={tracks.length < 2}
-              aria-pressed={isShuffle}
-              aria-label="Phát ngẫu nhiên"
-              title="Phát ngẫu nhiên"
-              className={`min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 ${
-                isShuffle
-                  ? 'bg-theme-accent/15 text-theme-accent border border-theme-accent/40'
-                  : 'text-theme-muted hover:text-theme-primary hover:bg-theme-hover'
-              }`}
-            >
-              <Shuffle className="w-4 h-4" />
-            </button>
-
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={handlePrev}
-                disabled={!currentTrack}
-                aria-label="Bài trước"
-                title="Bài trước"
-                className="min-h-[46px] min-w-[46px] rounded-full border border-theme-subtle bg-theme-base-alt text-theme-primary hover:bg-theme-hover flex items-center justify-center transition-transform duration-150 active:scale-95 cursor-pointer disabled:opacity-40"
-              >
-                <SkipBack className="w-5 h-5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={handleTogglePlay}
-                disabled={!currentTrack || isLoadingAudio}
-                aria-label={isPlaying ? 'Tạm dừng' : 'Phát nhạc'}
-                className="w-14 h-14 rounded-full bg-theme-accent text-theme-inverted shadow-md hover:opacity-95 flex items-center justify-center transition-transform duration-150 active:scale-95 cursor-pointer disabled:opacity-60"
-              >
-                {isLoadingAudio ? (
-                  <span className="w-5 h-5 border-2 border-theme-inverted/40 border-t-theme-inverted rounded-full animate-spin" />
-                ) : isPlaying ? (
-                  <Pause className="w-6 h-6" />
-                ) : (
-                  <Play className="w-6 h-6 ml-0.5" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleNext(false)}
-                disabled={!currentTrack}
-                aria-label="Bài tiếp theo"
-                title="Bài tiếp theo"
-                className="min-h-[46px] min-w-[46px] rounded-full border border-theme-subtle bg-theme-base-alt text-theme-primary hover:bg-theme-hover flex items-center justify-center transition-transform duration-150 active:scale-95 cursor-pointer disabled:opacity-40"
-              >
-                <SkipForward className="w-5 h-5" />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleCycleRepeat}
-              aria-label={`Lặp lại: ${repeatMode === 'one' ? 'Một bài' : repeatMode === 'all' ? 'Tất cả' : 'Tắt'}`}
-              title={
-                repeatMode === 'one'
-                  ? 'Đang lặp lại 1 bài'
-                  : repeatMode === 'all'
-                    ? 'Đang lặp toàn danh sách'
-                    : 'Không lặp lại'
+          <div className="relative z-10 flex flex-col items-center">
+            <PrettyPantherPlayer
+              title={currentTrack ? currentTrack.title : 'Chưa có bài nhạc'}
+              artist={
+                currentTrack
+                  ? currentTrack.album
+                    ? `${currentTrack.artist} · ${currentTrack.album}`
+                    : currentTrack.artist
+                  : 'Chọn bài nhạc .m4a'
               }
-              className={`min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                repeatMode !== 'off'
-                  ? 'bg-theme-accent/15 text-theme-accent border border-theme-accent/40'
-                  : 'text-theme-muted hover:text-theme-primary hover:bg-theme-hover'
-              }`}
-            >
-              {repeatMode === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
-            </button>
-          </div>
-
-          {/* Volume + Break Timer Controls */}
-          <div className="relative pt-4 border-t border-theme-subtle space-y-3">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setIsMuted((prev) => !prev)}
-                aria-label={isMuted ? 'Bật tiếng' : 'Tắt tiếng'}
-                className="min-h-[40px] min-w-[40px] rounded-lg text-theme-muted hover:text-theme-primary hover:bg-theme-hover flex items-center justify-center cursor-pointer shrink-0"
-              >
-                {isMuted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-              <input
-                type="range"
-                aria-label="Âm lượng"
-                min={0}
-                max={1}
-                step={0.05}
-                value={isMuted ? 0 : volume}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setVolume(v);
-                  if (v > 0 && isMuted) setIsMuted(false);
-                }}
-                className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-[var(--theme-accent)] bg-theme-base-alt border border-theme-subtle"
-              />
-              <span className="text-xs text-theme-muted tabular-nums w-9 text-right shrink-0">
-                {Math.round((isMuted ? 0 : volume) * 100)}%
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-theme-muted">
-                <Clock className="w-3.5 h-3.5 text-theme-accent shrink-0" />
-                <span>Hẹn giờ nghỉ:</span>
-                {timerRemainingSec > 0 && (
-                  <span className="font-bold text-theme-accent tabular-nums">
-                    {formatDuration(timerRemainingSec)}
-                  </span>
-                )}
-              </div>
-              <select
-                aria-label="Chọn thời gian hẹn giờ tắt nhạc"
-                value={timerMinutes}
-                onChange={(e) => handleSelectBreakTimer(Number(e.target.value))}
-                className="min-h-[38px] px-2.5 rounded-lg bg-theme-base-alt border border-theme-subtle text-xs font-medium text-theme-primary focus:outline-none focus:border-theme-accent cursor-pointer"
-              >
-                {BREAK_TIMER_OPTIONS.map((opt) => (
-                  <option key={opt.minutes} value={opt.minutes}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+              coverSrc={
+                currentTrack && !brokenCoverIds[currentTrack.id]
+                  ? resolvedCovers[currentTrack.id]
+                  : undefined
+              }
+              currentTime={currentTime}
+              duration={effectiveDuration}
+              isPlaying={isPlaying}
+              isShuffle={isShuffle}
+              hasTrack={Boolean(currentTrack)}
+              isLoadingAudio={isLoadingAudio}
+              audioLoadProgress={audioLoadProgress}
+              onTogglePlay={handleTogglePlay}
+              onPrev={handlePrev}
+              onNext={() => handleNext(false)}
+              onToggleShuffle={() => setIsShuffle((prev) => !prev)}
+              onSeek={handleSeek}
+              onFocusPlaylist={() =>
+                playlistSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+              }
+            />
           </div>
         </section>
 
         {/* Right Panel: Cover-Forward Interactive Playlist */}
         <section
+          ref={playlistSectionRef}
           aria-label="Danh sách bài nhạc"
           className="lg:col-span-7 bg-theme-panel border border-theme-subtle rounded-3xl p-4 sm:p-6 shadow-sm flex flex-col gap-4"
         >
