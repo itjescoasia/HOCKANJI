@@ -25,7 +25,7 @@ async function startServer() {
   app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Range, X-File-Name');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Range, X-File-Name, X-Track-Id, X-Upload-Kind, X-Cover-Ext');
     res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length');
     if (req.method === 'OPTIONS') {
       return res.sendStatus(204);
@@ -1486,6 +1486,342 @@ QUY TẮC BẮT BUỘC:
     } catch (err: any) {
       console.error('[Music] Delete file error:', err);
       res.status(500).json({ error: 'Không thể xóa file nhạc: ' + (err?.message || 'Lỗi máy chủ') });
+    }
+  });
+
+  // ==================== CLOUDFLARE R2 MUSIC STORAGE ROUTES ====================
+  function getR2RuntimeConfig() {
+    const accountId = String(process.env.R2_ACCOUNT_ID || '').trim();
+    const accessKeyId = String(process.env.R2_ACCESS_KEY_ID || '').trim();
+    const secretAccessKey = String(process.env.R2_SECRET_ACCESS_KEY || '').trim();
+    const bucketName = String(process.env.R2_BUCKET_NAME || '').trim();
+    let publicBaseUrl = String(process.env.R2_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+    if (publicBaseUrl && !/^https?:\/\//i.test(publicBaseUrl)) {
+      publicBaseUrl = `https://${publicBaseUrl}`;
+    }
+    const rawEndpoint = String(process.env.R2_ENDPOINT || '').trim();
+    const endpointHost = rawEndpoint
+      ? rawEndpoint.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+      : accountId
+        ? `${accountId}.r2.cloudflarestorage.com`
+        : '';
+
+    const missingKeys: string[] = [];
+    if (!accountId) missingKeys.push('R2_ACCOUNT_ID');
+    if (!accessKeyId) missingKeys.push('R2_ACCESS_KEY_ID');
+    if (!secretAccessKey) missingKeys.push('R2_SECRET_ACCESS_KEY');
+    if (!bucketName) missingKeys.push('R2_BUCKET_NAME');
+    if (!publicBaseUrl) missingKeys.push('R2_PUBLIC_URL');
+
+    return {
+      configured: missingKeys.length === 0 && Boolean(endpointHost),
+      accountId,
+      accessKeyId,
+      secretAccessKey,
+      bucketName,
+      publicBaseUrl,
+      endpointHost,
+      missingKeys,
+    };
+  }
+
+  function rfc3986Encode(str: string): string {
+    return encodeURIComponent(str).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  }
+
+  function hmacSha256(key: string | Buffer, data: string): Buffer {
+    return crypto.createHmac('sha256', key).update(data, 'utf8').digest();
+  }
+
+  function getSigV4Dates(now = new Date()) {
+    const iso = now.toISOString(); // YYYY-MM-DDTHH:mm:ss.sssZ
+    const dateStamp = iso.slice(0, 10).replace(/-/g, '');
+    const amzDate = iso.slice(0, 19).replace(/[-:]/g, '') + 'Z';
+    return { dateStamp, amzDate };
+  }
+
+  function deriveR2SigningKey(secretAccessKey: string, dateStamp: string): Buffer {
+    const kDate = hmacSha256(`AWS4${secretAccessKey}`, dateStamp);
+    const kRegion = hmacSha256(kDate, 'auto');
+    const kService = hmacSha256(kRegion, 's3');
+    return hmacSha256(kService, 'aws4_request');
+  }
+
+  function createR2PresignedPutUrl(
+    cfg: ReturnType<typeof getR2RuntimeConfig>,
+    objectKey: string,
+    expiresSec = 900
+  ): string {
+    const { dateStamp, amzDate } = getSigV4Dates();
+    const credentialScope = `${dateStamp}/auto/s3/aws4_request`;
+    const encodedKey = objectKey.split('/').map(rfc3986Encode).join('/');
+    const canonicalUri = `/${rfc3986Encode(cfg.bucketName)}/${encodedKey}`;
+
+    const queryPairs: Array<[string, string]> = [
+      ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+      ['X-Amz-Credential', `${cfg.accessKeyId}/${credentialScope}`],
+      ['X-Amz-Date', amzDate],
+      ['X-Amz-Expires', String(expiresSec)],
+      ['X-Amz-SignedHeaders', 'host'],
+    ];
+    queryPairs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    const canonicalQueryString = queryPairs
+      .map(([k, v]) => `${rfc3986Encode(k)}=${rfc3986Encode(v)}`)
+      .join('&');
+
+    const canonicalHeaders = `host:${cfg.endpointHost}\n`;
+    const canonicalRequest = [
+      'PUT',
+      canonicalUri,
+      canonicalQueryString,
+      canonicalHeaders,
+      'host',
+      'UNSIGNED-PAYLOAD',
+    ].join('\n');
+
+    const canonicalHash = crypto.createHash('sha256').update(canonicalRequest, 'utf8').digest('hex');
+    const stringToSign = ['AWS4-HMAC-SHA256', amzDate, credentialScope, canonicalHash].join('\n');
+    const signingKey = deriveR2SigningKey(cfg.secretAccessKey, dateStamp);
+    const signature = crypto.createHmac('sha256', signingKey).update(stringToSign, 'utf8').digest('hex');
+
+    return `https://${cfg.endpointHost}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`;
+  }
+
+  async function executeSignedR2Request(
+    cfg: ReturnType<typeof getR2RuntimeConfig>,
+    method: 'PUT' | 'DELETE',
+    objectKey: string,
+    body?: Buffer,
+    contentType?: string
+  ): Promise<Response> {
+    const { dateStamp, amzDate } = getSigV4Dates();
+    const credentialScope = `${dateStamp}/auto/s3/aws4_request`;
+    const encodedKey = objectKey.split('/').map(rfc3986Encode).join('/');
+    const canonicalUri = `/${rfc3986Encode(cfg.bucketName)}/${encodedKey}`;
+    const payloadHashHex = body
+      ? crypto.createHash('sha256').update(body).digest('hex')
+      : crypto.createHash('sha256').update('').digest('hex');
+
+    const headersToSign: Record<string, string> = {
+      host: cfg.endpointHost,
+      'x-amz-content-sha256': payloadHashHex,
+      'x-amz-date': amzDate,
+    };
+    if (contentType) {
+      headersToSign['content-type'] = contentType;
+    }
+
+    const sortedKeys = Object.keys(headersToSign).sort();
+    const canonicalHeaders = sortedKeys.map((k) => `${k}:${headersToSign[k]}\n`).join('');
+    const signedHeaders = sortedKeys.join(';');
+
+    const canonicalRequest = [
+      method,
+      canonicalUri,
+      '',
+      canonicalHeaders,
+      signedHeaders,
+      payloadHashHex,
+    ].join('\n');
+
+    const canonicalHash = crypto.createHash('sha256').update(canonicalRequest, 'utf8').digest('hex');
+    const stringToSign = ['AWS4-HMAC-SHA256', amzDate, credentialScope, canonicalHash].join('\n');
+    const signingKey = deriveR2SigningKey(cfg.secretAccessKey, dateStamp);
+    const signature = crypto.createHmac('sha256', signingKey).update(stringToSign, 'utf8').digest('hex');
+
+    const authHeader = `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+    const fetchHeaders: Record<string, string> = {
+      'x-amz-date': amzDate,
+      'x-amz-content-sha256': payloadHashHex,
+      Authorization: authHeader,
+    };
+    if (contentType) {
+      fetchHeaders['Content-Type'] = contentType;
+    }
+
+    return fetch(`https://${cfg.endpointHost}${canonicalUri}`, {
+      method,
+      headers: fetchHeaders,
+      body: body ? new Uint8Array(body) : undefined,
+    });
+  }
+
+  function isValidImageCoverBuffer(buf: Buffer, ext: 'jpg' | 'png'): boolean {
+    if (!buf || buf.length < 16) return false;
+    if (ext === 'png') {
+      return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    }
+    return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+
+  app.get('/api/music/r2-status', (_req, res) => {
+    const cfg = getR2RuntimeConfig();
+    res.json({
+      configured: cfg.configured,
+      missingKeys: cfg.missingKeys,
+      bucketName: cfg.bucketName || undefined,
+      publicUrlConfigured: Boolean(cfg.publicBaseUrl),
+    });
+  });
+
+  app.post('/api/music/r2-presign', requireMusicAdmin, async (req, res) => {
+    try {
+      const cfg = getR2RuntimeConfig();
+      if (!cfg.configured) {
+        return res.status(503).json({
+          error: `Chưa cấu hình Cloudflare R2 trên máy chủ (thiếu: ${cfg.missingKeys.join(', ')}).`,
+          code: 'R2_NOT_CONFIGURED',
+          missingKeys: cfg.missingKeys,
+        });
+      }
+
+      const trackId = String(req.body?.trackId || '').trim();
+      if (!/^[a-zA-Z0-9_-]{4,128}$/.test(trackId)) {
+        return res.status(400).json({ error: 'Mã trackId không hợp lệ.' });
+      }
+
+      const hasCover = Boolean(req.body?.hasCover);
+      const coverExt: 'jpg' | 'png' = req.body?.coverExt === 'png' ? 'png' : 'jpg';
+
+      const audioKey = `music/${trackId}.m4a`;
+      const audioUploadUrl = createR2PresignedPutUrl(cfg, audioKey, 900);
+      const audioPublicUrl = `${cfg.publicBaseUrl}/${audioKey}`;
+
+      let coverKey: string | undefined;
+      let coverUploadUrl: string | undefined;
+      let coverPublicUrl: string | undefined;
+      if (hasCover) {
+        coverKey = `covers/${trackId}.${coverExt}`;
+        coverUploadUrl = createR2PresignedPutUrl(cfg, coverKey, 900);
+        coverPublicUrl = `${cfg.publicBaseUrl}/${coverKey}`;
+      }
+
+      res.json({
+        audioKey,
+        audioUploadUrl,
+        audioPublicUrl,
+        ...(coverKey ? { coverKey, coverUploadUrl, coverPublicUrl } : {}),
+      });
+    } catch (err: any) {
+      console.error('[Music R2] Presign error:', err);
+      res.status(500).json({ error: 'Không thể tạo liên kết tải lên Cloudflare R2.' });
+    }
+  });
+
+  app.post(
+    '/api/music/r2-upload',
+    requireMusicAdmin,
+    express.raw({
+      type: [
+        'audio/mp4',
+        'audio/x-m4a',
+        'audio/m4a',
+        'audio/aac',
+        'image/jpeg',
+        'image/png',
+        'application/octet-stream',
+      ],
+      limit: '50mb',
+    }),
+    async (req, res) => {
+      try {
+        const cfg = getR2RuntimeConfig();
+        if (!cfg.configured) {
+          return res.status(503).json({
+            error: `Chưa cấu hình Cloudflare R2 trên máy chủ (thiếu: ${cfg.missingKeys.join(', ')}).`,
+            code: 'R2_NOT_CONFIGURED',
+            missingKeys: cfg.missingKeys,
+          });
+        }
+
+        const trackId = String(req.headers['x-track-id'] || '').trim();
+        const kind = String(req.headers['x-upload-kind'] || 'audio').trim();
+        const coverExt: 'jpg' | 'png' =
+          String(req.headers['x-cover-ext'] || '').trim().toLowerCase() === 'png' ? 'png' : 'jpg';
+
+        if (!/^[a-zA-Z0-9_-]{4,128}$/.test(trackId)) {
+          return res.status(400).json({ error: 'Mã trackId không hợp lệ.' });
+        }
+
+        const buffer = Buffer.isBuffer(req.body) ? req.body : null;
+        if (!buffer || buffer.length === 0) {
+          return res.status(400).json({ error: 'Dữ liệu tải lên trống.' });
+        }
+
+        let objectKey: string;
+        let contentType: string;
+        if (kind === 'cover') {
+          if (buffer.length > 2 * 1024 * 1024) {
+            return res.status(413).json({ error: 'Ảnh bìa vượt quá giới hạn 2MB.' });
+          }
+          if (!isValidImageCoverBuffer(buffer, coverExt)) {
+            return res.status(400).json({ error: 'Định dạng ảnh bìa không hợp lệ.' });
+          }
+          objectKey = `covers/${trackId}.${coverExt}`;
+          contentType = coverExt === 'png' ? 'image/png' : 'image/jpeg';
+        } else {
+          if (buffer.length > 50 * 1024 * 1024) {
+            return res.status(413).json({ error: 'Dung lượng file .m4a vượt quá giới hạn 50MB.' });
+          }
+          if (!isValidM4aBuffer(buffer)) {
+            return res.status(400).json({ error: 'Nội dung file không đúng định dạng .m4a hợp lệ.' });
+          }
+          objectKey = `music/${trackId}.m4a`;
+          contentType = 'audio/mp4';
+        }
+
+        const r2Res = await executeSignedR2Request(cfg, 'PUT', objectKey, buffer, contentType);
+        if (!r2Res.ok) {
+          const detail = await r2Res.text().catch(() => '');
+          console.error('[Music R2] Proxy PUT failed:', r2Res.status, detail.slice(0, 300));
+          return res.status(502).json({
+            error: `Cloudflare R2 từ chối lưu tệp (${r2Res.status}). Vui lòng kiểm tra R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY và R2_BUCKET_NAME.`,
+          });
+        }
+
+        res.json({
+          key: objectKey,
+          publicUrl: `${cfg.publicBaseUrl}/${objectKey}`,
+          size: buffer.length,
+        });
+      } catch (err: any) {
+        console.error('[Music R2] Proxy upload error:', err);
+        res.status(500).json({ error: 'Không thể tải tệp lên Cloudflare R2: ' + (err?.message || 'Lỗi máy chủ') });
+      }
+    }
+  );
+
+  app.delete('/api/music/r2-object', requireMusicAdmin, async (req, res) => {
+    try {
+      const cfg = getR2RuntimeConfig();
+      if (!cfg.configured) {
+        return res.json({ deleted: false, skipped: 'R2_NOT_CONFIGURED' });
+      }
+
+      const keysToDelete: string[] = [];
+      const audioKey = typeof req.body?.audioKey === 'string' ? req.body.audioKey.trim() : '';
+      const coverKey = typeof req.body?.coverKey === 'string' ? req.body.coverKey.trim() : '';
+
+      if (audioKey && /^music\/[a-zA-Z0-9_-]+\.(m4a|M4A)$/.test(audioKey)) {
+        keysToDelete.push(audioKey);
+      }
+      if (coverKey && /^covers\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png)$/.test(coverKey)) {
+        keysToDelete.push(coverKey);
+      }
+
+      await Promise.allSettled(
+        keysToDelete.map(async (key) => {
+          const r2Res = await executeSignedR2Request(cfg, 'DELETE', key);
+          if (!r2Res.ok && r2Res.status !== 404) {
+            console.warn('[Music R2] Delete warning:', key, r2Res.status);
+          }
+        })
+      );
+
+      res.json({ deleted: true, keys: keysToDelete });
+    } catch (err: any) {
+      console.error('[Music R2] Delete error:', err);
+      res.status(500).json({ error: 'Không thể xóa file trên Cloudflare R2.' });
     }
   });
 

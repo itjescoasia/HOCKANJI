@@ -11,6 +11,8 @@ import {
   LayoutList,
   LayoutGrid,
   AlertTriangle,
+  Link2,
+  Cloud,
 } from 'lucide-react';
 import { MusicTrack } from '../types';
 import { useMusicTracks } from '../hooks/useMusicTracks';
@@ -18,9 +20,12 @@ import PrettyPantherPlayer from './PrettyPantherPlayer';
 import { notify } from '../utils/feedback';
 import { parseM4aMetadata } from '../utils/m4aMetadata';
 import {
-  MAX_CLOUD_MUSIC_BYTES,
+  MAX_R2_MUSIC_BYTES,
   FIRESTORE_QUOTA_CONSOLE_URL,
   DuplicateTrackMatch,
+  R2BackendStatus,
+  R2NotConfiguredError,
+  checkR2BackendStatus,
   computeM4aFileHash,
   findDuplicateMusicTrack,
   getCachedAudioUrlSync,
@@ -151,7 +156,7 @@ export default function MusicPlayerView({
   isActive,
   onOpenMusic,
 }: MusicPlayerViewProps) {
-  const { tracks, isLoaded, uploadM4aTrack, deleteTrack } = useMusicTracks();
+  const { tracks, isLoaded, uploadM4aTrack, addExternalR2Track, deleteTrack } = useMusicTracks();
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -177,7 +182,12 @@ export default function MusicPlayerView({
 
   // Admin upload panel state
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [uploadSourceMode, setUploadSourceMode] = useState<'r2_file' | 'r2_link'>('r2_file');
+  const [r2Status, setR2Status] = useState<R2BackendStatus | null>(null);
+  const [r2LinkUrl, setR2LinkUrl] = useState('');
+  const [r2CoverLinkUrl, setR2CoverLinkUrl] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFileHash, setSelectedFileHash] = useState<string | undefined>(undefined);
   const [detectedDuration, setDetectedDuration] = useState<number | undefined>(undefined);
   const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
   const [uploadTitle, setUploadTitle] = useState('');
@@ -194,6 +204,17 @@ export default function MusicPlayerView({
   // Admin delete state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isAdmin || !isUploadOpen) return;
+    const ac = new AbortController();
+    checkR2BackendStatus(ac.signal).then((status) => {
+      if (!ac.signal.aborted) {
+        setR2Status(status);
+      }
+    });
+    return () => ac.abort();
+  }, [isAdmin, isUploadOpen]);
 
   useEffect(() => {
     if (isActive) {
@@ -520,12 +541,13 @@ export default function MusicPlayerView({
       notify.error('Chỉ hỗ trợ file nhạc định dạng .m4a');
       return;
     }
-    if (file.size > MAX_CLOUD_MUSIC_BYTES) {
-      notify.error('File nhạc .m4a vượt quá dung lượng tối đa 35MB để lưu Đám mây.');
+    if (file.size > MAX_R2_MUSIC_BYTES) {
+      notify.error('File nhạc .m4a vượt quá dung lượng tối đa 100MB.');
       return;
     }
 
     setSelectedFile(file);
+    setSelectedFileHash(undefined);
     setUploadTitle('');
     setUploadArtist('');
     setUploadAlbum('');
@@ -550,6 +572,7 @@ export default function MusicPlayerView({
         computeM4aFileHash(buf),
       ]);
 
+      setSelectedFileHash(fileHash);
       const nextTitle = parsed.title || fallbackTitle;
       const nextArtist = parsed.artist || '';
       const nextAlbum = parsed.album || '';
@@ -609,6 +632,87 @@ export default function MusicPlayerView({
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin || isUploading) return;
+
+    if (uploadSourceMode === 'r2_link') {
+      const trimmedUrl = r2LinkUrl.trim();
+      if (!trimmedUrl) {
+        notify.error('Vui lòng dán đường dẫn .m4a trên Cloudflare R2.');
+        return;
+      }
+      if (!uploadTitle.trim()) {
+        notify.error('Vui lòng nhập hoặc chọn file .m4a để lấy tên bài nhạc.');
+        return;
+      }
+      if (duplicateMatch) {
+        notify.error(`Bài nhạc "${duplicateMatch.track.title}" đã tồn tại — không thể thêm trùng.`);
+        return;
+      }
+
+      const controller = new AbortController();
+      uploadAbortRef.current = controller;
+      setIsUploading(true);
+      setUploadProgress(40);
+      setUploadError(null);
+      setUploadQuotaExceeded(false);
+      try {
+        const created = await addExternalR2Track({
+          audioUrl: trimmedUrl,
+          coverUrl: r2CoverLinkUrl.trim() || undefined,
+          title: uploadTitle,
+          artist: uploadArtist || 'Nhạc thư giãn',
+          album: uploadAlbum || undefined,
+          durationSec: detectedDuration,
+          fileSize: selectedFile?.size,
+          fileHash: selectedFileHash,
+          filename: selectedFile?.name,
+          signal: controller.signal,
+        });
+        notify.success(`Đã thêm "${created.title}" từ Cloudflare R2 thành công!`);
+        setR2LinkUrl('');
+        setR2CoverLinkUrl('');
+        setSelectedFile(null);
+        setSelectedFileHash(undefined);
+        setDetectedDuration(undefined);
+        setDuplicateMatch(null);
+        setUploadError(null);
+        setUploadQuotaExceeded(false);
+        if (coverPreviewUrl) {
+          URL.revokeObjectURL(coverPreviewUrl);
+          setCoverPreviewUrl(null);
+        }
+        setUploadTitle('');
+        setUploadArtist('');
+        setUploadAlbum('');
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        setIsUploadOpen(false);
+        setCurrentTrackId(created.id);
+      } catch (err: any) {
+        if (isUploadAbortedError(err)) {
+          notify.info('Đã hủy thêm bài nhạc.');
+        } else {
+          const rawMsg = typeof err?.message === 'string' ? err.message : '';
+          let displayMsg = rawMsg || 'Không thể lưu bài nhạc từ link R2.';
+          if (rawMsg.trim().startsWith('{')) {
+            try {
+              const parsed = JSON.parse(rawMsg);
+              if (parsed?.error) displayMsg = `Lỗi quyền hoặc quy tắc Firestore: ${parsed.error}`;
+            } catch {}
+          }
+          const quotaHit = isFirestoreQuotaError(err) || isFirestoreQuotaError(displayMsg);
+          setUploadQuotaExceeded(quotaHit);
+          setUploadError(displayMsg);
+          notify.error(displayMsg);
+        }
+      } finally {
+        if (uploadAbortRef.current === controller) {
+          uploadAbortRef.current = null;
+        }
+        setIsUploading(false);
+        setUploadProgress(0);
+      }
+      return;
+    }
+
     if (!selectedFile) {
       notify.error('Vui lòng chọn một file nhạc .m4a.');
       return;
@@ -638,8 +742,9 @@ export default function MusicPlayerView({
         signal: controller.signal,
         onProgress: setUploadProgress,
       });
-      notify.success(`Đã đồng bộ "${created.title}" lên Đám mây thành công!`);
+      notify.success(`Đã tải "${created.title}" lên Cloudflare R2 thành công!`);
       setSelectedFile(null);
+      setSelectedFileHash(undefined);
       setDetectedDuration(undefined);
       setDuplicateMatch(null);
       setUploadError(null);
@@ -659,7 +764,7 @@ export default function MusicPlayerView({
         notify.info('Đã hủy tải nhạc lên.');
       } else {
         const rawMsg = typeof err?.message === 'string' ? err.message : '';
-        let displayMsg = rawMsg || 'Không thể tải nhạc lên.';
+        let displayMsg = rawMsg || 'Không thể tải nhạc lên Cloudflare R2.';
         if (rawMsg.trim().startsWith('{')) {
           try {
             const parsed = JSON.parse(rawMsg);
@@ -667,6 +772,9 @@ export default function MusicPlayerView({
               displayMsg = `Lỗi quyền hoặc quy tắc Firestore: ${parsed.error}`;
             }
           } catch {}
+        }
+        if (err instanceof R2NotConfiguredError && err.backendUnavailable) {
+          setR2Status({ available: false, configured: false, missingKeys: [] });
         }
         const quotaHit = isFirestoreQuotaError(err) || isFirestoreQuotaError(displayMsg);
         setUploadQuotaExceeded(quotaHit);
@@ -733,10 +841,123 @@ export default function MusicPlayerView({
           onSubmit={handleUploadSubmit}
           className="bg-theme-panel border border-theme-subtle rounded-2xl p-4 sm:p-5 shadow-sm space-y-4 animate-in fade-in"
         >
-          <div className="flex items-center gap-2 text-sm font-bold text-theme-primary">
-            <Upload className="w-4 h-4 text-theme-accent shrink-0" />
-            <span>Tải lên file nhạc Apple .m4a (tự động đọc ảnh bìa, ca sĩ &amp; album)</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-theme-primary">
+              <Cloud className="w-4 h-4 text-theme-accent shrink-0" />
+              <span>Thêm nhạc Apple .m4a qua Cloudflare R2</span>
+            </div>
+
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-theme-base-alt border border-theme-subtle">
+              <button
+                type="button"
+                disabled={isUploading}
+                onClick={() => {
+                  setUploadSourceMode('r2_file');
+                  setUploadError(null);
+                }}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  uploadSourceMode === 'r2_file'
+                    ? 'bg-theme-panel text-theme-primary shadow-xs border border-theme-subtle'
+                    : 'text-theme-muted hover:text-theme-primary'
+                }`}
+              >
+                <Upload className="w-3.5 h-3.5 shrink-0" />
+                <span>Tải file lên R2</span>
+              </button>
+              <button
+                type="button"
+                disabled={isUploading}
+                onClick={() => {
+                  setUploadSourceMode('r2_link');
+                  setUploadError(null);
+                }}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  uploadSourceMode === 'r2_link'
+                    ? 'bg-theme-panel text-theme-primary shadow-xs border border-theme-subtle'
+                    : 'text-theme-muted hover:text-theme-primary'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Dán link R2</span>
+              </button>
+            </div>
           </div>
+
+          {uploadSourceMode === 'r2_file' && r2Status && !r2Status.configured && (
+            <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-800 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+              <div className="space-y-1">
+                {r2Status.available ? (
+                  <>
+                    <p className="font-semibold">
+                      Chưa thiết lập khóa Cloudflare R2 trên máy chủ (thiếu: {r2Status.missingKeys.join(', ')})
+                    </p>
+                    <p className="leading-relaxed">
+                      Vào Settings &rarr; Secrets thêm 5 biến <span className="font-mono">R2_ACCOUNT_ID</span>,{' '}
+                      <span className="font-mono">R2_ACCESS_KEY_ID</span>,{' '}
+                      <span className="font-mono">R2_SECRET_ACCESS_KEY</span>,{' '}
+                      <span className="font-mono">R2_BUCKET_NAME</span>,{' '}
+                      <span className="font-mono">R2_PUBLIC_URL</span> để tải thẳng file lên R2 — hoặc chuyển sang tab{' '}
+                      <button
+                        type="button"
+                        onClick={() => setUploadSourceMode('r2_link')}
+                        className="underline font-semibold cursor-pointer"
+                      >
+                        Dán link R2
+                      </button>{' '}
+                      nếu bạn đã upload sẵn lên bucket.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-semibold">Trang tĩnh hiện tại chưa kết nối máy chủ ký link R2</p>
+                    <p className="leading-relaxed">
+                      Hãy upload từ URL ứng dụng chính (đã bật Secrets R2) hoặc chuyển sang tab{' '}
+                      <button
+                        type="button"
+                        onClick={() => setUploadSourceMode('r2_link')}
+                        className="underline font-semibold cursor-pointer"
+                      >
+                        Dán link R2
+                      </button>{' '}
+                      để lưu ngay link HTTPS từ bucket R2.
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {uploadSourceMode === 'r2_link' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-theme-primary">Link file .m4a trên Cloudflare R2 *</span>
+                <input
+                  type="url"
+                  required={uploadSourceMode === 'r2_link'}
+                  disabled={isUploading}
+                  value={r2LinkUrl}
+                  onChange={(e) => {
+                    setR2LinkUrl(e.target.value);
+                    setUploadError(null);
+                  }}
+                  placeholder="https://pub-xxxx.r2.dev/music/ten-bai.m4a"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-theme-primary">Link ảnh bìa HTTPS (tùy chọn)</span>
+                <input
+                  type="url"
+                  disabled={isUploading}
+                  value={r2CoverLinkUrl}
+                  onChange={(e) => setR2CoverLinkUrl(e.target.value)}
+                  placeholder="https://pub-xxxx.r2.dev/covers/anh-bia.jpg"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
+                />
+              </label>
+            </div>
+          )}
 
           <div
             onDragOver={(e) => {
@@ -797,10 +1018,18 @@ export default function MusicPlayerView({
               <div className="space-y-1">
                 <Music className="w-7 h-7 text-theme-accent mx-auto mb-2" />
                 <p className="text-sm font-medium text-theme-primary">
-                  Bấm để chọn hoặc kéo thả file nhạc <span className="font-bold text-theme-accent">.m4a</span> vào đây
+                  {uploadSourceMode === 'r2_link'
+                    ? 'Tùy chọn: Chọn file .m4a trên máy để tự đọc tên bài, ca sĩ & album'
+                    : (
+                      <>
+                        Bấm để chọn hoặc kéo thả file nhạc <span className="font-bold text-theme-accent">.m4a</span> vào đây
+                      </>
+                    )}
                 </p>
                 <p className="text-xs text-theme-muted">
-                  Tự động trích xuất ảnh bìa, ca sĩ, album và đồng bộ trực tiếp lên Đám mây (tối đa 35MB/bài) để phát ổn định trên mọi tên miền
+                  {uploadSourceMode === 'r2_link'
+                    ? 'Chỉ đọc thẻ thông tin & kiểm tra trùng file ngay trên trình duyệt — không tốn hạn mức ghi Firestore'
+                    : 'Upload trực tiếp file nhị phân gốc lên Cloudflare R2 (tối đa 100MB/bài, không mã hóa Base64)'}
                 </p>
               </div>
             )}
@@ -812,33 +1041,60 @@ export default function MusicPlayerView({
               <input
                 type="text"
                 required
-                readOnly
-                aria-readonly="true"
+                readOnly={uploadSourceMode === 'r2_file' || Boolean(selectedFile)}
+                aria-readonly={uploadSourceMode === 'r2_file' || Boolean(selectedFile)}
                 value={uploadTitle}
-                placeholder="Tự động lấy từ file .m4a"
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt/70 border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none cursor-default select-text"
+                onChange={(e) => {
+                  if (uploadSourceMode === 'r2_link' && !selectedFile) {
+                    setUploadTitle(e.target.value);
+                  }
+                }}
+                placeholder={uploadSourceMode === 'r2_link' && !selectedFile ? 'Nhập tên bài nhạc' : 'Tự động lấy từ file .m4a'}
+                className={`w-full min-h-[44px] px-3.5 rounded-xl border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none ${
+                  uploadSourceMode === 'r2_link' && !selectedFile
+                    ? 'bg-theme-base-alt focus:border-theme-accent'
+                    : 'bg-theme-base-alt/70 cursor-default select-text'
+                }`}
               />
             </label>
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-theme-primary">Ca sĩ / Nghệ sĩ</span>
               <input
                 type="text"
-                readOnly
-                aria-readonly="true"
+                readOnly={uploadSourceMode === 'r2_file' || Boolean(selectedFile)}
+                aria-readonly={uploadSourceMode === 'r2_file' || Boolean(selectedFile)}
                 value={uploadArtist}
-                placeholder="Tự động lấy từ file .m4a"
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt/70 border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none cursor-default select-text"
+                onChange={(e) => {
+                  if (uploadSourceMode === 'r2_link' && !selectedFile) {
+                    setUploadArtist(e.target.value);
+                  }
+                }}
+                placeholder={uploadSourceMode === 'r2_link' && !selectedFile ? 'Nhập tên ca sĩ' : 'Tự động lấy từ file .m4a'}
+                className={`w-full min-h-[44px] px-3.5 rounded-xl border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none ${
+                  uploadSourceMode === 'r2_link' && !selectedFile
+                    ? 'bg-theme-base-alt focus:border-theme-accent'
+                    : 'bg-theme-base-alt/70 cursor-default select-text'
+                }`}
               />
             </label>
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-theme-primary">Album</span>
               <input
                 type="text"
-                readOnly
-                aria-readonly="true"
+                readOnly={uploadSourceMode === 'r2_file' || Boolean(selectedFile)}
+                aria-readonly={uploadSourceMode === 'r2_file' || Boolean(selectedFile)}
                 value={uploadAlbum}
-                placeholder="Tự động lấy từ file .m4a"
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt/70 border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none cursor-default select-text"
+                onChange={(e) => {
+                  if (uploadSourceMode === 'r2_link' && !selectedFile) {
+                    setUploadAlbum(e.target.value);
+                  }
+                }}
+                placeholder={uploadSourceMode === 'r2_link' && !selectedFile ? 'Nhập tên album (nếu có)' : 'Tự động lấy từ file .m4a'}
+                className={`w-full min-h-[44px] px-3.5 rounded-xl border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none ${
+                  uploadSourceMode === 'r2_link' && !selectedFile
+                    ? 'bg-theme-base-alt focus:border-theme-accent'
+                    : 'bg-theme-base-alt/70 cursor-default select-text'
+                }`}
               />
             </label>
           </div>
@@ -892,7 +1148,7 @@ export default function MusicPlayerView({
                 />
               </div>
               <p className="text-xs text-theme-muted tabular-nums text-right">
-                Đang đồng bộ lên Đám mây ({uploadProgress}%) — có thể bấm Hủy tải lên bất cứ lúc nào
+                Đang tải thẳng lên Cloudflare R2 ({uploadProgress}%) — có thể bấm Hủy tải lên bất cứ lúc nào
               </p>
             </div>
           )}
@@ -911,19 +1167,23 @@ export default function MusicPlayerView({
             </button>
             <button
               type="submit"
-              disabled={isUploading || !selectedFile || Boolean(duplicateMatch)}
+              disabled={
+                isUploading ||
+                Boolean(duplicateMatch) ||
+                (uploadSourceMode === 'r2_file' ? !selectedFile : !r2LinkUrl.trim() || !uploadTitle.trim())
+              }
               className="min-h-[44px] px-5 rounded-xl bg-theme-accent text-theme-inverted text-sm font-semibold flex items-center gap-2 disabled:opacity-50 cursor-pointer"
             >
               {isUploading ? (
                 <>
                   <span className="w-4 h-4 border-2 border-theme-inverted/40 border-t-theme-inverted rounded-full animate-spin" />
                   <span className="tabular-nums">
-                    {uploadProgress > 0 ? `Đang tải lên (${uploadProgress}%)...` : 'Đang xử lý...'}
+                    {uploadProgress > 0 ? `Đang tải lên R2 (${uploadProgress}%)...` : 'Đang xử lý...'}
                   </span>
                 </>
               ) : (
                 <>
-                  <Upload className="w-4 h-4" />
+                  {uploadSourceMode === 'r2_link' ? <Link2 className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
                   <span>Lưu &amp; Phát hành</span>
                 </>
               )}

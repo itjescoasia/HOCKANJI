@@ -14,7 +14,7 @@ import { MusicTrack } from '../types';
 import { getApiEndpoint } from '../utils/playTTS';
 import { parseM4aMetadata } from '../utils/m4aMetadata';
 import {
-  MAX_CLOUD_MUSIC_BYTES,
+  MAX_R2_MUSIC_BYTES,
   FirestoreRestError,
   computeM4aFileHash,
   createDocumentRest,
@@ -25,7 +25,7 @@ import {
   isUploadAbortedError,
   runAbortableWithTimeout,
   throwIfAborted,
-  uploadTrackToCloud,
+  uploadTrackToR2,
   deleteCloudMusicData,
   isLegacyServerUrl,
   isStaticExternalHost,
@@ -110,6 +110,19 @@ export interface UploadM4aParams {
   onProgress?: (percent: number) => void;
 }
 
+export interface AddExternalR2Params {
+  audioUrl: string;
+  coverUrl?: string;
+  title: string;
+  artist: string;
+  album?: string;
+  durationSec?: number;
+  fileSize?: number;
+  fileHash?: string;
+  filename?: string;
+  signal?: AbortSignal;
+}
+
 export function useMusicTracks() {
   const [tracks, setTracks] = useState<MusicTrack[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -173,8 +186,8 @@ export function useMusicTracks() {
     if (file.size <= 0) {
       throw new Error('Tệp âm thanh trống.');
     }
-    if (file.size > MAX_CLOUD_MUSIC_BYTES) {
-      throw new Error('Dung lượng file .m4a tối đa để đồng bộ Đám mây là 35MB.');
+    if (file.size > MAX_R2_MUSIC_BYTES) {
+      throw new Error('Dung lượng file .m4a tối đa hỗ trợ là 100MB.');
     }
 
     const buffer = await file.arrayBuffer();
@@ -205,7 +218,7 @@ export function useMusicTracks() {
       ? `track_${fileHash.slice(0, 28)}`
       : `track_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-    // Check Firestore before uploading cover or chunks to block duplicate tracks
+    // Check Firestore before uploading binary file to R2 to block duplicate tracks
     if (fileHash) {
       const existingById = await runAbortableWithTimeout(
         () => getDoc(doc(db, 'global_music', trackId)),
@@ -241,26 +254,13 @@ export function useMusicTracks() {
 
     const safeFilename = buildSafeAsciiM4aFilename(file.name, trackId);
 
-    const cloudResult = await (async () => {
-      try {
-        return await uploadTrackToCloud({
-          trackId,
-          buffer,
-          uid: currentUser.uid,
-          cover: parsedMeta.cover,
-          signal,
-          onProgress,
-        });
-      } catch (err) {
-        if (isUploadAbortedError(err) || isFirestoreQuotaError(err)) {
-          throw err;
-        }
-        if (isFirestorePermissionError(err)) {
-          handleFirestoreError(err, OperationType.WRITE, `global_music_chunks/${trackId}`);
-        }
-        throw err;
-      }
-    })();
+    const r2Result = await uploadTrackToR2({
+      trackId,
+      buffer,
+      cover: parsedMeta.cover,
+      signal,
+      onProgress,
+    });
 
     throwIfAborted(signal);
 
@@ -270,13 +270,15 @@ export function useMusicTracks() {
       artist: cleanArtist,
       ...(cleanAlbum ? { album: cleanAlbum } : {}),
       ...(cleanNote ? { note: cleanNote } : {}),
-      audioUrl: cloudResult.audioUrl,
+      audioUrl: r2Result.audioUrl,
       filename: safeFilename,
-      ...(cloudResult.coverUrl ? { coverUrl: cloudResult.coverUrl } : {}),
-      chunkCount: cloudResult.chunkCount,
+      ...(r2Result.coverUrl ? { coverUrl: r2Result.coverUrl } : {}),
       ...(finalDuration !== undefined ? { durationSec: finalDuration } : {}),
       fileSize: buffer.byteLength,
       ...(fileHash ? { fileHash } : {}),
+      storageProvider: 'r2',
+      r2AudioKey: r2Result.r2AudioKey,
+      ...(r2Result.r2CoverKey ? { r2CoverKey: r2Result.r2CoverKey } : {}),
       uploadedByUid: currentUser.uid,
       ...(currentUser.displayName ? { uploadedByName: currentUser.displayName.slice(0, 120) } : {}),
       createdAt: Date.now(),
@@ -318,6 +320,133 @@ export function useMusicTracks() {
     }
   }, []);
 
+  const addExternalR2Track = useCallback(async (params: AddExternalR2Params): Promise<MusicTrack> => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new Error('Bạn cần đăng nhập tài khoản quản trị để thêm nhạc.');
+    }
+
+    const { audioUrl, coverUrl, title, artist, album, durationSec, fileSize, fileHash, filename, signal } = params;
+    throwIfAborted(signal);
+
+    const trimmedAudio = audioUrl.trim();
+    if (!trimmedAudio || trimmedAudio.length > 600 || /\s/.test(trimmedAudio)) {
+      throw new Error('Đường dẫn nhạc Cloudflare R2 không hợp lệ.');
+    }
+
+    let parsedAudioUrl: URL;
+    try {
+      parsedAudioUrl = new URL(trimmedAudio);
+    } catch {
+      throw new Error('Vui lòng nhập đường dẫn HTTPS hợp lệ (ví dụ: https://pub-xxx.r2.dev/music/baihat.m4a).');
+    }
+    if (parsedAudioUrl.protocol !== 'https:') {
+      throw new Error('Link nhạc bắt buộc phải sử dụng giao thức HTTPS.');
+    }
+
+    const trimmedCover = (coverUrl || '').trim();
+    if (trimmedCover) {
+      if (trimmedCover.length > 600 || /\s/.test(trimmedCover)) {
+        throw new Error('Link ảnh bìa không hợp lệ.');
+      }
+      try {
+        const u = new URL(trimmedCover);
+        if (u.protocol !== 'https:') {
+          throw new Error('Link ảnh bìa bắt buộc phải sử dụng HTTPS.');
+        }
+      } catch {
+        throw new Error('Link ảnh bìa phải là một URL HTTPS hợp lệ.');
+      }
+    }
+
+    const cleanTitle = title.trim().slice(0, 160);
+    const cleanArtist = (artist.trim() || 'Nhạc thư giãn').slice(0, 120);
+    const cleanAlbum = album?.trim().slice(0, 160);
+
+    if (!cleanTitle) {
+      throw new Error('Vui lòng nhập tên bài nhạc.');
+    }
+
+    const urlSeedBuffer = new TextEncoder().encode(trimmedAudio).buffer;
+    const urlHash = await computeM4aFileHash(urlSeedBuffer);
+    const trackId = fileHash
+      ? `track_${fileHash.slice(0, 28)}`
+      : urlHash
+        ? `track_${urlHash.slice(0, 28)}`
+        : `track_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    const existingById = await runAbortableWithTimeout(
+      () => getDoc(doc(db, 'global_music', trackId)),
+      { signal, timeoutMs: 12_000 }
+    );
+    if (existingById.exists()) {
+      const existingTitle = existingById.data()?.title || cleanTitle;
+      throw new Error(`Bài nhạc "${existingTitle}" đã có trong danh sách phát.`);
+    }
+
+    const serverSnap = await runAbortableWithTimeout(
+      () => getDocs(query(collection(db, 'global_music'), orderBy('createdAt', 'desc'), limit(200))),
+      { signal, timeoutMs: 15_000 }
+    );
+    const serverTracks: MusicTrack[] = [];
+    serverSnap.forEach((docSnap) => {
+      serverTracks.push({ id: docSnap.id, ...docSnap.data() } as MusicTrack);
+    });
+
+    if (serverTracks.some((t) => t.audioUrl.trim() === trimmedAudio)) {
+      throw new Error('Link nhạc R2 này đã tồn tại trong danh sách phát.');
+    }
+
+    const dupMatch = findDuplicateMusicTrack(serverTracks, {
+      fileHash,
+      title: cleanTitle,
+      artist: cleanArtist,
+      album: cleanAlbum,
+      fileSize,
+    });
+    if (dupMatch) {
+      throw new Error(
+        `Bài nhạc "${dupMatch.track.title}" (${dupMatch.track.artist}) đã tồn tại trong danh sách phát — không thể thêm trùng.`
+      );
+    }
+
+    const urlBasename = decodeURIComponent(parsedAudioUrl.pathname.split('/').pop() || `${cleanTitle}.m4a`);
+    const safeFilename = buildSafeAsciiM4aFilename(filename || urlBasename, trackId);
+
+    const newTrack: MusicTrack = removeUndefined({
+      id: trackId,
+      title: cleanTitle,
+      artist: cleanArtist,
+      ...(cleanAlbum ? { album: cleanAlbum } : {}),
+      audioUrl: trimmedAudio,
+      filename: safeFilename,
+      ...(trimmedCover ? { coverUrl: trimmedCover } : {}),
+      ...(typeof durationSec === 'number' && durationSec > 0 ? { durationSec: Math.round(durationSec) } : {}),
+      ...(typeof fileSize === 'number' && fileSize > 0 ? { fileSize } : {}),
+      ...(fileHash ? { fileHash } : {}),
+      storageProvider: 'external',
+      uploadedByUid: currentUser.uid,
+      ...(currentUser.displayName ? { uploadedByName: currentUser.displayName.slice(0, 120) } : {}),
+      createdAt: Date.now(),
+    });
+
+    try {
+      await createDocumentRest('global_music', trackId, newTrack as unknown as Record<string, unknown>, signal);
+      return newTrack;
+    } catch (err) {
+      if (err instanceof FirestoreRestError && err.isAlreadyExists) {
+        throw new Error(`Bài nhạc "${cleanTitle}" đã tồn tại trong danh sách phát.`);
+      }
+      if (isFirestoreQuotaError(err)) {
+        throw err;
+      }
+      if (isFirestorePermissionError(err)) {
+        handleFirestoreError(err, OperationType.CREATE, `global_music/${trackId}`);
+      }
+      throw err;
+    }
+  }, []);
+
   const deleteTrack = useCallback(async (track: MusicTrack) => {
     const currentUser = auth.currentUser;
     if (!currentUser) {
@@ -334,6 +463,9 @@ export function useMusicTracks() {
     }
 
     if (
+      track.storageProvider === 'r2' ||
+      track.r2AudioKey ||
+      track.r2CoverKey ||
       track.audioUrl.startsWith('cloud-music://') ||
       track.coverUrl?.startsWith('cloud-cover://')
     ) {
@@ -364,6 +496,7 @@ export function useMusicTracks() {
     tracks,
     isLoaded,
     uploadM4aTrack,
+    addExternalR2Track,
     deleteTrack,
   };
 }

@@ -9,7 +9,9 @@ import { getApiEndpoint } from './playTTS';
 export const DEFAULT_MUSIC_CHUNK_BYTES = 256 * 1024; // 256 KB raw -> ~341 KB base64
 export const LARGE_MUSIC_CHUNK_BYTES = 460 * 1024; // 460 KB raw for 19.5MB-35MB tracks -> <= 80 chunks
 export const MAX_MUSIC_CHUNKS = 80;
-export const MAX_CLOUD_MUSIC_BYTES = 35 * 1024 * 1024; // 35 MB (safely under 80 chunk cap)
+export const MAX_CLOUD_MUSIC_BYTES = 35 * 1024 * 1024; // 35 MB (legacy Firestore chunk cap)
+export const MAX_R2_MUSIC_BYTES = 100 * 1024 * 1024; // 100 MB (Cloudflare R2 direct binary cap)
+const MAX_R2_PROXY_FALLBACK_BYTES = 28 * 1024 * 1024;
 const MAX_COVER_DATA_URL_CHARS = 800_000;
 const DIRECT_COVER_DATA_URL_THRESHOLD = 180_000;
 const FIRESTORE_REST_TIMEOUT_MS = 20_000;
@@ -726,12 +728,417 @@ export async function uploadTrackToCloud(
       chunkCount,
     };
   } catch (err) {
-    // Roll back only partial cover/chunks uploaded in this failed/aborted attempt
-    if (uploadedCover || uploadedChunkIds.length > 0) {
+    // Roll back only partial cover/chunks when NOT caused by exhausted daily quota
+    if ((uploadedCover || uploadedChunkIds.length > 0) && !isFirestoreQuotaError(err)) {
       await Promise.allSettled([
         ...(uploadedCover ? [deleteDocumentRest('global_music_covers', trackId).catch(() => {})] : []),
         ...uploadedChunkIds.map((id) => deleteDocumentRest('global_music_chunks', id).catch(() => {})),
       ]);
+    }
+    throw err;
+  }
+}
+
+export interface R2BackendStatus {
+  available: boolean;
+  configured: boolean;
+  missingKeys: string[];
+  bucketName?: string;
+}
+
+export class R2NotConfiguredError extends Error {
+  missingKeys: string[];
+  backendUnavailable: boolean;
+
+  constructor(message: string, missingKeys: string[] = [], backendUnavailable = false) {
+    super(message);
+    this.name = 'R2NotConfiguredError';
+    this.missingKeys = missingKeys;
+    this.backendUnavailable = backendUnavailable;
+  }
+}
+
+export async function checkR2BackendStatus(signal?: AbortSignal): Promise<R2BackendStatus> {
+  const linked = createLinkedRequestSignal(signal, 6_000);
+  try {
+    const res = await fetch(getApiEndpoint('/api/music/r2-status'), {
+      method: 'GET',
+      signal: linked.signal,
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      return { available: false, configured: false, missingKeys: [] };
+    }
+    const json = await res.json();
+    return {
+      available: true,
+      configured: Boolean(json?.configured),
+      missingKeys: Array.isArray(json?.missingKeys) ? json.missingKeys : [],
+      bucketName: typeof json?.bucketName === 'string' ? json.bucketName : undefined,
+    };
+  } catch {
+    return { available: false, configured: false, missingKeys: [] };
+  } finally {
+    linked.cleanup();
+  }
+}
+
+class XhrCorsOrNetworkError extends Error {
+  constructor(message = 'Lỗi kết nối hoặc CORS khi tải trực tiếp lên Cloudflare R2.') {
+    super(message);
+    this.name = 'XhrCorsOrNetworkError';
+  }
+}
+
+function uploadBlobWithXhr(params: {
+  url: string;
+  method: 'PUT' | 'POST';
+  body: Blob | ArrayBuffer;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+  onProgress?: (loaded: number, total: number) => void;
+}): Promise<{ status: number; responseText: string }> {
+  const { url, method, body, headers = {}, signal, onProgress } = params;
+  throwIfAborted(signal);
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+
+    const cleanup = () => {
+      if (signal && onAbort) {
+        signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        xhr.abort();
+      } catch {}
+      reject(new UploadAbortedError());
+    };
+
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    xhr.open(method, url, true);
+    xhr.timeout = 180_000; // 3 minutes max per binary object
+    for (const [key, val] of Object.entries(headers)) {
+      xhr.setRequestHeader(key, val);
+    }
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && onProgress) {
+        onProgress(evt.loaded, evt.total);
+      }
+    };
+
+    xhr.onload = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (xhr.status === 0) {
+        reject(new XhrCorsOrNetworkError());
+        return;
+      }
+      resolve({ status: xhr.status, responseText: xhr.responseText || '' });
+    };
+
+    xhr.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new XhrCorsOrNetworkError());
+    };
+
+    xhr.ontimeout = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('Hết thời gian tải file lên Cloudflare R2. Vui lòng thử lại.'));
+    };
+
+    xhr.send(body);
+  });
+}
+
+async function deleteR2ObjectsBestEffort(keys: { audioKey?: string; coverKey?: string }) {
+  if (!keys.audioKey && !keys.coverKey) return;
+  try {
+    const user = auth.currentUser;
+    if (!user) return;
+    const idToken = await user.getIdToken();
+    await fetch(getApiEndpoint('/api/music/r2-object'), {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(keys),
+    });
+  } catch {}
+}
+
+async function prepareCoverBinaryForR2(
+  cover: ParsedM4aCover
+): Promise<{ bytes: Uint8Array; ext: 'jpg' | 'png'; mimeType: string; dataUrl: string } | null> {
+  try {
+    const dataUrl = await prepareCoverDataUrl(cover);
+    const match = dataUrl.match(/^data:image\/(jpeg|jpg|png);base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) return null;
+    const ext: 'jpg' | 'png' = match[1] === 'png' ? 'png' : 'jpg';
+    const mimeType = ext === 'png' ? 'image/png' : 'image/jpeg';
+    return {
+      bytes: base64ToUint8(match[2]),
+      ext,
+      mimeType,
+      dataUrl,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface R2MusicUploadInput {
+  trackId: string;
+  buffer: ArrayBuffer;
+  cover?: ParsedM4aCover;
+  signal?: AbortSignal;
+  onProgress?: (percent: number) => void;
+}
+
+export interface R2MusicUploadResult {
+  audioUrl: string;
+  coverUrl?: string;
+  r2AudioKey: string;
+  r2CoverKey?: string;
+}
+
+export async function uploadTrackToR2(input: R2MusicUploadInput): Promise<R2MusicUploadResult> {
+  const { trackId, buffer, cover, signal, onProgress } = input;
+  throwIfAborted(signal);
+
+  const totalBytes = buffer.byteLength;
+  if (totalBytes <= 0) {
+    throw new Error('Tệp nhạc trống.');
+  }
+  if (totalBytes > MAX_R2_MUSIC_BYTES) {
+    throw new Error('Dung lượng file .m4a tối đa hỗ trợ là 100MB.');
+  }
+
+  onProgress?.(2);
+
+  const preparedCover = cover ? await prepareCoverBinaryForR2(cover) : null;
+  throwIfAborted(signal);
+
+  const idToken = await getAuthIdToken(signal);
+  const presignController = createLinkedRequestSignal(signal, 15_000);
+  let presignData: {
+    audioKey: string;
+    audioUploadUrl: string;
+    audioPublicUrl: string;
+    coverKey?: string;
+    coverUploadUrl?: string;
+    coverPublicUrl?: string;
+  };
+
+  try {
+    const presignRes = await fetch(getApiEndpoint('/api/music/r2-presign'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        trackId,
+        hasCover: Boolean(preparedCover),
+        coverExt: preparedCover?.ext || 'jpg',
+      }),
+      signal: presignController.signal,
+    });
+
+    const contentType = presignRes.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      throw new R2NotConfiguredError(
+        'Trang tĩnh này chưa kết nối máy chủ ký link Cloudflare R2. Vui lòng dùng tab "Dán link R2" hoặc upload qua URL ứng dụng chính.',
+        [],
+        true
+      );
+    }
+
+    const json = await presignRes.json();
+    if (!presignRes.ok) {
+      if (presignRes.status === 503 || json?.code === 'R2_NOT_CONFIGURED') {
+        throw new R2NotConfiguredError(
+          json?.error || 'Chưa cấu hình Cloudflare R2 trên máy chủ.',
+          Array.isArray(json?.missingKeys) ? json.missingKeys : [],
+          false
+        );
+      }
+      throw new Error(json?.error || `Không thể khởi tạo tải lên R2 (${presignRes.status}).`);
+    }
+
+    presignData = json;
+  } catch (err) {
+    if (presignController.isUserAborted() || isUploadAbortedError(err)) {
+      throw new UploadAbortedError();
+    }
+    throw err;
+  } finally {
+    presignController.cleanup();
+  }
+
+  let uploadedCoverKey: string | undefined;
+  let uploadedAudioKey: string | undefined;
+
+  try {
+    onProgress?.(5);
+
+    // 1. Upload cover image binary (if present) directly to R2, fallback to proxy if CORS blocks PUT
+    let finalCoverUrl: string | undefined;
+    if (preparedCover && presignData.coverKey && presignData.coverUploadUrl && presignData.coverPublicUrl) {
+      const coverBlob = new Blob([new Uint8Array(preparedCover.bytes).buffer], {
+        type: preparedCover.mimeType,
+      });
+
+      try {
+        const directCoverRes = await uploadBlobWithXhr({
+          url: presignData.coverUploadUrl,
+          method: 'PUT',
+          body: coverBlob,
+          headers: { 'Content-Type': preparedCover.mimeType },
+          signal,
+        });
+        if (directCoverRes.status < 200 || directCoverRes.status >= 300) {
+          throw new Error(`R2 từ chối tải ảnh bìa (${directCoverRes.status}).`);
+        }
+        uploadedCoverKey = presignData.coverKey;
+        finalCoverUrl = presignData.coverPublicUrl;
+      } catch (coverErr) {
+        if (isUploadAbortedError(coverErr)) throw coverErr;
+        if (coverErr instanceof XhrCorsOrNetworkError) {
+          const freshToken = await getAuthIdToken(signal);
+          const proxyCoverRes = await uploadBlobWithXhr({
+            url: getApiEndpoint('/api/music/r2-upload'),
+            method: 'POST',
+            body: coverBlob,
+            headers: {
+              Authorization: `Bearer ${freshToken}`,
+              'Content-Type': preparedCover.mimeType,
+              'X-Track-Id': trackId,
+              'X-Upload-Kind': 'cover',
+              'X-Cover-Ext': preparedCover.ext,
+            },
+            signal,
+          });
+          if (proxyCoverRes.status >= 200 && proxyCoverRes.status < 300) {
+            uploadedCoverKey = presignData.coverKey;
+            finalCoverUrl = presignData.coverPublicUrl;
+          } else {
+            console.warn('[CloudMusic R2] Cover upload skipped:', proxyCoverRes.status);
+          }
+        } else {
+          console.warn('[CloudMusic R2] Cover upload skipped:', coverErr);
+        }
+      }
+    }
+
+    onProgress?.(10);
+    throwIfAborted(signal);
+
+    // 2. Upload raw .m4a file directly to Cloudflare R2 (no Base64, no chunking!)
+    const audioBlob = new Blob([buffer], { type: 'audio/mp4' });
+    const mapAudioProgress = (loaded: number, total: number) => {
+      if (total > 0) {
+        onProgress?.(Math.min(94, Math.max(10, 10 + Math.round((loaded / total) * 84))));
+      }
+    };
+
+    try {
+      const directAudioRes = await uploadBlobWithXhr({
+        url: presignData.audioUploadUrl,
+        method: 'PUT',
+        body: audioBlob,
+        headers: { 'Content-Type': 'audio/mp4' },
+        signal,
+        onProgress: mapAudioProgress,
+      });
+      if (directAudioRes.status < 200 || directAudioRes.status >= 300) {
+        throw new Error(
+          `Cloudflare R2 từ chối lưu file nhạc (${directAudioRes.status}). Vui lòng kiểm tra khóa API R2 hoặc quyền bucket.`
+        );
+      }
+      uploadedAudioKey = presignData.audioKey;
+    } catch (audioErr) {
+      if (isUploadAbortedError(audioErr)) throw audioErr;
+
+      if (audioErr instanceof XhrCorsOrNetworkError) {
+        if (totalBytes <= MAX_R2_PROXY_FALLBACK_BYTES) {
+          onProgress?.(12);
+          const freshToken = await getAuthIdToken(signal);
+          const proxyAudioRes = await uploadBlobWithXhr({
+            url: getApiEndpoint('/api/music/r2-upload'),
+            method: 'POST',
+            body: audioBlob,
+            headers: {
+              Authorization: `Bearer ${freshToken}`,
+              'Content-Type': 'audio/mp4',
+              'X-Track-Id': trackId,
+              'X-Upload-Kind': 'audio',
+            },
+            signal,
+            onProgress: mapAudioProgress,
+          });
+          if (proxyAudioRes.status < 200 || proxyAudioRes.status >= 300) {
+            let errMsg = `Tải lên R2 qua máy chủ thất bại (${proxyAudioRes.status}).`;
+            try {
+              const errJson = JSON.parse(proxyAudioRes.responseText);
+              if (errJson?.error) errMsg = errJson.error;
+            } catch {}
+            throw new Error(errMsg);
+          }
+          uploadedAudioKey = presignData.audioKey;
+        } else {
+          throw new Error(
+            'Trình duyệt bị chặn CORS khi gửi file >28MB trực tiếp lên Cloudflare R2. Hãy thêm quy tắc CORS cho phép PUT trong phần Settings của R2 Bucket.'
+          );
+        }
+      } else {
+        throw audioErr;
+      }
+    }
+
+    throwIfAborted(signal);
+    onProgress?.(96);
+
+    // Cache locally for instant playback on uploader's device
+    try {
+      await musicAudioStore.setItem(trackId, buffer);
+      const blobUrl = URL.createObjectURL(new Blob([buffer], { type: 'audio/mp4' }));
+      blobUrlCache.set(trackId, blobUrl);
+
+      if (preparedCover?.dataUrl) {
+        await musicCoverStore.setItem(trackId, preparedCover.dataUrl);
+        coverMemoryCache.set(trackId, preparedCover.dataUrl);
+      }
+    } catch {}
+
+    return {
+      audioUrl: presignData.audioPublicUrl,
+      ...(finalCoverUrl ? { coverUrl: finalCoverUrl } : {}),
+      r2AudioKey: presignData.audioKey,
+      ...(uploadedCoverKey ? { r2CoverKey: uploadedCoverKey } : {}),
+    };
+  } catch (err) {
+    if (uploadedAudioKey || uploadedCoverKey) {
+      await deleteR2ObjectsBestEffort({
+        audioKey: uploadedAudioKey,
+        coverKey: uploadedCoverKey,
+      });
     }
     throw err;
   }
@@ -929,6 +1336,21 @@ export async function deleteCloudMusicData(track: MusicTrack): Promise<void> {
     musicCoverStore.removeItem(track.id),
     musicCoverStore.removeItem(cloudId),
   ]);
+
+  if (track.storageProvider === 'r2' || track.r2AudioKey || track.r2CoverKey) {
+    await deleteR2ObjectsBestEffort({
+      audioKey: track.r2AudioKey,
+      coverKey: track.r2CoverKey,
+    });
+    return;
+  }
+
+  const isFirestoreChunkTrack =
+    track.audioUrl.startsWith('cloud-music://') ||
+    Boolean(track.coverUrl?.startsWith('cloud-cover://'));
+  if (!isFirestoreChunkTrack) {
+    return;
+  }
 
   const tasks: Promise<unknown>[] = [
     deleteDocumentRest('global_music_covers', cloudId).catch(() => {}),

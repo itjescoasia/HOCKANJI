@@ -166,6 +166,9 @@ export interface MusicTrack {
   durationSec?: number;
   fileSize?: number;
   fileHash?: string;
+  storageProvider?: 'r2' | 'firestore' | 'server' | 'external';
+  r2AudioKey?: string;
+  r2CoverKey?: string;
   uploadedByUid: string;
   uploadedByName?: string;
   createdAt: number;

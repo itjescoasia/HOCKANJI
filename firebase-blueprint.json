@@ -70,6 +70,9 @@
         "durationSec": { "type": "number" },
         "fileSize": { "type": "number" },
         "fileHash": { "type": "string", "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "storageProvider": { "type": "string", "enum": ["r2", "firestore", "server", "external"], "description": "Storage backend for audio & cover media" },
+        "r2AudioKey": { "type": "string", "maxLength": 240, "pattern": "^music/[a-zA-Z0-9_\\-]+\\.(m4a|M4A)$" },
+        "r2CoverKey": { "type": "string", "maxLength": 240, "pattern": "^covers/[a-zA-Z0-9_\\-]+\\.(jpg|jpeg|png)$" },
         "uploadedByUid": { "type": "string" },
         "uploadedByName": { "type": "string" },
         "createdAt": { "type": "number" }
