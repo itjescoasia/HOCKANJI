@@ -62,43 +62,54 @@ export function useVocabDeck() {
   }, []);
 
   useEffect(() => {
-    // Listen directly to Firestore global_kanjiDeck without double metadata emissions
-    const q = query(collection(db, 'global_kanjiDeck'));
-    
-    const unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
-      const loadedDeck: KanjiCard[] = [];
-      const seenIds = new Set<string>();
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data() || {};
-        const cardId = docSnap.id || data.id;
-        if (!cardId || seenIds.has(cardId)) {
-          return;
-        }
-        seenIds.add(cardId);
-        const card = {
-          ...data,
-          id: cardId,
-          examples: Array.isArray(data.examples) ? data.examples : [],
-          forms: Array.isArray(data.forms) ? data.forms : [],
-        } as KanjiCard;
-        if ((card.id === '81556a75-57cd-467d-a9fd-04c234980a2c' || card.kanji === '乾かす') && card.wordType === 'Động từ nhóm I') {
-          card.wordType = 'Động từ nhóm I (Tha động từ)';
-          setDoc(doc(db, 'global_kanjiDeck', card.id), { wordType: 'Động từ nhóm I (Tha động từ)' }, { merge: true })
-            .catch(err => console.warn('Could not auto-update 乾かす wordType:', err));
-        }
-        loadedDeck.push(card);
+    let unsubscribeSnapshot: (() => void) | undefined;
+
+    const unsubscribeAuth = auth.onAuthStateChanged((user) => {
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+        unsubscribeSnapshot = undefined;
+      }
+
+      if (!user) {
+        setIsLoaded(true);
+        return;
+      }
+
+      const q = query(collection(db, 'global_kanjiDeck'));
+      unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
+        const loadedDeck: KanjiCard[] = [];
+        const seenIds = new Set<string>();
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() || {};
+          const cardId = docSnap.id || data.id;
+          if (!cardId || seenIds.has(cardId)) {
+            return;
+          }
+          seenIds.add(cardId);
+          const card = {
+            ...data,
+            id: cardId,
+            examples: Array.isArray(data.examples) ? data.examples : [],
+            forms: Array.isArray(data.forms) ? data.forms : [],
+          } as KanjiCard;
+          if ((card.id === '81556a75-57cd-467d-a9fd-04c234980a2c' || card.kanji === '乾かす') && card.wordType === 'Động từ nhóm I') {
+            card.wordType = 'Động từ nhóm I (Tha động từ)';
+          }
+          loadedDeck.push(card);
+        });
+        const sorted = loadedDeck.sort((a, b) => b.createdAt - a.createdAt);
+        setDeck(sorted);
+        setIsLoaded(true);
+        deckStorage.setItem('kanji_srs_deck', sorted).catch(() => {});
+      }, (error) => {
+        console.error("Firestore error in onSnapshot global_kanjiDeck:", error);
+        setIsLoaded(true);
       });
-      const sorted = loadedDeck.sort((a, b) => b.createdAt - a.createdAt);
-      setDeck(sorted);
-      setIsLoaded(true);
-      deckStorage.setItem('kanji_srs_deck', sorted).catch(() => {});
-    }, (error) => {
-      console.error("Firestore error in onSnapshot global_kanjiDeck:", error);
-      setIsLoaded(true);
     });
 
     return () => {
-      unsubscribeSnapshot();
+      unsubscribeAuth();
+      if (unsubscribeSnapshot) unsubscribeSnapshot();
     };
   }, []);
 

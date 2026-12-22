@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { db, auth, removeUndefined } from "../lib/firebase";
-import { doc, getDoc, setDoc, onSnapshot } from "firebase/firestore";
+import { doc, setDoc, onSnapshot } from "firebase/firestore";
 import { getLocalDateString } from "../lib/dateUtils";
 
 import { recordAudioListen } from "../utils/activityTracker";
@@ -30,6 +30,9 @@ export function useStudyStats() {
       return {};
     }
   });
+  const statsRef = useRef<UserStats>(stats);
+  statsRef.current = stats;
+
   const [isStatsLoaded, setIsStatsLoaded] = useState<boolean>(() => {
     try {
       return Boolean(localStorage.getItem("kanji_srs_stats"));
@@ -48,17 +51,19 @@ export function useStudyStats() {
       }
 
       if (user) {
-        const statsRef = doc(db, "users", user.uid, "userStats", "daily");
+        const statsRefDoc = doc(db, "users", user.uid, "userStats", "daily");
         unsubscribe = onSnapshot(
-          statsRef,
+          statsRefDoc,
           (docSnap) => {
             if (docSnap.exists()) {
               const data = docSnap.data() as UserStats;
+              statsRef.current = data;
               setStats(data);
               try {
                 localStorage.setItem("kanji_srs_stats", JSON.stringify(data));
               } catch {}
             } else {
+              statsRef.current = {};
               setStats({});
             }
             setIsStatsLoaded(true);
@@ -71,9 +76,12 @@ export function useStudyStats() {
       } else {
         const localStats = localStorage.getItem("kanji_srs_stats");
         try {
-          setStats(localStats ? JSON.parse(localStats) : {});
+          const parsed = localStats ? JSON.parse(localStats) : {};
+          statsRef.current = parsed;
+          setStats(parsed);
         } catch (e) {
           console.warn("Could not parse kanji_srs_stats from localStorage:", e);
+          statsRef.current = {};
           setStats({});
         }
         setIsStatsLoaded(true);
@@ -93,13 +101,15 @@ export function useStudyStats() {
           freeStudyTime: 0,
           audioListens: 0,
         };
-        return {
+        const next = {
           ...prevStats,
           [date]: {
             ...todayStats,
             audioListens: customEvt.detail?.count ?? ((todayStats.audioListens || 0) + 1),
           },
         };
+        statsRef.current = next;
+        return next;
       });
     };
     window.addEventListener('app-audio-listen-recorded', handleAudioRecorded);
@@ -118,154 +128,155 @@ export function useStudyStats() {
     isWellRemembered?: boolean,
   ) => {
     const today = getLocalDateString();
+    const prevStats = statsRef.current;
+    const todayStats = prevStats[today] || {
+      reviewed: 0,
+      correct: 0,
+      mastered: 0,
+      newLearned: 0,
+      remembered: 0,
+      freeStudyTime: 0,
+    };
 
-    setStats((prevStats) => {
-      const todayStats = prevStats[today] || {
-        reviewed: 0,
-        correct: 0,
-        mastered: 0,
-        newLearned: 0,
-        remembered: 0,
-        freeStudyTime: 0,
+    const newTodayStats = {
+      ...todayStats,
+      reviewed: todayStats.reviewed + 1,
+      correct: todayStats.correct + (isCorrect ? 1 : 0),
+      mastered: todayStats.mastered + (isNewlyMastered ? 1 : 0),
+      newLearned: (todayStats.newLearned || 0) + (isNewCard ? 1 : 0),
+      remembered: (todayStats.remembered || 0) + (isWellRemembered ? 1 : 0),
+    };
+
+    const newStats = {
+      ...prevStats,
+      [today]: newTodayStats,
+    };
+
+    statsRef.current = newStats;
+    setStats(newStats);
+
+    if (auth.currentUser) {
+      const statsDocRef = doc(
+        db,
+        "users",
+        auth.currentUser.uid,
+        "userStats",
+        "daily",
+      );
+      const firestorePayload = {
+        reviewed: newTodayStats.reviewed,
+        correct: newTodayStats.correct,
+        mastered: newTodayStats.mastered,
+        newLearned: newTodayStats.newLearned,
+        remembered: newTodayStats.remembered,
       };
-
-      const newTodayStats = {
-        ...todayStats,
-        reviewed: todayStats.reviewed + 1,
-        correct: todayStats.correct + (isCorrect ? 1 : 0),
-        mastered: todayStats.mastered + (isNewlyMastered ? 1 : 0),
-        newLearned: (todayStats.newLearned || 0) + (isNewCard ? 1 : 0),
-        remembered: (todayStats.remembered || 0) + (isWellRemembered ? 1 : 0),
-      };
-
-      const newStats = {
-        ...prevStats,
-        [today]: newTodayStats,
-      };
-
-      if (auth.currentUser) {
-        const statsRef = doc(
-          db,
-          "users",
-          auth.currentUser.uid,
-          "userStats",
-          "daily",
-        );
-        // Only write fields updated by recordReview to prevent overwriting other fields (like wotdId) if local state is stale
-        const firestorePayload = {
-          reviewed: newTodayStats.reviewed,
-          correct: newTodayStats.correct,
-          mastered: newTodayStats.mastered,
-          newLearned: newTodayStats.newLearned,
-          remembered: newTodayStats.remembered,
-        };
-        setDoc(statsRef, { [today]: removeUndefined(firestorePayload) }, { merge: true }).catch(
-          (err) => console.error("Error saving stats:", err),
-        );
-      } else {
+      setDoc(statsDocRef, { [today]: removeUndefined(firestorePayload) }, { merge: true }).catch(
+        (err) => console.error("Error saving stats:", err),
+      );
+    } else {
+      try {
         localStorage.setItem("kanji_srs_stats", JSON.stringify(newStats));
-      }
-
-      return newStats;
-    });
+      } catch {}
+    }
   }, []);
 
   const recordFreeStudyTime = useCallback(async (seconds: number) => {
     if (seconds <= 0) return;
     const today = getLocalDateString();
+    const prevStats = statsRef.current;
+    const todayStats = prevStats[today] || {
+      reviewed: 0,
+      correct: 0,
+      mastered: 0,
+      newLearned: 0,
+      freeStudyTime: 0,
+    };
 
-    setStats((prevStats) => {
-      const todayStats = prevStats[today] || {
-        reviewed: 0,
-        correct: 0,
-        mastered: 0,
-        newLearned: 0,
-        freeStudyTime: 0,
+    const newTodayStats = {
+      ...todayStats,
+      freeStudyTime: (todayStats.freeStudyTime || 0) + seconds,
+    };
+
+    const newStats = {
+      ...prevStats,
+      [today]: newTodayStats,
+    };
+
+    statsRef.current = newStats;
+    setStats(newStats);
+
+    if (auth.currentUser) {
+      const statsDocRef = doc(
+        db,
+        "users",
+        auth.currentUser.uid,
+        "userStats",
+        "daily",
+      );
+      const firestorePayload = {
+        freeStudyTime: newTodayStats.freeStudyTime,
       };
-
-      const newTodayStats = {
-        ...todayStats,
-        freeStudyTime: (todayStats.freeStudyTime || 0) + seconds,
-      };
-
-      const newStats = {
-        ...prevStats,
-        [today]: newTodayStats,
-      };
-
-      if (auth.currentUser) {
-        const statsRef = doc(
-          db,
-          "users",
-          auth.currentUser.uid,
-          "userStats",
-          "daily",
-        );
-        const firestorePayload = {
-          freeStudyTime: newTodayStats.freeStudyTime,
-        };
-        setDoc(statsRef, { [today]: removeUndefined(firestorePayload) }, { merge: true }).catch(
-          (err) => console.error("Error saving stats:", err),
-        );
-      } else {
+      setDoc(statsDocRef, { [today]: removeUndefined(firestorePayload) }, { merge: true }).catch(
+        (err) => console.error("Error saving stats:", err),
+      );
+    } else {
+      try {
         localStorage.setItem("kanji_srs_stats", JSON.stringify(newStats));
-      }
-
-      return newStats;
-    });
+      } catch {}
+    }
   }, []);
 
   const recordWordOfTheDay = useCallback(async (wotdId: string) => {
     const today = getLocalDateString();
+    const prevStats = statsRef.current;
+    const todayStats = prevStats[today] || {
+      reviewed: 0,
+      correct: 0,
+      mastered: 0,
+      newLearned: 0,
+      freeStudyTime: 0,
+      remembered: 0,
+    };
 
-    setStats((prevStats) => {
-      const todayStats = prevStats[today] || {
-        reviewed: 0,
-        correct: 0,
-        mastered: 0,
-        newLearned: 0,
-        freeStudyTime: 0,
-        remembered: 0,
+    // Check if it's already recorded to prevent infinite loops / multiple writes
+    if (todayStats.wotdId === wotdId) return;
+
+    const newTodayStats = {
+      ...todayStats,
+      wotdId,
+      wotdUpdatedAt: Date.now(),
+    };
+
+    const newStats = {
+      ...prevStats,
+      [today]: newTodayStats,
+    };
+
+    statsRef.current = newStats;
+    setStats(newStats);
+
+    if (auth.currentUser) {
+      const statsDocRef = doc(
+        db,
+        "users",
+        auth.currentUser.uid,
+        "userStats",
+        "daily",
+      );
+      const firestorePayload = {
+        wotdId: newTodayStats.wotdId,
+        wotdUpdatedAt: newTodayStats.wotdUpdatedAt,
       };
-
-      // Check if it's already recorded to prevent infinite loops / multiple writes
-      if (todayStats.wotdId === wotdId) return prevStats;
-
-      // Update wotdId and wotdUpdatedAt
-      const newTodayStats = {
-        ...todayStats,
-        wotdId,
-        wotdUpdatedAt: Date.now(),
-      };
-
-      const newStats = {
-        ...prevStats,
-        [today]: newTodayStats,
-      };
-
-      if (auth.currentUser) {
-        const statsRef = doc(
-          db,
-          "users",
-          auth.currentUser.uid,
-          "userStats",
-          "daily",
-        );
-        const firestorePayload = {
-          wotdId: newTodayStats.wotdId,
-          wotdUpdatedAt: newTodayStats.wotdUpdatedAt,
-        };
-        setDoc(statsRef, { [today]: removeUndefined(firestorePayload) }, { merge: true }).catch(
-          (err) => {
-            console.error("Error saving stats:", err);
-          },
-        );
-      } else {
+      setDoc(statsDocRef, { [today]: removeUndefined(firestorePayload) }, { merge: true }).catch(
+        (err) => {
+          console.error("Error saving stats:", err);
+        },
+      );
+    } else {
+      try {
         localStorage.setItem("kanji_srs_stats", JSON.stringify(newStats));
-      }
-
-      return newStats;
-    });
+      } catch {}
+    }
   }, []);
 
   return {

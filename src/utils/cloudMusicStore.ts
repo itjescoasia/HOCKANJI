@@ -10,7 +10,8 @@ export const DEFAULT_MUSIC_CHUNK_BYTES = 256 * 1024; // 256 KB raw -> ~341 KB ba
 export const LARGE_MUSIC_CHUNK_BYTES = 460 * 1024; // 460 KB raw for 19.5MB-35MB tracks -> <= 80 chunks
 export const MAX_MUSIC_CHUNKS = 80;
 export const MAX_CLOUD_MUSIC_BYTES = 35 * 1024 * 1024; // 35 MB (legacy Firestore chunk cap)
-export const MAX_R2_MUSIC_BYTES = 100 * 1024 * 1024; // 100 MB (Cloudflare R2 direct binary cap)
+export const MAX_R2_MUSIC_BYTES = 100 * 1024 * 1024; // 100 MB (R2/S3 direct binary cap)
+export const MAX_HF_MUSIC_BYTES = 28 * 1024 * 1024; // 28 MB (server proxy limit for Hugging Face / Cloud Run)
 const MAX_R2_PROXY_FALLBACK_BYTES = 28 * 1024 * 1024;
 const MAX_COVER_DATA_URL_CHARS = 800_000;
 const DIRECT_COVER_DATA_URL_THRESHOLD = 180_000;
@@ -742,8 +743,11 @@ export async function uploadTrackToCloud(
 export interface R2BackendStatus {
   available: boolean;
   configured: boolean;
+  providerType?: 'huggingface' | 'r2' | 's3';
+  repoName?: string;
   missingKeys: string[];
   bucketName?: string;
+  endpointError?: string;
 }
 
 export class R2NotConfiguredError extends Error {
@@ -770,11 +774,20 @@ export async function checkR2BackendStatus(signal?: AbortSignal): Promise<R2Back
       return { available: false, configured: false, missingKeys: [] };
     }
     const json = await res.json();
+    const providerType =
+      json?.providerType === 'huggingface'
+        ? 'huggingface'
+        : json?.providerType === 's3'
+          ? 's3'
+          : 'r2';
     return {
       available: true,
       configured: Boolean(json?.configured),
+      providerType,
+      repoName: typeof json?.repoName === 'string' ? json.repoName : undefined,
       missingKeys: Array.isArray(json?.missingKeys) ? json.missingKeys : [],
       bucketName: typeof json?.bucketName === 'string' ? json.bucketName : undefined,
+      endpointError: typeof json?.endpointError === 'string' ? json.endpointError : undefined,
     };
   } catch {
     return { available: false, configured: false, missingKeys: [] };
@@ -866,7 +879,11 @@ function uploadBlobWithXhr(params: {
   });
 }
 
-async function deleteR2ObjectsBestEffort(keys: { audioKey?: string; coverKey?: string }) {
+async function deleteR2ObjectsBestEffort(keys: {
+  audioKey?: string;
+  coverKey?: string;
+  providerType?: string;
+}) {
   if (!keys.audioKey && !keys.coverKey) return;
   try {
     const user = auth.currentUser;
@@ -912,6 +929,7 @@ export interface R2MusicUploadInput {
 }
 
 export interface R2MusicUploadResult {
+  providerType?: 'huggingface' | 'r2' | 's3';
   audioUrl: string;
   coverUrl?: string;
   r2AudioKey: string;
@@ -938,8 +956,10 @@ export async function uploadTrackToR2(input: R2MusicUploadInput): Promise<R2Musi
   const idToken = await getAuthIdToken(signal);
   const presignController = createLinkedRequestSignal(signal, 15_000);
   let presignData: {
+    providerType?: 'huggingface' | 'r2' | 's3';
+    repoName?: string;
     audioKey: string;
-    audioUploadUrl: string;
+    audioUploadUrl?: string;
     audioPublicUrl: string;
     coverKey?: string;
     coverUploadUrl?: string;
@@ -964,7 +984,7 @@ export async function uploadTrackToR2(input: R2MusicUploadInput): Promise<R2Musi
     const contentType = presignRes.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
       throw new R2NotConfiguredError(
-        'Trang tĩnh này chưa kết nối máy chủ ký link Cloudflare R2. Vui lòng dùng tab "Dán link R2" hoặc upload qua URL ứng dụng chính.',
+        'Trang tĩnh này chưa kết nối máy chủ tải nhạc lên Hugging Face / S3. Vui lòng dùng tab "Dán link HTTPS" hoặc upload qua URL ứng dụng chính.',
         [],
         true
       );
@@ -974,12 +994,12 @@ export async function uploadTrackToR2(input: R2MusicUploadInput): Promise<R2Musi
     if (!presignRes.ok) {
       if (presignRes.status === 503 || json?.code === 'R2_NOT_CONFIGURED') {
         throw new R2NotConfiguredError(
-          json?.error || 'Chưa cấu hình Cloudflare R2 trên máy chủ.',
+          json?.error || 'Chưa cấu hình HF_TOKEN để tải lên Hugging Face.',
           Array.isArray(json?.missingKeys) ? json.missingKeys : [],
           false
         );
       }
-      throw new Error(json?.error || `Không thể khởi tạo tải lên R2 (${presignRes.status}).`);
+      throw new Error(json?.error || `Không thể khởi tạo tải lên (${presignRes.status}).`);
     }
 
     presignData = json;
@@ -996,53 +1016,81 @@ export async function uploadTrackToR2(input: R2MusicUploadInput): Promise<R2Musi
   let uploadedAudioKey: string | undefined;
 
   try {
+    if (presignData.providerType === 'huggingface' && totalBytes > MAX_HF_MUSIC_BYTES) {
+      throw new Error(
+        `File nhạc vượt quá giới hạn 28MB khi đẩy qua web. Với bài dài hơn, hãy đẩy lên "${presignData.repoName || 'Trung95/music'}" bằng CLI rồi dán đường dẫn vào tab "Dán link HTTPS".`
+      );
+    }
+
     onProgress?.(5);
 
-    // 1. Upload cover image binary (if present) directly to R2, fallback to proxy if CORS blocks PUT
     let finalCoverUrl: string | undefined;
-    if (preparedCover && presignData.coverKey && presignData.coverUploadUrl && presignData.coverPublicUrl) {
+    if (preparedCover && presignData.coverKey && presignData.coverPublicUrl) {
       const coverBlob = new Blob([new Uint8Array(preparedCover.bytes).buffer], {
         type: preparedCover.mimeType,
       });
 
-      try {
-        const directCoverRes = await uploadBlobWithXhr({
-          url: presignData.coverUploadUrl,
-          method: 'PUT',
+      if (presignData.providerType === 'huggingface') {
+        const freshToken = await getAuthIdToken(signal);
+        const hfCoverRes = await uploadBlobWithXhr({
+          url: getApiEndpoint('/api/music/hf-upload'),
+          method: 'POST',
           body: coverBlob,
-          headers: { 'Content-Type': preparedCover.mimeType },
+          headers: {
+            Authorization: `Bearer ${freshToken}`,
+            'Content-Type': preparedCover.mimeType,
+            'X-Track-Id': trackId,
+            'X-Upload-Kind': 'cover',
+            'X-Cover-Ext': preparedCover.ext,
+          },
           signal,
         });
-        if (directCoverRes.status < 200 || directCoverRes.status >= 300) {
-          throw new Error(`R2 từ chối tải ảnh bìa (${directCoverRes.status}).`);
+        if (hfCoverRes.status >= 200 && hfCoverRes.status < 300) {
+          uploadedCoverKey = presignData.coverKey;
+          finalCoverUrl = presignData.coverPublicUrl;
+        } else {
+          console.warn('[CloudMusic HF] Cover upload skipped:', hfCoverRes.status);
         }
-        uploadedCoverKey = presignData.coverKey;
-        finalCoverUrl = presignData.coverPublicUrl;
-      } catch (coverErr) {
-        if (isUploadAbortedError(coverErr)) throw coverErr;
-        if (coverErr instanceof XhrCorsOrNetworkError) {
-          const freshToken = await getAuthIdToken(signal);
-          const proxyCoverRes = await uploadBlobWithXhr({
-            url: getApiEndpoint('/api/music/r2-upload'),
-            method: 'POST',
+      } else if (presignData.coverUploadUrl) {
+        try {
+          const directCoverRes = await uploadBlobWithXhr({
+            url: presignData.coverUploadUrl,
+            method: 'PUT',
             body: coverBlob,
-            headers: {
-              Authorization: `Bearer ${freshToken}`,
-              'Content-Type': preparedCover.mimeType,
-              'X-Track-Id': trackId,
-              'X-Upload-Kind': 'cover',
-              'X-Cover-Ext': preparedCover.ext,
-            },
+            headers: { 'Content-Type': preparedCover.mimeType },
             signal,
           });
-          if (proxyCoverRes.status >= 200 && proxyCoverRes.status < 300) {
-            uploadedCoverKey = presignData.coverKey;
-            finalCoverUrl = presignData.coverPublicUrl;
-          } else {
-            console.warn('[CloudMusic R2] Cover upload skipped:', proxyCoverRes.status);
+          if (directCoverRes.status < 200 || directCoverRes.status >= 300) {
+            throw new Error(`R2 từ chối tải ảnh bìa (${directCoverRes.status}).`);
           }
-        } else {
-          console.warn('[CloudMusic R2] Cover upload skipped:', coverErr);
+          uploadedCoverKey = presignData.coverKey;
+          finalCoverUrl = presignData.coverPublicUrl;
+        } catch (coverErr) {
+          if (isUploadAbortedError(coverErr)) throw coverErr;
+          if (coverErr instanceof XhrCorsOrNetworkError) {
+            const freshToken = await getAuthIdToken(signal);
+            const proxyCoverRes = await uploadBlobWithXhr({
+              url: getApiEndpoint('/api/music/r2-upload'),
+              method: 'POST',
+              body: coverBlob,
+              headers: {
+                Authorization: `Bearer ${freshToken}`,
+                'Content-Type': preparedCover.mimeType,
+                'X-Track-Id': trackId,
+                'X-Upload-Kind': 'cover',
+                'X-Cover-Ext': preparedCover.ext,
+              },
+              signal,
+            });
+            if (proxyCoverRes.status >= 200 && proxyCoverRes.status < 300) {
+              uploadedCoverKey = presignData.coverKey;
+              finalCoverUrl = presignData.coverPublicUrl;
+            } else {
+              console.warn('[CloudMusic S3/R2] Cover upload skipped:', proxyCoverRes.status);
+            }
+          } else {
+            console.warn('[CloudMusic S3/R2] Cover upload skipped:', coverErr);
+          }
         }
       }
     }
@@ -1050,7 +1098,6 @@ export async function uploadTrackToR2(input: R2MusicUploadInput): Promise<R2Musi
     onProgress?.(10);
     throwIfAborted(signal);
 
-    // 2. Upload raw .m4a file directly to Cloudflare R2 (no Base64, no chunking!)
     const audioBlob = new Blob([buffer], { type: 'audio/mp4' });
     const mapAudioProgress = (loaded: number, total: number) => {
       if (total > 0) {
@@ -1058,64 +1105,91 @@ export async function uploadTrackToR2(input: R2MusicUploadInput): Promise<R2Musi
       }
     };
 
-    try {
-      const directAudioRes = await uploadBlobWithXhr({
-        url: presignData.audioUploadUrl,
-        method: 'PUT',
+    if (presignData.providerType === 'huggingface') {
+      const freshToken = await getAuthIdToken(signal);
+      const hfAudioRes = await uploadBlobWithXhr({
+        url: getApiEndpoint('/api/music/hf-upload'),
+        method: 'POST',
         body: audioBlob,
-        headers: { 'Content-Type': 'audio/mp4' },
+        headers: {
+          Authorization: `Bearer ${freshToken}`,
+          'Content-Type': 'audio/mp4',
+          'X-Track-Id': trackId,
+          'X-Upload-Kind': 'audio',
+        },
         signal,
         onProgress: mapAudioProgress,
       });
-      if (directAudioRes.status < 200 || directAudioRes.status >= 300) {
-        throw new Error(
-          `Cloudflare R2 từ chối lưu file nhạc (${directAudioRes.status}). Vui lòng kiểm tra khóa API R2 hoặc quyền bucket.`
-        );
+      if (hfAudioRes.status < 200 || hfAudioRes.status >= 300) {
+        let errMsg = `Tải file lên Hugging Face thất bại (${hfAudioRes.status}).`;
+        try {
+          const errJson = JSON.parse(hfAudioRes.responseText);
+          if (errJson?.error) errMsg = errJson.error;
+        } catch {}
+        throw new Error(errMsg);
       }
       uploadedAudioKey = presignData.audioKey;
-    } catch (audioErr) {
-      if (isUploadAbortedError(audioErr)) throw audioErr;
-
-      if (audioErr instanceof XhrCorsOrNetworkError) {
-        if (totalBytes <= MAX_R2_PROXY_FALLBACK_BYTES) {
-          onProgress?.(12);
-          const freshToken = await getAuthIdToken(signal);
-          const proxyAudioRes = await uploadBlobWithXhr({
-            url: getApiEndpoint('/api/music/r2-upload'),
-            method: 'POST',
-            body: audioBlob,
-            headers: {
-              Authorization: `Bearer ${freshToken}`,
-              'Content-Type': 'audio/mp4',
-              'X-Track-Id': trackId,
-              'X-Upload-Kind': 'audio',
-            },
-            signal,
-            onProgress: mapAudioProgress,
-          });
-          if (proxyAudioRes.status < 200 || proxyAudioRes.status >= 300) {
-            let errMsg = `Tải lên R2 qua máy chủ thất bại (${proxyAudioRes.status}).`;
-            try {
-              const errJson = JSON.parse(proxyAudioRes.responseText);
-              if (errJson?.error) errMsg = errJson.error;
-            } catch {}
-            throw new Error(errMsg);
-          }
-          uploadedAudioKey = presignData.audioKey;
-        } else {
+    } else if (presignData.audioUploadUrl) {
+      try {
+        const directAudioRes = await uploadBlobWithXhr({
+          url: presignData.audioUploadUrl,
+          method: 'PUT',
+          body: audioBlob,
+          headers: { 'Content-Type': 'audio/mp4' },
+          signal,
+          onProgress: mapAudioProgress,
+        });
+        if (directAudioRes.status < 200 || directAudioRes.status >= 300) {
           throw new Error(
-            'Trình duyệt bị chặn CORS khi gửi file >28MB trực tiếp lên Cloudflare R2. Hãy thêm quy tắc CORS cho phép PUT trong phần Settings của R2 Bucket.'
+            `Kho lưu trữ S3 / R2 từ chối lưu file nhạc (${directAudioRes.status}). Vui lòng kiểm tra khóa API hoặc quyền bucket.`
           );
         }
-      } else {
-        throw audioErr;
+        uploadedAudioKey = presignData.audioKey;
+      } catch (audioErr) {
+        if (isUploadAbortedError(audioErr)) throw audioErr;
+
+        if (audioErr instanceof XhrCorsOrNetworkError) {
+          if (totalBytes <= MAX_R2_PROXY_FALLBACK_BYTES) {
+            onProgress?.(12);
+            const freshToken = await getAuthIdToken(signal);
+            const proxyAudioRes = await uploadBlobWithXhr({
+              url: getApiEndpoint('/api/music/r2-upload'),
+              method: 'POST',
+              body: audioBlob,
+              headers: {
+                Authorization: `Bearer ${freshToken}`,
+                'Content-Type': 'audio/mp4',
+                'X-Track-Id': trackId,
+                'X-Upload-Kind': 'audio',
+              },
+              signal,
+              onProgress: mapAudioProgress,
+            });
+            if (proxyAudioRes.status < 200 || proxyAudioRes.status >= 300) {
+              let errMsg = `Tải lên qua máy chủ thất bại (${proxyAudioRes.status}).`;
+              try {
+                const errJson = JSON.parse(proxyAudioRes.responseText);
+                if (errJson?.error) errMsg = errJson.error;
+              } catch {}
+              throw new Error(errMsg);
+            }
+            uploadedAudioKey = presignData.audioKey;
+          } else {
+            throw new Error(
+              'Trình duyệt bị chặn CORS khi gửi file >28MB trực tiếp lên S3/R2. Hãy bật CORS cho phép PUT trên bucket.'
+            );
+          }
+        } else {
+          throw audioErr;
+        }
       }
+    } else {
+      throw new Error('Không nhận được địa chỉ tải lên từ máy chủ.');
     }
 
     throwIfAborted(signal);
     onProgress?.(96);
 
-    // Cache locally for instant playback on uploader's device
     try {
       await musicAudioStore.setItem(trackId, buffer);
       const blobUrl = URL.createObjectURL(new Blob([buffer], { type: 'audio/mp4' }));
@@ -1128,6 +1202,7 @@ export async function uploadTrackToR2(input: R2MusicUploadInput): Promise<R2Musi
     } catch {}
 
     return {
+      providerType: presignData.providerType,
       audioUrl: presignData.audioPublicUrl,
       ...(finalCoverUrl ? { coverUrl: finalCoverUrl } : {}),
       r2AudioKey: presignData.audioKey,
@@ -1138,6 +1213,7 @@ export async function uploadTrackToR2(input: R2MusicUploadInput): Promise<R2Musi
       await deleteR2ObjectsBestEffort({
         audioKey: uploadedAudioKey,
         coverKey: uploadedCoverKey,
+        providerType: presignData.providerType,
       });
     }
     throw err;
@@ -1337,10 +1413,17 @@ export async function deleteCloudMusicData(track: MusicTrack): Promise<void> {
     musicCoverStore.removeItem(cloudId),
   ]);
 
-  if (track.storageProvider === 'r2' || track.r2AudioKey || track.r2CoverKey) {
+  if (
+    track.storageProvider === 'huggingface' ||
+    track.storageProvider === 'r2' ||
+    track.storageProvider === 's3' ||
+    track.r2AudioKey ||
+    track.r2CoverKey
+  ) {
     await deleteR2ObjectsBestEffort({
       audioKey: track.r2AudioKey,
       coverKey: track.r2CoverKey,
+      providerType: track.storageProvider,
     });
     return;
   }

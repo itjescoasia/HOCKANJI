@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { initializeFirestore, memoryLocalCache, doc, getDocFromServer } from "firebase/firestore";
+import { initializeFirestore, memoryLocalCache } from "firebase/firestore";
 import { 
   initializeAuth, 
   browserLocalPersistence, 
@@ -16,17 +16,22 @@ import { cleanupAndMigrateStorage } from "../utils/cleanupStorage";
 // Purge any bloated keys from localStorage before initializing Firestore
 cleanupAndMigrateStorage();
 
-// Clean up any legacy persistent Firestore IndexedDB queues that could stall large uploads
+// One-time cleanup of legacy persistent Firestore IndexedDB queues
 if (typeof window !== 'undefined' && 'indexedDB' in window && typeof indexedDB.databases === 'function') {
-  indexedDB.databases().then((dbs) => {
-    for (const dbInfo of dbs) {
-      if (dbInfo.name && dbInfo.name.startsWith('firestore/')) {
-        try {
-          indexedDB.deleteDatabase(dbInfo.name);
-        } catch {}
-      }
+  try {
+    if (!localStorage.getItem('kf_idb_cleaned_v1')) {
+      localStorage.setItem('kf_idb_cleaned_v1', '1');
+      indexedDB.databases().then((dbs) => {
+        for (const dbInfo of dbs) {
+          if (dbInfo.name && dbInfo.name.startsWith('firestore/')) {
+            try {
+              indexedDB.deleteDatabase(dbInfo.name);
+            } catch {}
+          }
+        }
+      }).catch(() => {});
     }
-  }).catch(() => {});
+  } catch {}
 }
 
 export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
@@ -34,21 +39,10 @@ export const db = initializeFirestore(
   app,
   {
     localCache: memoryLocalCache(),
-    experimentalForceLongPolling: true,
+    experimentalAutoDetectLongPolling: true,
   },
   (firebaseConfig as any).firestoreDatabaseId
 );
-
-async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error("Please check your Firebase configuration.");
-    }
-  }
-}
-testConnection();
 
 export const auth = (() => {
   try {

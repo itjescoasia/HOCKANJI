@@ -2,6 +2,41 @@ import { getLocalDateString } from '../lib/dateUtils';
 import { db, auth } from '../lib/firebase';
 import { doc, setDoc, increment } from 'firebase/firestore';
 
+const pendingAudioListensByDate = new Map<string, number>();
+let audioFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let flushListenersAttached = false;
+
+function flushPendingAudioListens() {
+  if (audioFlushTimer) {
+    clearTimeout(audioFlushTimer);
+    audioFlushTimer = null;
+  }
+  if (!auth.currentUser || pendingAudioListensByDate.size === 0) return;
+  const payload: Record<string, { audioListens: ReturnType<typeof increment> }> = {};
+  for (const [dateKey, delta] of pendingAudioListensByDate.entries()) {
+    if (delta > 0) {
+      payload[dateKey] = { audioListens: increment(delta) };
+    }
+  }
+  pendingAudioListensByDate.clear();
+  if (Object.keys(payload).length === 0) return;
+  const statsRef = doc(db, 'users', auth.currentUser.uid, 'userStats', 'daily');
+  setDoc(statsRef, payload, { merge: true }).catch((err) => {
+    console.warn('[ActivityTracker] Firestore audioListens sync warning:', err);
+  });
+}
+
+function attachAudioFlushListeners() {
+  if (flushListenersAttached || typeof window === 'undefined') return;
+  flushListenersAttached = true;
+  window.addEventListener('pagehide', flushPendingAudioListens);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushPendingAudioListens();
+    }
+  });
+}
+
 /**
  * Records an audio listening event whenever the user clicks a speaker icon
  * on a vocabulary word or example sentence that has an MP3 audio file.
@@ -44,21 +79,13 @@ export function recordAudioListen(): number {
     console.warn('[ActivityTracker] LocalStorage update warning:', err);
   }
 
-  // 2. Sync atomically to Firestore if user is authenticated
+  // 2. Batch & debounce Firestore writes so rapid audio plays stay smooth
   try {
     if (auth.currentUser) {
-      const statsRef = doc(db, 'users', auth.currentUser.uid, 'userStats', 'daily');
-      setDoc(
-        statsRef,
-        {
-          [today]: {
-            audioListens: increment(1),
-          },
-        },
-        { merge: true }
-      ).catch((err) => {
-        console.warn('[ActivityTracker] Firestore audioListens sync warning:', err);
-      });
+      attachAudioFlushListeners();
+      pendingAudioListensByDate.set(today, (pendingAudioListensByDate.get(today) || 0) + 1);
+      if (audioFlushTimer) clearTimeout(audioFlushTimer);
+      audioFlushTimer = setTimeout(flushPendingAudioListens, 2500);
     }
   } catch (err) {
     console.warn('[ActivityTracker] Firestore error:', err);

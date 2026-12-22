@@ -20,6 +20,7 @@ import PrettyPantherPlayer from './PrettyPantherPlayer';
 import { notify } from '../utils/feedback';
 import { parseM4aMetadata } from '../utils/m4aMetadata';
 import {
+  MAX_HF_MUSIC_BYTES,
   MAX_R2_MUSIC_BYTES,
   FIRESTORE_QUOTA_CONSOLE_URL,
   DuplicateTrackMatch,
@@ -179,6 +180,7 @@ export default function MusicPlayerView({
   const activeLoadSeqRef = useRef(0);
   const loadedTrackIdRef = useRef<string | null>(null);
   const shouldAutoPlayRef = useRef(false);
+  const lastTimeUpdateRef = useRef(0);
 
   // Admin upload panel state
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -541,8 +543,18 @@ export default function MusicPlayerView({
       notify.error('Chỉ hỗ trợ file nhạc định dạng .m4a');
       return;
     }
-    if (file.size > MAX_R2_MUSIC_BYTES) {
-      notify.error('File nhạc .m4a vượt quá dung lượng tối đa 100MB.');
+    const isHfWebUpload =
+      uploadSourceMode === 'r2_file' &&
+      (!r2Status || r2Status.providerType === 'huggingface');
+    const maxBytes = isHfWebUpload ? MAX_HF_MUSIC_BYTES : MAX_R2_MUSIC_BYTES;
+    if (file.size > maxBytes) {
+      if (isHfWebUpload) {
+        notify.error(
+          'File nhạc .m4a vượt quá giới hạn 28MB khi tải qua web lên Hugging Face. Với file lớn hơn, hãy đẩy bằng lệnh "hf upload" rồi dùng tab Dán link HTTPS.'
+        );
+      } else {
+        notify.error('File nhạc .m4a vượt quá dung lượng tối đa 100MB.');
+      }
       return;
     }
 
@@ -636,7 +648,7 @@ export default function MusicPlayerView({
     if (uploadSourceMode === 'r2_link') {
       const trimmedUrl = r2LinkUrl.trim();
       if (!trimmedUrl) {
-        notify.error('Vui lòng dán đường dẫn .m4a trên Cloudflare R2.');
+        notify.error('Vui lòng dán đường dẫn HTTPS của file .m4a.');
         return;
       }
       if (!uploadTitle.trim()) {
@@ -667,7 +679,7 @@ export default function MusicPlayerView({
           filename: selectedFile?.name,
           signal: controller.signal,
         });
-        notify.success(`Đã thêm "${created.title}" từ Cloudflare R2 thành công!`);
+        notify.success(`Đã thêm "${created.title}" vào danh sách phát!`);
         setR2LinkUrl('');
         setR2CoverLinkUrl('');
         setSelectedFile(null);
@@ -691,7 +703,7 @@ export default function MusicPlayerView({
           notify.info('Đã hủy thêm bài nhạc.');
         } else {
           const rawMsg = typeof err?.message === 'string' ? err.message : '';
-          let displayMsg = rawMsg || 'Không thể lưu bài nhạc từ link R2.';
+          let displayMsg = rawMsg || 'Không thể lưu bài nhạc từ đường dẫn HTTPS.';
           if (rawMsg.trim().startsWith('{')) {
             try {
               const parsed = JSON.parse(rawMsg);
@@ -742,7 +754,13 @@ export default function MusicPlayerView({
         signal: controller.signal,
         onProgress: setUploadProgress,
       });
-      notify.success(`Đã tải "${created.title}" lên Cloudflare R2 thành công!`);
+      const targetLabel =
+        created.storageProvider === 'huggingface'
+          ? `Hugging Face (${r2Status?.repoName || 'Trung95/music'})`
+          : created.storageProvider === 's3'
+            ? 'NAS (MinIO S3)'
+            : 'Cloudflare R2';
+      notify.success(`Đã tải "${created.title}" lên ${targetLabel} thành công!`);
       setSelectedFile(null);
       setSelectedFileHash(undefined);
       setDetectedDuration(undefined);
@@ -764,7 +782,7 @@ export default function MusicPlayerView({
         notify.info('Đã hủy tải nhạc lên.');
       } else {
         const rawMsg = typeof err?.message === 'string' ? err.message : '';
-        let displayMsg = rawMsg || 'Không thể tải nhạc lên Cloudflare R2.';
+        let displayMsg = rawMsg || 'Không thể tải nhạc lên kho lưu trữ.';
         if (rawMsg.trim().startsWith('{')) {
           try {
             const parsed = JSON.parse(rawMsg);
@@ -808,6 +826,358 @@ export default function MusicPlayerView({
     }
   };
 
+  const handleDeleteTrackRef = useRef(handleDeleteTrack);
+  handleDeleteTrackRef.current = handleDeleteTrack;
+
+  const playlistContent = useMemo(() => {
+    if (!isLoaded) {
+      return (
+        <div className="py-16 flex items-center justify-center">
+          <div className="w-7 h-7 border-[3px] border-theme-subtle border-t-theme-accent rounded-full animate-spin" />
+        </div>
+      );
+    }
+
+    if (filteredTracks.length === 0) {
+      return (
+        <div className="py-14 px-4 text-center border border-dashed border-theme-subtle rounded-2xl bg-theme-base-alt/40 space-y-2">
+          <Music className="w-10 h-10 text-theme-accent/60 mx-auto" />
+          <p className="text-sm font-semibold text-theme-primary">
+            {tracks.length === 0 ? 'Danh sách nhạc thư giãn đang trống' : 'Không tìm thấy bài nhạc phù hợp'}
+          </p>
+          <p className="text-xs text-theme-muted max-w-md mx-auto">
+            {tracks.length === 0
+              ? isAdmin
+                ? 'Hãy tải các file nhạc .m4a yêu thích lên để bạn và học viên nghe thư giãn sau mỗi buổi học.'
+                : 'Quản trị viên sẽ sớm cập nhật các bản nhạc thư giãn tại đây.'
+              : 'Thử nhập từ khóa khác để tìm kiếm.'}
+          </p>
+        </div>
+      );
+    }
+
+    const activeTrackId = currentTrack?.id;
+    const isStaticNoBackend = isStaticExternalHost() && !hasCustomBackend();
+
+    if (playlistViewMode === 'list') {
+      return (
+        <div className="space-y-2.5 max-h-[62vh] overflow-y-auto custom-scrollbar p-1 -m-1">
+          {filteredTracks.map((track, idx) => {
+            const isActiveRow = activeTrackId === track.id;
+            const isConfirmingDelete = confirmDeleteId === track.id;
+            const coverSrc = resolvedCovers[track.id];
+            const hasCover = Boolean(coverSrc && !brokenCoverIds[track.id]);
+            const needsReupload = isLegacyServerUrl(track.audioUrl) && isStaticNoBackend;
+
+            return (
+              <div
+                key={track.id}
+                className={`group relative overflow-hidden rounded-2xl border transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                  isActiveRow
+                    ? 'bg-theme-accent/10 border-theme-accent/60 shadow-sm'
+                    : 'bg-theme-base-alt/50 border-theme-subtle hover:-translate-y-[2px] hover:bg-theme-hover/90 hover:border-theme-strong/60 hover:shadow-md'
+                }`}
+              >
+                {isActiveRow && hasCover && coverSrc && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 right-0 w-2/3 opacity-[0.1] blur-xl"
+                    style={{
+                      backgroundImage: `url("${coverSrc}")`,
+                      backgroundSize: 'cover',
+                      backgroundPosition: 'center',
+                      maskImage: 'linear-gradient(to left, black, transparent)',
+                      WebkitMaskImage: 'linear-gradient(to left, black, transparent)',
+                    }}
+                  />
+                )}
+
+                <div className="relative flex items-center gap-2 p-2.5 sm:px-3.5 min-h-[72px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isActiveRow) {
+                        handleTogglePlay();
+                      } else {
+                        playTrackById(track.id, true);
+                      }
+                    }}
+                    className="flex-1 min-w-0 flex items-center gap-3.5 text-left cursor-pointer min-h-[52px]"
+                  >
+                    <span
+                      className={`hidden sm:flex w-6 items-center justify-center text-xs font-semibold tabular-nums shrink-0 transition-opacity ${
+                        isActiveRow ? 'text-theme-accent' : 'text-theme-muted/75 group-hover:text-theme-primary'
+                      }`}
+                    >
+                      {isActiveRow && isPlaying ? (
+                        <EqualizerBars playing={true} compact />
+                      ) : (
+                        String(idx + 1).padStart(2, '0')
+                      )}
+                    </span>
+
+                    <div
+                      className={`relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                        isActiveRow
+                          ? 'border-theme-accent/60 ring-2 ring-theme-accent/25 scale-[1.03]'
+                          : 'border-theme-subtle group-hover:scale-[1.05]'
+                      }`}
+                    >
+                      {hasCover && coverSrc ? (
+                        <img
+                          src={coverSrc}
+                          alt={`Ảnh bìa ${track.title}`}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={() => markCoverBroken(track.id)}
+                          className="w-full h-full object-cover transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
+                        />
+                      ) : (
+                        <FallbackArtwork title={track.title} size="md" />
+                      )}
+
+                      <div
+                        className={`absolute inset-0 bg-black/45 flex items-center justify-center text-white transition-opacity duration-200 ${
+                          isActiveRow
+                            ? 'opacity-100'
+                            : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+                        }`}
+                      >
+                        {isActiveRow && isPlaying ? (
+                          <Pause className="w-5 h-5" />
+                        ) : (
+                          <Play className="w-5 h-5 ml-0.5" />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`text-sm sm:text-[15px] font-semibold truncate transition-colors ${
+                            isActiveRow
+                              ? 'text-theme-accent'
+                              : 'text-theme-primary group-hover:text-theme-accent'
+                          }`}
+                        >
+                          {track.title}
+                        </span>
+                      </div>
+                      <div className="text-xs text-theme-muted truncate tabular-nums">
+                        <span>{track.artist}</span>
+                        {track.album ? <span> · {track.album}</span> : null}
+                        {needsReupload ? (
+                          <span className="text-amber-500"> · Cần tải lại để đồng bộ đám mây</span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {track.durationSec ? (
+                      <span
+                        className={`text-xs tabular-nums shrink-0 pl-2 hidden xs:inline-block sm:inline-block ${
+                          isActiveRow ? 'font-semibold text-theme-accent' : 'text-theme-muted'
+                        }`}
+                      >
+                        {formatDuration(track.durationSec)}
+                      </span>
+                    ) : null}
+                  </button>
+
+                  {isAdmin && (
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {isConfirmingDelete ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={deletingId === track.id}
+                            onClick={() => handleDeleteTrackRef.current(track)}
+                            className="min-h-[38px] px-2.5 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {deletingId === track.id ? 'Đang xóa...' : 'Xóa'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-[38px] px-2 rounded-lg border border-theme-subtle text-xs text-theme-primary hover:bg-theme-hover cursor-pointer"
+                          >
+                            Hủy
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(track.id)}
+                          aria-label={`Xóa bài ${track.title}`}
+                          title="Xóa bài nhạc"
+                          className="min-h-[40px] min-w-[40px] rounded-xl text-theme-muted hover:text-red-500 hover:bg-red-500/10 flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    return (
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 p-1 -m-1">
+        {filteredTracks.map((track) => {
+          const isActiveTrack = activeTrackId === track.id;
+          const coverSrc = resolvedCovers[track.id];
+          const hasCover = Boolean(coverSrc && !brokenCoverIds[track.id]);
+          const isConfirmingDelete = confirmDeleteId === track.id;
+
+          return (
+            <div
+              key={track.id}
+              className={`group relative rounded-2xl border p-2.5 flex flex-col gap-2.5 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                isActiveTrack
+                  ? 'bg-theme-accent/12 border-theme-accent/60 shadow-md'
+                  : 'bg-theme-base-alt/55 border-theme-subtle hover:-translate-y-1 hover:bg-theme-hover/90 hover:border-theme-strong/60 hover:shadow-lg'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (isActiveTrack) {
+                    handleTogglePlay();
+                  } else {
+                    playTrackById(track.id, true);
+                  }
+                }}
+                className="text-left flex flex-col gap-2.5 cursor-pointer w-full"
+              >
+                <div className="relative aspect-square w-full rounded-xl overflow-hidden border border-theme-subtle bg-theme-panel shadow-xs">
+                  {hasCover && coverSrc ? (
+                    <img
+                      src={coverSrc}
+                      alt={`Ảnh bìa ${track.title}`}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={() => markCoverBroken(track.id)}
+                      className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
+                    />
+                  ) : (
+                    <FallbackArtwork title={track.title} size="lg" />
+                  )}
+
+                  <div
+                    aria-hidden="true"
+                    className={`absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent transition-opacity duration-200 ${
+                      isActiveTrack ? 'opacity-100' : 'opacity-60 group-hover:opacity-90'
+                    }`}
+                  />
+
+                  <div className="absolute bottom-2.5 left-2.5 right-14 flex items-center gap-2 text-white text-[11px] font-medium tabular-nums">
+                    {isActiveTrack && <EqualizerBars playing={isPlaying} tone="light" compact />}
+                    {track.durationSec ? <span>{formatDuration(track.durationSec)}</span> : null}
+                  </div>
+
+                  <div
+                    className={`absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-theme-accent text-theme-inverted shadow-lg flex items-center justify-center transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                      isActiveTrack
+                        ? 'opacity-100 translate-y-0 scale-100'
+                        : 'opacity-0 translate-y-2 scale-90 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100'
+                    }`}
+                  >
+                    {isActiveTrack && isPlaying ? (
+                      <Pause className="w-4 h-4" />
+                    ) : (
+                      <Play className="w-4 h-4 ml-0.5" />
+                    )}
+                  </div>
+                </div>
+
+                <div className="px-0.5 min-w-0 space-y-0.5">
+                  <div
+                    className={`text-sm font-semibold truncate ${
+                      isActiveTrack ? 'text-theme-accent' : 'text-theme-primary group-hover:text-theme-accent'
+                    }`}
+                  >
+                    {track.title}
+                  </div>
+                  <div className="text-xs text-theme-muted truncate">
+                    {track.artist}
+                    {track.album ? ` · ${track.album}` : ''}
+                  </div>
+                </div>
+              </button>
+
+              {isAdmin && (
+                <div
+                  className={`absolute top-4 right-4 z-10 flex items-center gap-1 transition-all duration-200 ${
+                    isConfirmingDelete
+                      ? 'opacity-100'
+                      : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
+                  }`}
+                >
+                  {isConfirmingDelete ? (
+                    <div className="flex items-center gap-1 bg-black/75 backdrop-blur-md p-1 rounded-full shadow-lg">
+                      <button
+                        type="button"
+                        disabled={deletingId === track.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteTrackRef.current(track);
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-red-600 hover:bg-red-500 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {deletingId === track.id ? 'Đang xóa...' : 'Xóa'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDeleteId(null);
+                        }}
+                        className="px-2 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-medium cursor-pointer"
+                      >
+                        Hủy
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmDeleteId(track.id);
+                      }}
+                      aria-label={`Xóa bài ${track.title}`}
+                      title="Xóa bài nhạc"
+                      className="w-8 h-8 rounded-full bg-black/55 backdrop-blur-md text-white/90 hover:bg-red-600 hover:text-white shadow-md flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }, [
+    isLoaded,
+    filteredTracks,
+    tracks.length,
+    isAdmin,
+    playlistViewMode,
+    currentTrack?.id,
+    isPlaying,
+    confirmDeleteId,
+    deletingId,
+    resolvedCovers,
+    brokenCoverIds,
+    handleTogglePlay,
+    playTrackById,
+    markCoverBroken,
+  ]);
+
   const effectiveDuration = duration > 0 ? duration : currentTrack?.durationSec || 0;
   const showFloatingDock = isActive || (!dismissedAwayDock && awayDockVisible);
 
@@ -817,7 +1187,12 @@ export default function MusicPlayerView({
         ref={audioRef}
         playsInline
         preload="metadata"
-        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onTimeUpdate={(e) => {
+          const now = performance.now();
+          if (now - lastTimeUpdateRef.current < 240 && !e.currentTarget.paused) return;
+          lastTimeUpdateRef.current = now;
+          setCurrentTime(e.currentTarget.currentTime);
+        }}
         onLoadedMetadata={(e) => {
           const dur = e.currentTarget.duration;
           if (Number.isFinite(dur) && dur > 0) setDuration(dur);
@@ -844,7 +1219,13 @@ export default function MusicPlayerView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-theme-primary">
               <Cloud className="w-4 h-4 text-theme-accent shrink-0" />
-              <span>Thêm nhạc Apple .m4a qua Cloudflare R2</span>
+              <span>
+                {r2Status?.configured && r2Status.providerType === 's3'
+                  ? 'Thêm nhạc Apple .m4a (NAS MinIO S3)'
+                  : r2Status?.configured && r2Status.providerType === 'r2'
+                    ? 'Thêm nhạc Apple .m4a (Cloudflare R2)'
+                    : `Thêm nhạc Apple .m4a (Hugging Face · ${r2Status?.repoName || 'Trung95/music'})`}
+              </span>
             </div>
 
             <div className="flex items-center gap-1 p-1 rounded-xl bg-theme-base-alt border border-theme-subtle">
@@ -862,7 +1243,13 @@ export default function MusicPlayerView({
                 }`}
               >
                 <Upload className="w-3.5 h-3.5 shrink-0" />
-                <span>Tải file lên R2</span>
+                <span>
+                  {r2Status?.configured && r2Status.providerType === 's3'
+                    ? 'Tải lên NAS'
+                    : r2Status?.configured && r2Status.providerType === 'r2'
+                      ? 'Tải lên R2'
+                      : 'Tải lên Hugging Face'}
+                </span>
               </button>
               <button
                 type="button"
@@ -878,7 +1265,7 @@ export default function MusicPlayerView({
                 }`}
               >
                 <Link2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Dán link R2</span>
+                <span>Dán link HTTPS</span>
               </button>
             </div>
           </div>
@@ -888,39 +1275,61 @@ export default function MusicPlayerView({
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
               <div className="space-y-1">
                 {r2Status.available ? (
-                  <>
-                    <p className="font-semibold">
-                      Chưa thiết lập khóa Cloudflare R2 trên máy chủ (thiếu: {r2Status.missingKeys.join(', ')})
-                    </p>
-                    <p className="leading-relaxed">
-                      Vào Settings &rarr; Secrets thêm 5 biến <span className="font-mono">R2_ACCOUNT_ID</span>,{' '}
-                      <span className="font-mono">R2_ACCESS_KEY_ID</span>,{' '}
-                      <span className="font-mono">R2_SECRET_ACCESS_KEY</span>,{' '}
-                      <span className="font-mono">R2_BUCKET_NAME</span>,{' '}
-                      <span className="font-mono">R2_PUBLIC_URL</span> để tải thẳng file lên R2 — hoặc chuyển sang tab{' '}
-                      <button
-                        type="button"
-                        onClick={() => setUploadSourceMode('r2_link')}
-                        className="underline font-semibold cursor-pointer"
-                      >
-                        Dán link R2
-                      </button>{' '}
-                      nếu bạn đã upload sẵn lên bucket.
-                    </p>
-                  </>
+                  r2Status.providerType === 'huggingface' || r2Status.missingKeys.includes('HF_TOKEN') ? (
+                    <>
+                      <p className="font-semibold">
+                        {r2Status.endpointError
+                          ? r2Status.endpointError
+                          : `Chưa bật tải nhạc trực tiếp lên Hugging Face (${r2Status.repoName || 'Trung95/music'})`}
+                      </p>
+                      <p className="leading-relaxed">
+                        Chỉ cần vào <strong>Settings &rarr; Secrets</strong> thêm 1 biến duy nhất:{' '}
+                        <span className="font-mono font-semibold">HF_TOKEN</span> (Access Token quyền{' '}
+                        <strong>Write</strong> tạo tại{' '}
+                        <span className="font-mono">huggingface.co/settings/tokens</span>) — hoặc chuyển sang tab{' '}
+                        <button
+                          type="button"
+                          onClick={() => setUploadSourceMode('r2_link')}
+                          className="underline font-semibold cursor-pointer"
+                        >
+                          Dán link HTTPS
+                        </button>{' '}
+                        nếu bạn đã đẩy file bằng lệnh <span className="font-mono">hf upload</span>.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-semibold">
+                        {r2Status.endpointError
+                          ? r2Status.endpointError
+                          : `Chưa cấu hình đầy đủ kho lưu trữ (thiếu: ${r2Status.missingKeys.join(', ')})`}
+                      </p>
+                      <p className="leading-relaxed">
+                        Bổ sung các biến còn thiếu trong <strong>Settings &rarr; Secrets</strong> hoặc chuyển sang tab{' '}
+                        <button
+                          type="button"
+                          onClick={() => setUploadSourceMode('r2_link')}
+                          className="underline font-semibold cursor-pointer"
+                        >
+                          Dán link HTTPS
+                        </button>
+                        .
+                      </p>
+                    </>
+                  )
                 ) : (
                   <>
-                    <p className="font-semibold">Trang tĩnh hiện tại chưa kết nối máy chủ ký link R2</p>
+                    <p className="font-semibold">Trang tĩnh hiện tại chưa kết nối máy chủ tải file lên Hugging Face</p>
                     <p className="leading-relaxed">
-                      Hãy upload từ URL ứng dụng chính (đã bật Secrets R2) hoặc chuyển sang tab{' '}
+                      Hãy upload từ URL ứng dụng chính (đã bật <span className="font-mono">HF_TOKEN</span>) hoặc chuyển sang tab{' '}
                       <button
                         type="button"
                         onClick={() => setUploadSourceMode('r2_link')}
                         className="underline font-semibold cursor-pointer"
                       >
-                        Dán link R2
+                        Dán link HTTPS
                       </button>{' '}
-                      để lưu ngay link HTTPS từ bucket R2.
+                      để lưu ngay đường dẫn HTTPS từ Hugging Face hoặc CDN.
                     </p>
                   </>
                 )}
@@ -931,7 +1340,7 @@ export default function MusicPlayerView({
           {uploadSourceMode === 'r2_link' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block space-y-1.5">
-                <span className="text-xs font-semibold text-theme-primary">Link file .m4a trên Cloudflare R2 *</span>
+                <span className="text-xs font-semibold text-theme-primary">Link file .m4a (HTTPS từ Hugging Face / CDN) *</span>
                 <input
                   type="url"
                   required={uploadSourceMode === 'r2_link'}
@@ -941,7 +1350,7 @@ export default function MusicPlayerView({
                     setR2LinkUrl(e.target.value);
                     setUploadError(null);
                   }}
-                  placeholder="https://pub-xxxx.r2.dev/music/ten-bai.m4a"
+                  placeholder={`https://huggingface.co/datasets/${r2Status?.repoName || 'Trung95/music'}/resolve/main/music/ten-bai.m4a`}
                   className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
                 />
               </label>
@@ -952,7 +1361,7 @@ export default function MusicPlayerView({
                   disabled={isUploading}
                   value={r2CoverLinkUrl}
                   onChange={(e) => setR2CoverLinkUrl(e.target.value)}
-                  placeholder="https://pub-xxxx.r2.dev/covers/anh-bia.jpg"
+                  placeholder={`https://huggingface.co/datasets/${r2Status?.repoName || 'Trung95/music'}/resolve/main/covers/anh-bia.jpg`}
                   className="w-full min-h-[44px] px-3.5 rounded-xl bg-theme-base-alt border border-theme-subtle text-sm text-theme-primary placeholder:text-theme-muted/70 focus:outline-none focus:border-theme-accent"
                 />
               </label>
@@ -1029,7 +1438,9 @@ export default function MusicPlayerView({
                 <p className="text-xs text-theme-muted">
                   {uploadSourceMode === 'r2_link'
                     ? 'Chỉ đọc thẻ thông tin & kiểm tra trùng file ngay trên trình duyệt — không tốn hạn mức ghi Firestore'
-                    : 'Upload trực tiếp file nhị phân gốc lên Cloudflare R2 (tối đa 100MB/bài, không mã hóa Base64)'}
+                    : r2Status?.configured && (r2Status.providerType === 's3' || r2Status.providerType === 'r2')
+                      ? `Upload trực tiếp file nhị phân gốc lên ${r2Status.providerType === 's3' ? 'NAS (MinIO S3)' : 'Cloudflare R2'} (tối đa 100MB/bài, không Base64)`
+                      : `Tự động tách ảnh bìa & tải lên Hugging Face (${r2Status?.repoName || 'Trung95/music'}) — tối đa 28MB/bài qua web; file lớn hơn dùng CLI + tab Dán link HTTPS`}
                 </p>
               </div>
             )}
@@ -1148,7 +1559,13 @@ export default function MusicPlayerView({
                 />
               </div>
               <p className="text-xs text-theme-muted tabular-nums text-right">
-                Đang tải thẳng lên Cloudflare R2 ({uploadProgress}%) — có thể bấm Hủy tải lên bất cứ lúc nào
+                Đang tải thẳng lên{' '}
+                {r2Status?.providerType === 's3'
+                  ? 'NAS (MinIO S3)'
+                  : r2Status?.providerType === 'r2'
+                    ? 'Cloudflare R2'
+                    : `Hugging Face (${r2Status?.repoName || 'Trung95/music'})`}{' '}
+                ({uploadProgress}%) — có thể bấm Hủy tải lên bất cứ lúc nào
               </p>
             </div>
           )}
@@ -1178,7 +1595,7 @@ export default function MusicPlayerView({
                 <>
                   <span className="w-4 h-4 border-2 border-theme-inverted/40 border-t-theme-inverted rounded-full animate-spin" />
                   <span className="tabular-nums">
-                    {uploadProgress > 0 ? `Đang tải lên R2 (${uploadProgress}%)...` : 'Đang xử lý...'}
+                    {uploadProgress > 0 ? `Đang tải lên (${uploadProgress}%)...` : 'Đang xử lý...'}
                   </span>
                 </>
               ) : (
@@ -1270,336 +1687,7 @@ export default function MusicPlayerView({
             </div>
           </div>
 
-          {!isLoaded ? (
-            <div className="py-16 flex items-center justify-center">
-              <div className="w-7 h-7 border-[3px] border-theme-subtle border-t-theme-accent rounded-full animate-spin" />
-            </div>
-          ) : filteredTracks.length === 0 ? (
-            <div className="py-14 px-4 text-center border border-dashed border-theme-subtle rounded-2xl bg-theme-base-alt/40 space-y-2">
-              <Music className="w-10 h-10 text-theme-accent/60 mx-auto" />
-              <p className="text-sm font-semibold text-theme-primary">
-                {tracks.length === 0 ? 'Danh sách nhạc thư giãn đang trống' : 'Không tìm thấy bài nhạc phù hợp'}
-              </p>
-              <p className="text-xs text-theme-muted max-w-md mx-auto">
-                {tracks.length === 0
-                  ? isAdmin
-                    ? 'Hãy tải các file nhạc .m4a yêu thích lên để bạn và học viên nghe thư giãn sau mỗi buổi học.'
-                    : 'Quản trị viên sẽ sớm cập nhật các bản nhạc thư giãn tại đây.'
-                  : 'Thử nhập từ khóa khác để tìm kiếm.'}
-              </p>
-            </div>
-          ) : playlistViewMode === 'list' ? (
-            /* LIST MODE: Cover-forward elevated track cards with GPU lift + artwork zoom + active aura */
-            <div className="space-y-2.5 max-h-[62vh] overflow-y-auto custom-scrollbar p-1 -m-1">
-              {filteredTracks.map((track, idx) => {
-                const isActiveRow = currentTrack?.id === track.id;
-                const isConfirmingDelete = confirmDeleteId === track.id;
-                const coverSrc = resolvedCovers[track.id];
-                const hasCover = Boolean(coverSrc && !brokenCoverIds[track.id]);
-                const needsReupload =
-                  isLegacyServerUrl(track.audioUrl) &&
-                  isStaticExternalHost() &&
-                  !hasCustomBackend();
-
-                return (
-                  <div
-                    key={track.id}
-                    className={`group relative overflow-hidden rounded-2xl border transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                      isActiveRow
-                        ? 'bg-theme-accent/10 border-theme-accent/60 shadow-sm'
-                        : 'bg-theme-base-alt/50 border-theme-subtle hover:-translate-y-[2px] hover:bg-theme-hover/90 hover:border-theme-strong/60 hover:shadow-md'
-                    }`}
-                  >
-                    {/* Subtle masked ambient artwork reflection on selected row */}
-                    {isActiveRow && hasCover && coverSrc && (
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 right-0 w-2/3 opacity-[0.1] blur-xl"
-                        style={{
-                          backgroundImage: `url("${coverSrc}")`,
-                          backgroundSize: 'cover',
-                          backgroundPosition: 'center',
-                          maskImage: 'linear-gradient(to left, black, transparent)',
-                          WebkitMaskImage: 'linear-gradient(to left, black, transparent)',
-                        }}
-                      />
-                    )}
-
-                    <div className="relative flex items-center gap-2 p-2.5 sm:px-3.5 min-h-[72px]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isActiveRow) {
-                            handleTogglePlay();
-                          } else {
-                            playTrackById(track.id, true);
-                          }
-                        }}
-                        className="flex-1 min-w-0 flex items-center gap-3.5 text-left cursor-pointer min-h-[52px]"
-                      >
-                        {/* Track Number (desktop clean editorial cue) */}
-                        <span
-                          className={`hidden sm:flex w-6 items-center justify-center text-xs font-semibold tabular-nums shrink-0 transition-opacity ${
-                            isActiveRow ? 'text-theme-accent' : 'text-theme-muted/75 group-hover:text-theme-primary'
-                          }`}
-                        >
-                          {isActiveRow && isPlaying ? (
-                            <EqualizerBars playing={true} compact />
-                          ) : (
-                            String(idx + 1).padStart(2, '0')
-                          )}
-                        </span>
-
-                        {/* Large Album Cover Thumbnail with zoom & hover Play scrim */}
-                        <div
-                          className={`relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                            isActiveRow
-                              ? 'border-theme-accent/60 ring-2 ring-theme-accent/25 scale-[1.03]'
-                              : 'border-theme-subtle group-hover:scale-[1.05]'
-                          }`}
-                        >
-                          {hasCover && coverSrc ? (
-                            <img
-                              src={coverSrc}
-                              alt={`Ảnh bìa ${track.title}`}
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                              onError={() => markCoverBroken(track.id)}
-                              className="w-full h-full object-cover transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
-                            />
-                          ) : (
-                            <FallbackArtwork title={track.title} size="md" />
-                          )}
-
-                          {/* Play / Pause Scrim on Hover or Active */}
-                          <div
-                            className={`absolute inset-0 bg-black/45 flex items-center justify-center text-white transition-opacity duration-200 ${
-                              isActiveRow
-                                ? 'opacity-100'
-                                : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
-                            }`}
-                          >
-                            {isActiveRow && isPlaying ? (
-                              <Pause className="w-5 h-5" />
-                            ) : (
-                              <Play className="w-5 h-5 ml-0.5" />
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Title + Artist · Album */}
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className={`text-sm sm:text-[15px] font-semibold truncate transition-colors ${
-                                isActiveRow
-                                  ? 'text-theme-accent'
-                                  : 'text-theme-primary group-hover:text-theme-accent'
-                              }`}
-                            >
-                              {track.title}
-                            </span>
-                          </div>
-                          <div className="text-xs text-theme-muted truncate tabular-nums">
-                            <span>{track.artist}</span>
-                            {track.album ? <span> · {track.album}</span> : null}
-                            {needsReupload ? (
-                              <span className="text-amber-500"> · Cần tải lại để đồng bộ đám mây</span>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        {/* Right-aligned Duration (tabular-nums) */}
-                        {track.durationSec ? (
-                          <span
-                            className={`text-xs tabular-nums shrink-0 pl-2 hidden xs:inline-block sm:inline-block ${
-                              isActiveRow ? 'font-semibold text-theme-accent' : 'text-theme-muted'
-                            }`}
-                          >
-                            {formatDuration(track.durationSec)}
-                          </span>
-                        ) : null}
-                      </button>
-
-                      {isAdmin && (
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          {isConfirmingDelete ? (
-                            <>
-                              <button
-                                type="button"
-                                disabled={deletingId === track.id}
-                                onClick={() => handleDeleteTrack(track)}
-                                className="min-h-[38px] px-2.5 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                              >
-                                {deletingId === track.id ? 'Đang xóa...' : 'Xóa'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="min-h-[38px] px-2 rounded-lg border border-theme-subtle text-xs text-theme-primary hover:bg-theme-hover cursor-pointer"
-                              >
-                                Hủy
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(track.id)}
-                              aria-label={`Xóa bài ${track.title}`}
-                              title="Xóa bài nhạc"
-                              className="min-h-[40px] min-w-[40px] rounded-xl text-theme-muted hover:text-red-500 hover:bg-red-500/10 flex items-center justify-center transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            /* GRID MODE: Album Cover Showcase Cards with crisp scrim & hover zoom Play button */
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 p-1 -m-1">
-              {filteredTracks.map((track) => {
-                const isActive = currentTrack?.id === track.id;
-                const coverSrc = resolvedCovers[track.id];
-                const hasCover = Boolean(coverSrc && !brokenCoverIds[track.id]);
-                const isConfirmingDelete = confirmDeleteId === track.id;
-
-                return (
-                  <div
-                    key={track.id}
-                    className={`group relative rounded-2xl border p-2.5 flex flex-col gap-2.5 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                      isActive
-                        ? 'bg-theme-accent/12 border-theme-accent/60 shadow-md'
-                        : 'bg-theme-base-alt/55 border-theme-subtle hover:-translate-y-1 hover:bg-theme-hover/90 hover:border-theme-strong/60 hover:shadow-lg'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isActive) {
-                          handleTogglePlay();
-                        } else {
-                          playTrackById(track.id, true);
-                        }
-                      }}
-                      className="text-left flex flex-col gap-2.5 cursor-pointer w-full"
-                    >
-                      <div className="relative aspect-square w-full rounded-xl overflow-hidden border border-theme-subtle bg-theme-panel shadow-xs">
-                        {hasCover && coverSrc ? (
-                          <img
-                            src={coverSrc}
-                            alt={`Ảnh bìa ${track.title}`}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            onError={() => markCoverBroken(track.id)}
-                            className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
-                          />
-                        ) : (
-                          <FallbackArtwork title={track.title} size="lg" />
-                        )}
-
-                        {/* Bottom gradient scrim for legible active equalizer / duration overlay */}
-                        <div
-                          aria-hidden="true"
-                          className={`absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent transition-opacity duration-200 ${
-                            isActive ? 'opacity-100' : 'opacity-60 group-hover:opacity-90'
-                          }`}
-                        />
-
-                        {/* Bottom-left Equalizer / Duration on media */}
-                        <div className="absolute bottom-2.5 left-2.5 right-14 flex items-center gap-2 text-white text-[11px] font-medium tabular-nums">
-                          {isActive && <EqualizerBars playing={isPlaying} tone="light" compact />}
-                          {track.durationSec ? <span>{formatDuration(track.durationSec)}</span> : null}
-                        </div>
-
-                        {/* Floating Play/Pause Button (rises smoothly on hover or active) */}
-                        <div
-                          className={`absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-theme-accent text-theme-inverted shadow-lg flex items-center justify-center transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                            isActive
-                              ? 'opacity-100 translate-y-0 scale-100'
-                              : 'opacity-0 translate-y-2 scale-90 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100'
-                          }`}
-                        >
-                          {isActive && isPlaying ? (
-                            <Pause className="w-4 h-4" />
-                          ) : (
-                            <Play className="w-4 h-4 ml-0.5" />
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="px-0.5 min-w-0 space-y-0.5">
-                        <div
-                          className={`text-sm font-semibold truncate ${
-                            isActive ? 'text-theme-accent' : 'text-theme-primary group-hover:text-theme-accent'
-                          }`}
-                        >
-                          {track.title}
-                        </div>
-                        <div className="text-xs text-theme-muted truncate">
-                          {track.artist}
-                          {track.album ? ` · ${track.album}` : ''}
-                        </div>
-                      </div>
-                    </button>
-
-                    {isAdmin && (
-                      <div
-                        className={`absolute top-4 right-4 z-10 flex items-center gap-1 transition-all duration-200 ${
-                          isConfirmingDelete
-                            ? 'opacity-100'
-                            : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
-                        }`}
-                      >
-                        {isConfirmingDelete ? (
-                          <div className="flex items-center gap-1 bg-black/75 backdrop-blur-md p-1 rounded-full shadow-lg">
-                            <button
-                              type="button"
-                              disabled={deletingId === track.id}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteTrack(track);
-                              }}
-                              className="px-2.5 py-1 rounded-full bg-red-600 hover:bg-red-500 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-                            >
-                              {deletingId === track.id ? 'Đang xóa...' : 'Xóa'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setConfirmDeleteId(null);
-                              }}
-                              className="px-2 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-medium cursor-pointer"
-                            >
-                              Hủy
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setConfirmDeleteId(track.id);
-                            }}
-                            aria-label={`Xóa bài ${track.title}`}
-                            title="Xóa bài nhạc"
-                            className="w-8 h-8 rounded-full bg-black/55 backdrop-blur-md text-white/90 hover:bg-red-600 hover:text-white shadow-md flex items-center justify-center transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          {playlistContent}
       </section>
         </div>
       )}

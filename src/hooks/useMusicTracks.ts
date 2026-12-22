@@ -276,7 +276,12 @@ export function useMusicTracks() {
       ...(finalDuration !== undefined ? { durationSec: finalDuration } : {}),
       fileSize: buffer.byteLength,
       ...(fileHash ? { fileHash } : {}),
-      storageProvider: 'r2',
+      storageProvider:
+        r2Result.providerType === 'huggingface'
+          ? 'huggingface'
+          : r2Result.providerType === 's3'
+            ? 's3'
+            : 'r2',
       r2AudioKey: r2Result.r2AudioKey,
       ...(r2Result.r2CoverKey ? { r2CoverKey: r2Result.r2CoverKey } : {}),
       uploadedByUid: currentUser.uid,
@@ -463,7 +468,9 @@ export function useMusicTracks() {
     }
 
     if (
+      track.storageProvider === 'huggingface' ||
       track.storageProvider === 'r2' ||
+      track.storageProvider === 's3' ||
       track.r2AudioKey ||
       track.r2CoverKey ||
       track.audioUrl.startsWith('cloud-music://') ||

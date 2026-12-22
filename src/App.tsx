@@ -1,14 +1,13 @@
 import { usePersistentState } from './hooks/usePersistentState';
-import { useState, useEffect, useRef, useMemo, lazy, Suspense, Component, ReactNode, ComponentType } from 'react';
+import { useState, useEffect, useRef, useMemo, lazy, Suspense, Component, ReactNode, ComponentType, CSSProperties } from 'react';
 import { ViewState, KanjiCard } from './types';
 import { useVocabDeck } from './hooks/useVocabDeck';
 import { useStudyStats } from './hooks/useStudyStats';
 import { useIntensiveVocab } from './hooks/useIntensiveVocab';
 import { getLocalDateString, getEndOfTodayTimestamp } from './lib/dateUtils';
-import Dashboard from './components/Dashboard';
 import Login from './components/Login';
 import { BookMarked, BookOpen, Home, X, PlusCircle, LogOut, Lightbulb, MessageSquare, Settings, CheckSquare, Check, Palette, Brain, Layers, ChevronDown, LayoutGrid, Music } from 'lucide-react';
-import PillNav, { PillNavItem } from './components/PillNav';
+import GooeyNav, { GooeyNavItem } from './components/GooeyNav';
 import { auth, db } from './lib/firebase';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
@@ -119,6 +118,7 @@ const LazyBoundary = ({
   </LazyErrorBoundary>
 );
 
+const Dashboard = lazyWithRetry(() => import('./components/Dashboard'));
 const AddVocab = lazyWithRetry(() => import('./components/AddVocab'));
 const VocabList = lazyWithRetry(() => import('./components/VocabList'));
 const ReviewSession = lazyWithRetry(() => import('./components/ReviewSession'));
@@ -486,9 +486,9 @@ export default function App() {
   }, [view]);
   const [isFreeStudyMode, setIsFreeStudyMode] = usePersistentState('app_isFreeStudyMode', false);
   const [isDifficultReviewMode, setIsDifficultReviewMode] = usePersistentState('app_isDifficultReviewMode', false);
-  const [shortStudyQueue, setShortStudyQueue] = usePersistentState<any[]>('app_shortStudyQueue', []);
+  const [shortStudyQueue, setShortStudyQueue] = useState<any[]>([]);
   const [sentenceReviewMode, setSentenceReviewMode] = usePersistentState<'JA_TO_VI' | 'VI_TO_JA'>('app_sentenceReviewMode', 'JA_TO_VI');
-  const [sentenceReviewTargetDeck, setSentenceReviewTargetDeck] = usePersistentState<any[] | null>('app_sentenceReviewTargetDeck', null);
+  const [sentenceReviewTargetDeck, setSentenceReviewTargetDeck] = useState<any[] | null>(null);
   const [sentenceReviewForceAll, setSentenceReviewForceAll] = usePersistentState('app_sentenceReviewForceAll', false);
   const [sentenceReviewIsRandom, setSentenceReviewIsRandom] = usePersistentState('app_sentenceReviewIsRandom', false);
   const [isSentenceReviewOpen, setIsSentenceReviewOpen] = usePersistentState('app_isSentenceReviewOpen', false);
@@ -595,10 +595,10 @@ export default function App() {
       lastActivityRef.current = Date.now();
     };
 
-    window.addEventListener('mousemove', handleActivity);
-    window.addEventListener('keydown', handleActivity);
-    window.addEventListener('touchstart', handleActivity);
-    window.addEventListener('scroll', handleActivity);
+    window.addEventListener('mousemove', handleActivity, { passive: true });
+    window.addEventListener('keydown', handleActivity, { passive: true });
+    window.addEventListener('touchstart', handleActivity, { passive: true });
+    window.addEventListener('scroll', handleActivity, { passive: true });
 
     const interval = setInterval(() => {
       // Allow max 2 minutes (120000ms) of inactivity before pausing tracking
@@ -676,7 +676,7 @@ export default function App() {
     ...primaryNavItems,
     ...secondaryNavItems,
   ], [primaryNavItems, secondaryNavItems]);
-  const pillNavItems = useMemo<PillNavItem[]>(() => {
+  const gooeyNavItems = useMemo<GooeyNavItem[]>(() => {
     const source = isXlDesktop ? [...primaryNavItems, ...secondaryNavItems] : primaryNavItems;
     // With 9 items inline on 1280-1419px, omit inline icons to prevent horizontal overflow
     const showIcons = isXlDesktop ? isWideDesktop : isLgDesktop;
@@ -899,27 +899,50 @@ export default function App() {
             </div>
           </button>
 
-          {/* Zone 2: React Bits PillNav Navigation */}
+          {/* Zone 2: React Bits GooeyNav Navigation */}
           <div id="app-navbar" className="hidden md:flex items-center justify-center gap-2 min-w-0">
-            <PillNav
-              items={pillNavItems}
-              activeId={effectiveNavId}
-              onItemClick={(item) => {
-                if (item.id) handleNavigate(item.id);
-              }}
-              theme="app"
-              layout="split"
-              size="sm"
-              surface="glass"
-              itemStyle="clean"
-              hoverEffect="glide"
-              indicator="pill"
-              bounce={0.28}
-              stretch={0.48}
-              intro={true}
-              collapse="never"
-              ariaLabel="Điều hướng chính"
-            />
+            {(() => {
+              const isDarkHeader = theme === 'dark' || theme === 'charcoal' || theme === 'ocean' || theme === 'hybrid';
+              const activeThemeOpt = THEME_OPTIONS.find((t) => t.id === theme);
+              const pillHex = activeThemeOpt?.accentHex || (isDarkHeader ? '#e0b660' : '#145c35');
+              const activeNavIndex = gooeyNavItems.findIndex((item) => item.id === effectiveNavId);
+              return (
+                <GooeyNav
+                  items={gooeyNavItems}
+                  activeIndex={activeNavIndex}
+                  onChange={(_, item) => {
+                    if (item?.id) handleNavigate(item.id);
+                  }}
+                  theme={isDarkHeader ? 'dark' : 'light'}
+                  color={pillHex}
+                  size="sm"
+                  frame={true}
+                  particleCount={15}
+                  spread={56}
+                  animationTime={600}
+                  timeVariance={300}
+                  gooeyness={0.5}
+                  wobble={0.5}
+                  hoverEffect={true}
+                  ariaLabel="Điều hướng chính"
+                  className="gooey-nav--app"
+                  style={
+                    {
+                      '--gn-frame': 'color-mix(in srgb, var(--bg-base-alt) 85%, transparent)',
+                      '--gn-frame-edge': 'var(--border-subtle)',
+                      '--gn-frame-highlight': isDarkHeader
+                        ? 'rgba(255, 255, 255, 0.08)'
+                        : 'rgba(255, 255, 255, 0.85)',
+                      '--gn-frame-shadow': isDarkHeader
+                        ? '0 10px 26px -14px rgba(0, 0, 0, 0.55)'
+                        : '0 8px 22px -14px rgba(24, 24, 27, 0.22)',
+                      '--gn-ink': 'var(--text-primary)',
+                      '--gn-muted': 'var(--text-muted)',
+                    } as CSSProperties
+                  }
+                />
+              );
+            })()}
 
             {/* Secondary modes pill dropdown on md..lg so nothing clips horizontally */}
             {!isXlDesktop && (
@@ -1074,33 +1097,35 @@ export default function App() {
       {/* Main Content */}
       <main className={`flex-1 flex flex-col pl-safe pr-safe ${isFullScreenStudy ? 'pb-safe' : 'pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-safe'}`}>
         {!isSentenceReviewOpen && view === 'dashboard' && (
-          <Dashboard 
-            deck={deck} 
-            intensiveDeck={intensiveDeck}
-            dueCards={dueCards} 
-            stats={stats}
-            leftoverNewCards={leftoverNewCards}
-            onStartReview={handleStartReview} 
-            onStartFreeStudy={handleStartFreeStudy}
-            onStartDifficultReview={handleStartDifficultReview}
-            onStartShortStudy={handleStartShortStudy}
-            onStartSentenceReview={handleStartSentenceReview}
-            onNavigateAdd={isAdmin ? () => handleNavigate('add') : undefined} 
-            onRecordWordOfTheDay={recordWordOfTheDay}
-            onUpdateIntensiveWord={updateIntensiveWord}
-            onNavigateToQuiz={() => handleNavigate('quiz')}
-            onNavigateToN4Vocab={() => handleNavigate('n4_vocab')}
-            onNavigateToWord={(word, isIntensive, id) => {
-              if (isIntensive) {
-                setIntensiveSearchQuery(word);
-                setIntensiveSelectedWordId(id);
-                setView('intensive_vocab');
-              } else {
-                setListSearchQuery(word);
-                setView('list');
-              }
-            }}
-          />
+          <LazyBoundary fallback={<ViewLoader />} onReset={() => setView('dashboard')}>
+            <Dashboard 
+              deck={deck} 
+              intensiveDeck={intensiveDeck}
+              dueCards={dueCards} 
+              stats={stats}
+              leftoverNewCards={leftoverNewCards}
+              onStartReview={handleStartReview} 
+              onStartFreeStudy={handleStartFreeStudy}
+              onStartDifficultReview={handleStartDifficultReview}
+              onStartShortStudy={handleStartShortStudy}
+              onStartSentenceReview={handleStartSentenceReview}
+              onNavigateAdd={isAdmin ? () => handleNavigate('add') : undefined} 
+              onRecordWordOfTheDay={recordWordOfTheDay}
+              onUpdateIntensiveWord={updateIntensiveWord}
+              onNavigateToQuiz={() => handleNavigate('quiz')}
+              onNavigateToN4Vocab={() => handleNavigate('n4_vocab')}
+              onNavigateToWord={(word, isIntensive, id) => {
+                if (isIntensive) {
+                  setIntensiveSearchQuery(word);
+                  setIntensiveSelectedWordId(id);
+                  setView('intensive_vocab');
+                } else {
+                  setListSearchQuery(word);
+                  setView('list');
+                }
+              }}
+            />
+          </LazyBoundary>
         )}
         
         {!isSentenceReviewOpen && view === 'list' && (

@@ -166,7 +166,7 @@ export interface MusicTrack {
   durationSec?: number;
   fileSize?: number;
   fileHash?: string;
-  storageProvider?: 'r2' | 'firestore' | 'server' | 'external';
+  storageProvider?: 'huggingface' | 'r2' | 's3' | 'firestore' | 'server' | 'external';
   r2AudioKey?: string;
   r2CoverKey?: string;
   uploadedByUid: string;

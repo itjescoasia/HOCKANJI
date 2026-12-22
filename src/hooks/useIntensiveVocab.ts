@@ -94,39 +94,54 @@ export function useIntensiveVocab() {
   }, []);
 
   useEffect(() => {
-    const q = query(collection(db, 'global_intensiveVocab'));
-    const unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
-      const loadedDeck: IntensiveWord[] = [];
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data() || {};
-        loadedDeck.push({
-          ...data,
-          id: docSnap.id,
-          examples: Array.isArray(data.examples) ? data.examples : [],
-        } as IntensiveWord);
-      });
-      const hasConv = loadedDeck.some(w => w.category === 'Hội thoại' || w.id === INITIAL_CONVERSATION_SAMPLE.id);
-      if (!hasConv) {
-        loadedDeck.push(INITIAL_CONVERSATION_SAMPLE);
+    let unsubscribeSnapshot: (() => void) | undefined;
+
+    const unsubscribeAuth = auth.onAuthStateChanged((user) => {
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+        unsubscribeSnapshot = undefined;
       }
-      const sorted = loadedDeck.sort((a, b) => {
-        if (a.order !== undefined && b.order !== undefined) {
-          return a.order - b.order;
+
+      if (!user) {
+        setIsLoaded(true);
+        return;
+      }
+
+      const q = query(collection(db, 'global_intensiveVocab'));
+      unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
+        const loadedDeck: IntensiveWord[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() || {};
+          loadedDeck.push({
+            ...data,
+            id: docSnap.id,
+            examples: Array.isArray(data.examples) ? data.examples : [],
+          } as IntensiveWord);
+        });
+        const hasConv = loadedDeck.some(w => w.category === 'Hội thoại' || w.id === INITIAL_CONVERSATION_SAMPLE.id);
+        if (!hasConv) {
+          loadedDeck.push(INITIAL_CONVERSATION_SAMPLE);
         }
-        if (a.order !== undefined) return -1;
-        if (b.order !== undefined) return 1;
-        return b.createdAt - a.createdAt;
+        const sorted = loadedDeck.sort((a, b) => {
+          if (a.order !== undefined && b.order !== undefined) {
+            return a.order - b.order;
+          }
+          if (a.order !== undefined) return -1;
+          if (b.order !== undefined) return 1;
+          return b.createdAt - a.createdAt;
+        });
+        setIntensiveDeck(sorted);
+        setIsLoaded(true);
+        deckStorage.setItem('intensive_vocab_deck_v1', sorted).catch(() => {});
+      }, (error) => {
+        setIsLoaded(true);
+        console.warn("Firestore error in onSnapshot global_intensiveVocab:", error);
       });
-      setIntensiveDeck(sorted);
-      setIsLoaded(true);
-      deckStorage.setItem('intensive_vocab_deck_v1', sorted).catch(() => {});
-    }, (error) => {
-      setIsLoaded(true);
-      console.warn("Firestore error in onSnapshot global_intensiveVocab:", error);
     });
 
     return () => {
-      unsubscribeSnapshot();
+      unsubscribeAuth();
+      if (unsubscribeSnapshot) unsubscribeSnapshot();
     };
   }, []);
 
