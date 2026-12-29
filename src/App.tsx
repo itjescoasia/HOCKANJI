@@ -820,7 +820,7 @@ export default function App() {
     });
   };
 
-  const isFullScreenStudy = view === 'review' || view === 'short_study' || view === 'difficult_review' || isTopicVocabReviewOpen;
+  const isFullScreenStudy = view === 'review' || view === 'short_study' || view === 'difficult_review' || isTopicVocabReviewOpen || isSentenceReviewOpen;
   const activePageTitle = isSentenceReviewOpen
     ? 'Dịch câu SRS'
     : (navItems.find((n) => n.id === view)?.label || 'KANJI FLOW');
@@ -829,7 +829,7 @@ export default function App() {
   return (
     <div className="min-h-screen-ios bg-theme-base-alt text-theme-primary font-sans flex flex-col overflow-x-clip">
       {/* Header / Nav */}
-      <header id="app-header" className="bg-theme-panel/95 backdrop-blur-md border-b border-theme-subtle sticky top-0 z-30 pt-safe pl-safe pr-safe">
+      <header id="app-header" className={`bg-theme-panel/95 backdrop-blur-md border-b border-theme-subtle sticky top-0 z-30 pt-safe pl-safe pr-safe ${isSentenceReviewOpen ? 'hidden md:block' : ''}`}>
         <div id="app-header-container" className="max-w-[1440px] mx-auto px-3 sm:px-5 h-[56px] md:h-[68px] flex items-center justify-between gap-2.5 md:gap-4">
           {/* Zone 1: Brand Pill Capsule / Active View Title on Mobile */}
           <button

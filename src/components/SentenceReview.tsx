@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { X, ArrowRight, ArrowLeft, Eye, Pen, Lightbulb, Volume2, Copy, Shuffle, Check, Trophy, RotateCcw, Sparkles, Upload, Trash2, Play, Pause, Brain, Clock, HelpCircle, VolumeX, Info, Flame } from "lucide-react";
 import { IntensiveExample, IntensiveWord, KanjiCard } from "../types";
 import { renderExampleHighlight, RelatedHighlight, HighlightProvider, HighlightVietnamese } from "../utils/highlight";
+import { CelebrationBurst } from "./CelebrationBurst";
 
 const fileToBase64 = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -974,15 +975,16 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
   if (isSessionFinished) {
     const accuracy = sessionStats.total > 0 ? Math.round((sessionStats.correct / sessionStats.total) * 100) : 0;
     return (
-      <div className="flex flex-col items-center justify-center min-h-[70dvh] p-4 sm:p-6 max-w-lg mx-auto text-center">
-        <div className="w-16 h-16 rounded-full bg-theme-accent/15 border border-theme-accent/30 flex items-center justify-center mb-6 text-theme-accent shadow-sm">
-          <Trophy className="w-8 h-8" />
-        </div>
-        <h2 className="text-2xl font-serif text-theme-primary mb-2">
-          Hoàn thành phiên dịch câu SRS!
+      <div className="flex flex-col items-center justify-center min-h-[75dvh] p-5 sm:p-6 pt-safe max-w-lg mx-auto text-center">
+        <CelebrationBurst active={true} showStamp={false} />
+        <span className="hanko-seal-solid w-16 h-16 text-2xl mb-5 animate-hanko-stamp select-none" aria-hidden="true">
+          完了
+        </span>
+        <h2 className="text-2xl font-serif font-bold text-theme-primary mb-2">
+          Hoàn thành phiên dịch câu!
         </h2>
-        <p className="text-theme-primary/60 text-xs mb-4 uppercase tracking-wider font-semibold">
-          {mode === "JA_TO_VI" ? "Dịch câu: Nhật → Việt" : "Dịch câu: Việt → Nhật"} • Nguyên tắc Ebbinghaus
+        <p className="text-theme-muted text-xs mb-6">
+          {mode === "JA_TO_VI" ? "Nhật → Việt" : "Việt → Nhật"} · Lặp lại ngắt quãng Ebbinghaus
         </p>
 
         {/* Thẻ thống kê 4 ô */}
@@ -1070,662 +1072,571 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
   const answerText =
     mode === "JA_TO_VI" ? currentExample.translation : currentExample.sentence;
 
-  return (
-    <div className="flex flex-col min-h-full max-w-4xl mx-auto w-full px-2 sm:px-4 pb-3 pt-2 sm:pt-3">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 sm:p-4 border border-theme-subtle bg-theme-panel/90 backdrop-blur-md rounded-xl shadow-xs">
-        <div className="flex items-start sm:items-center gap-2.5 sm:gap-4 min-w-0">
-          <button
-            onClick={onClose}
-            className="p-2 -ml-1 sm:ml-0 text-theme-primary/70 hover:text-theme-primary transition-colors cursor-pointer rounded-lg hover:bg-theme-hover shrink-0"
-            title="Đóng ôn tập"
-          >
-            <X className="w-5 h-5" />
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-              <h2 className="text-xs sm:text-sm font-bold tracking-wider sm:tracking-widest uppercase text-theme-accent truncate max-w-full">
-                {isRandom ? "Dịch câu SRS: " : "Ôn tập câu: "}
-                {mode === "JA_TO_VI" ? "Nhật → Việt" : "Việt → Nhật"}
-              </h2>
-              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 flex items-center gap-1 shrink-0">
-                <Brain className="w-2.5 h-2.5" />
-                SRS Ebbinghaus
-              </span>
-              {mode === "VI_TO_JA" && (
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 flex items-center gap-1 shrink-0" title="Chỉ những câu ví dụ thực sự có file MP3 mới được đưa vào luyện dịch">
-                  <Volume2 className="w-2.5 h-2.5" />
-                  100% Có MP3
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] sm:text-xs text-theme-primary/60 mt-0.5 truncate">
-              Câu {currentIndex + 1} / {examples.length}{" "}
-              <span className="opacity-75">
-                ({examples.length - currentIndex - 1} còn lại)
-              </span>
-              {sessionStats.requeuedCount > 0 && (
-                <span className="text-indigo-600 dark:text-indigo-400 font-semibold ml-1.5">
-                  • {sessionStats.requeuedCount} lặp lại
-                </span>
-              )}
-            </p>
-          </div>
-        </div>
+  const srsInterval = mode === "VI_TO_JA" ? (currentExample.viToJaInterval ?? 0) : (currentExample.jaToViInterval ?? 0);
+  const srsRepetition = mode === "VI_TO_JA" ? (currentExample.viToJaRepetition ?? 0) : (currentExample.jaToViRepetition ?? 0);
+  const srsFailCount = mode === "VI_TO_JA" ? (currentExample.viToJaFailCount ?? 0) : (currentExample.jaToViFailCount ?? 0);
+  const srsNextReview = mode === "VI_TO_JA" ? currentExample.viToJaNextReviewDate : currentExample.jaToViNextReviewDate;
+  const stageMeta = (() => {
+    if (currentExample.sessionRepeat) return { label: "Lặp lại câu quên", className: "text-theme-danger font-semibold" };
+    if (srsInterval === 0 && srsFailCount > 0) return { label: "Cần ôn gấp", className: "text-theme-danger font-semibold" };
+    if (srsRepetition === 0 && !srsNextReview) return { label: "Câu mới", className: "text-sky-700 dark:text-sky-300 font-medium" };
+    if (srsInterval <= 3) return { label: `Ngắn hạn · ${srsInterval}d`, className: "text-amber-700 dark:text-amber-300 font-medium" };
+    if (srsInterval <= 14) return { label: `Trung hạn · ${srsInterval}d`, className: "text-emerald-700 dark:text-emerald-300 font-medium" };
+    return { label: `Dài hạn · ${srsInterval}d`, className: "text-theme-muted font-medium" };
+  })();
 
-        <div className="flex items-center gap-1.5 sm:gap-2.5 flex-wrap justify-between sm:justify-end w-full sm:w-auto pl-9 sm:pl-0">
-          <div className="flex items-center gap-1.5 sm:gap-2">
+  const progressPct = Math.round(((currentIndex + 1) / examples.length) * 100);
+
+  return (
+    <div className="flex flex-col flex-1 w-full bg-theme-base">
+      {/* Compact single-row mobile-first header */}
+      <div className="sticky top-0 z-30 pt-safe md:pt-0 bg-theme-panel/95 backdrop-blur-md border-b border-theme-subtle">
+        <div className="max-w-3xl mx-auto px-2.5 sm:px-4 h-14 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
-              onClick={() => setShowScienceModal(true)}
-              className="px-2 sm:px-2.5 py-1.5 text-xs text-indigo-700 dark:text-indigo-300 hover:text-indigo-900 dark:hover:text-indigo-100 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 rounded-md flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Xem nguyên tắc khoa học đường cong quên lãng Ebbinghaus & Spaced Repetition (SRS)"
+              onClick={onClose}
+              className="w-10 h-10 -ml-1 flex items-center justify-center rounded-xl text-theme-muted hover:text-theme-primary hover:bg-theme-hover active:scale-95 transition-all cursor-pointer shrink-0"
+              title="Đóng ôn tập"
+              aria-label="Đóng ôn tập"
             >
-              <Brain className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline text-[11px] font-bold uppercase tracking-wider">Khoa học SRS</span>
+              <X className="w-5 h-5" />
             </button>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-sm font-serif font-bold text-theme-primary truncate">
+                  {mode === "JA_TO_VI" ? "Nhật → Việt" : "Việt → Nhật"}
+                </h2>
+                {mode === "VI_TO_JA" && (
+                  <span className="hidden sm:inline text-[11px] text-theme-muted shrink-0">· Có MP3</span>
+                )}
+              </div>
+              <p className="text-[11px] text-theme-muted tabular-nums leading-tight truncate">
+                {currentIndex + 1} / {examples.length} · còn {examples.length - currentIndex - 1}
+                {sessionStats.requeuedCount > 0 && (
+                  <span className="text-theme-accent font-semibold"> · {sessionStats.requeuedCount} lặp</span>
+                )}
+              </p>
+            </div>
+          </div>
 
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => setAutoPlayAudio(!autoPlayAudio)}
-              className={`px-2 sm:px-2.5 py-1.5 text-xs rounded-md border transition-colors flex items-center gap-1.5 cursor-pointer ${
+              className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
                 autoPlayAudio
-                  ? 'bg-theme-accent/15 text-theme-accent border-theme-accent/40 font-bold'
-                  : 'bg-theme-panel text-theme-primary/60 border-theme-subtle hover:text-theme-primary'
+                  ? 'bg-theme-accent/12 text-theme-accent'
+                  : 'text-theme-muted hover:text-theme-primary hover:bg-theme-hover'
               }`}
-              title={autoPlayAudio ? "Tự động phát MP3 khi lật thẻ: Đang BẬT" : "Tự động phát MP3 khi lật thẻ: Đang TẮT"}
+              title={autoPlayAudio ? "Tự động phát MP3: Đang BẬT" : "Tự động phát MP3: Đang TẮT"}
+              aria-label={autoPlayAudio ? "Tắt tự động phát MP3" : "Bật tự động phát MP3"}
             >
-              {autoPlayAudio ? <Volume2 className="w-3.5 h-3.5 shrink-0" /> : <VolumeX className="w-3.5 h-3.5 shrink-0" />}
-              <span className="hidden md:inline text-[11px] uppercase tracking-wider">{autoPlayAudio ? "Auto MP3: Bật" : "Auto MP3: Tắt"}</span>
+              {autoPlayAudio ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
             </button>
 
             {isRandom && (
               <button
+                type="button"
                 onClick={initExamples}
-                title="Xáo trộn lại toàn bộ câu ngẫu nhiên theo nguyên tắc khoa học"
-                className="px-2 sm:px-2.5 py-1.5 text-xs text-theme-primary/70 hover:text-theme-accent border border-theme-subtle hover:border-theme-accent bg-theme-panel rounded-md flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Xáo trộn lại câu ngẫu nhiên"
+                aria-label="Xáo trộn lại"
+                className="w-9 h-9 flex items-center justify-center rounded-xl text-theme-muted hover:text-theme-accent hover:bg-theme-hover transition-colors cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden md:inline text-[11px] uppercase tracking-wider">Xáo trộn</span>
+                <RotateCcw className="w-4 h-4" />
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setShowScienceModal(true)}
+              className="w-9 h-9 flex items-center justify-center rounded-xl text-theme-muted hover:text-theme-primary hover:bg-theme-hover transition-colors cursor-pointer"
+              title="Nguyên tắc khoa học SRS"
+              aria-label="Nguyên tắc khoa học SRS"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
           </div>
         </div>
-      </div>
-      <div className="w-full h-1 bg-theme-subtle">
-        <div
-          className="h-full bg-theme-accent transition-all duration-300"
-          style={{ width: `${((currentIndex + 1) / examples.length) * 100}%` }}
-        />
+
+        {/* Hairline progress track fused cleanly to header */}
+        <div className="w-full h-[2.5px] bg-theme-subtle/70">
+          <div
+            className="h-full bg-theme-accent transition-all duration-300 ease-out"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
       </div>
 
-      <div className="flex-1 flex flex-col items-center justify-center py-3 sm:py-5 px-2 sm:px-6">
+      {/* Main Card Scroll Area */}
+      <div className="flex-1 flex flex-col justify-start sm:justify-center w-full max-w-2xl mx-auto px-3.5 sm:px-5 pt-4 sm:pt-6 pb-28 sm:pb-8">
         <AnimatePresence mode="wait">
           <motion.div
-            key={currentIndex}
-            initial={{ opacity: 0, y: 10 }}
+            key={`${currentIndex}-${showAnswer ? 'back' : 'front'}`}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="w-full max-w-2xl"
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+            className="w-full"
           >
-            
-  
-  <div className="w-full relative mb-3 sm:mb-4" style={{ perspective: "1000px", WebkitPerspective: "1000px" as any }}>
-    <motion.div
-      className="w-full relative"
-      style={{ transformStyle: "preserve-3d", WebkitTransformStyle: "preserve-3d" as any }}
-      animate={{ rotateY: showAnswer ? 180 : 0 }}
-      transition={{ duration: 0.55, type: 'spring', stiffness: 240, damping: 24 }}
-    >
-      {/* Front */}
-      <div 
-        id="sentence-review-card-front"
-        className={`${showAnswer ? 'absolute inset-0 pointer-events-none overflow-hidden' : 'relative'} w-full bg-theme-panel border border-theme-subtle p-4 sm:p-6 flex flex-col items-center text-center group rounded-2xl shadow-lg`}
-        style={{ backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden", visibility: showAnswer ? 'hidden' : 'visible' }}
-      >
-        {/* Top bar: Badges khoa học SRS + nút Sửa câu (không bị đè chữ trên mobile) */}
-        <div className="w-full flex items-start justify-between gap-2 mb-3 shrink-0 z-20">
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            <span className="text-[10px] font-mono font-bold tracking-wider uppercase px-2 py-0.5 rounded-md bg-theme-base border border-theme-subtle text-theme-primary/75">
-              {mode === "JA_TO_VI" ? "CÂU HỎI NHẬT" : "DỊCH VIỆT → NHẬT"}
-            </span>
-
-            {currentExample.sessionRepeat && (
-              <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-md bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30 flex items-center gap-1 animate-pulse">
-                <RotateCcw className="w-2.5 h-2.5" />
-                Lặp lại câu quên
-              </span>
-            )}
-
-            {/* Ebbinghaus Stage Indicator */}
-            {(() => {
-              const interval = mode === "VI_TO_JA" ? (currentExample.viToJaInterval ?? 0) : (currentExample.jaToViInterval ?? 0);
-              const repetition = mode === "VI_TO_JA" ? (currentExample.viToJaRepetition ?? 0) : (currentExample.jaToViRepetition ?? 0);
-              if (interval === 0 && (currentExample.viToJaFailCount || currentExample.jaToViFailCount)) {
-                return (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20">
-                    Cần củng cố gấp
-                  </span>
-                );
-              }
-              if (repetition === 0 && !currentExample.viToJaNextReviewDate && !currentExample.jaToViNextReviewDate) {
-                return (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-                    Câu mới
-                  </span>
-                );
-              }
-              if (interval <= 3) {
-                return (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
-                    Trí nhớ ngắn hạn ({interval}d)
-                  </span>
-                );
-              }
-              if (interval <= 14) {
-                return (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
-                    Trí nhớ trung hạn ({interval}d)
-                  </span>
-                );
-              }
-              return (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20">
-                  Trí nhớ dài hạn ({interval}d)
-                </span>
-              );
-            })()}
-          </div>
-
-          <button
-            id="btn-edit-sentence-front"
-            type="button"
-            onClick={(e) => { e.stopPropagation(); handleStartEdit(); }}
-            className="shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-theme-subtle text-theme-primary/75 hover:text-theme-accent hover:border-theme-accent bg-theme-panel hover:bg-theme-hover transition-all text-xs cursor-pointer shadow-xs"
-            title="Chỉnh sửa câu ví dụ này (Chế độ bút sửa)"
-          >
-            <Pen className="w-3.5 h-3.5 text-theme-accent" />
-            <span className="text-[11px] font-bold uppercase tracking-wider">Sửa câu</span>
-          </button>
-        </div>
-
-        <HighlightProvider>
-          <div className="w-full shrink-0 my-1">
-            <div
-              id="sentence-review-question-text"
-              className={`font-serif leading-relaxed whitespace-pre-wrap break-words ${mode === "JA_TO_VI" ? "text-theme-japanese text-xl sm:text-3xl" : "text-theme-primary text-lg sm:text-2xl"}`}
-            >
-              {mode === "JA_TO_VI"
-                ? renderExampleHighlight(
-                    currentExample.sentence,
-                    currentExample.word,
-                    mainDeck,
-                  )
-                : <HighlightVietnamese text={questionText} />}
-            </div>
-            {mode === "JA_TO_VI" && currentExample.reading && (
-              <p className="text-theme-accent opacity-80 mt-3 text-sm">
-                <RelatedHighlight text={currentExample.reading} type="hiragana" />
-              </p>
-            )}
-            {mode === "JA_TO_VI" && (
-              <div className="flex flex-col items-center justify-center gap-2 mt-3 w-full max-w-sm mx-auto">
-                <div className="flex items-center justify-center gap-2">
-                  <div className="flex items-center gap-2">
-                    {currentExample.audioUrl ? (
-                      <button
-                        id="btn-sentence-audio"
-                        type="button"
-                        onClick={(e) => handleTTS(currentExample.sentence, e)}
-                        className={`p-1.5 px-3 rounded-full transition-all flex items-center gap-2 cursor-pointer shadow-xs border ${
-                          isPlayingAudio
-                            ? 'bg-theme-accent text-theme-inverted border-theme-accent ring-2 ring-theme-accent/40 shadow-theme-accent/30 shadow-md'
-                            : 'text-theme-accent bg-theme-accent/10 hover:bg-theme-accent/20 border-theme-accent/20'
-                        }`}
-                        title={isPlayingAudio ? "Bấm để dừng phát âm" : "Nghe file MP3 chuẩn"}
-                      >
-                        {isPlayingAudio ? (
-                          <>
-                            <Pause className="w-3.5 h-3.5" />
-                            <span className="flex items-center gap-0.5 h-3">
-                              <span className="w-0.5 h-3 bg-current animate-pulse"></span>
-                              <span className="w-0.5 h-2 bg-current animate-pulse delay-75"></span>
-                              <span className="w-0.5 h-3.5 bg-current animate-pulse delay-150"></span>
-                            </span>
-                            <span className="text-[11px] font-bold uppercase tracking-wider">Dừng phát</span>
-                          </>
-                        ) : (
-                          <>
-                            <Volume2 className="w-4 h-4" />
-                            <span className="text-[11px] font-bold uppercase tracking-wider">Phát MP3</span>
-                          </>
-                        )}
-                      </button>
-                    ) : (
-                      <label
-                        onClick={(e) => e.stopPropagation()}
-                        className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/30 flex items-center gap-1 text-xs font-bold cursor-pointer shadow-xs"
-                        title="Câu này chưa có MP3. Bấm để tải lên file MP3 âm thanh (Tuyệt đối không phát giọng Google)"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Tải MP3</span>
-                        <input
-                          type="file"
-                          accept="audio/*"
-                          className="hidden"
-                          onChange={handleUploadSentenceAudio}
-                        />
-                      </label>
-                    )}
-                  </div>
-                  
-                  <button
-                    id="btn-copy-sentence"
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      navigator.clipboard.writeText(currentExample.sentence);
-                      setCopiedKey('sentence-front');
-                      notify.success('Đã sao chép câu tiếng Nhật!');
-                      setTimeout(() => setCopiedKey(prev => prev === 'sentence-front' ? null : prev), 2000);
-                    }}
-                    className="p-2 text-theme-primary/50 hover:text-theme-accent hover:bg-theme-accent/10 rounded-full transition-colors cursor-pointer"
-                    title="Copy câu tiếng Nhật"
-                  >
-                    {copiedKey === 'sentence-front' ? <Check className="w-5 h-5 text-emerald-500" /> : <Copy className="w-5 h-5" />}
-                  </button>
-                </div>
-
-                {/* Progress bar in JA_TO_VI */}
-                {currentExample.audioUrl && (
-                  <div className="w-full flex flex-col gap-1">
-                    <div 
-                      onClick={handleSeekAudio}
-                      className="w-full h-2.5 bg-theme-accent/15 hover:bg-theme-accent/25 rounded-full overflow-hidden cursor-pointer relative transition-all group"
-                      title="Thanh tiến độ phát âm MP3 (Bấm để tua)"
-                    >
-                      <div 
-                        className="h-full bg-gradient-to-r from-theme-accent to-theme-accent/70 transition-all duration-75 relative rounded-full"
-                        style={{ width: `${audioProgress}%` }}
-                      >
-                        {isPlayingAudio && (
-                          <span className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow-md border-2 border-theme-accent"></span>
-                        )}
-                      </div>
-                    </div>
-                    {(isPlayingAudio || audioDuration > 0) && (
-                      <div className="flex justify-end text-[10px] font-mono text-theme-primary/60">
-                        <span>{formatAudioTime(audioCurrentTime)} / {formatAudioTime(audioDuration)}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Translation input scratchpad */}
-            <div
-              className="w-full max-w-lg mx-auto mt-5 text-left"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between mb-1.5 px-0.5">
-                <label className="text-[11px] uppercase tracking-wider text-theme-primary/60 font-semibold">
-                  {mode === "JA_TO_VI" ? "Dịch câu trên sang tiếng Việt:" : "Dịch câu trên sang tiếng Nhật:"}
-                </label>
-                {userTranslation && (
-                  <button
-                    type="button"
-                    onClick={() => setUserTranslation("")}
-                    className="text-[10px] text-theme-primary/40 hover:text-red-500 uppercase tracking-wider transition-colors cursor-pointer"
-                  >
-                    Xóa
-                  </button>
-                )}
-              </div>
-              <textarea
-                id="sentence-review-user-translation-input"
-                value={userTranslation}
-                onChange={(e) => setUserTranslation(e.target.value)}
-                placeholder={
-                  mode === "JA_TO_VI"
-                    ? "Gõ bản dịch tiếng Việt của bạn (hoặc dịch nhẩm)..."
-                    : "Gõ câu tiếng Nhật của bạn (hoặc dịch nhẩm)..."
-                }
-                rows={2}
-                className="w-full bg-theme-base/80 border border-theme-subtle focus:border-theme-accent rounded-lg p-3 text-sm text-theme-primary placeholder:text-theme-primary/30 outline-none transition-all resize-none shadow-xs"
-              />
-              <p className="hidden sm:block text-[10px] text-theme-primary/40 mt-1 text-right">
-                Nhấn <kbd className="px-1.5 py-0.5 bg-theme-panel border border-theme-subtle rounded text-[9px] font-mono">Ctrl</kbd> + <kbd className="px-1.5 py-0.5 bg-theme-panel border border-theme-subtle rounded text-[9px] font-mono">Enter</kbd> hoặc bấm nút bên dưới để lật thẻ
-              </p>
-            </div>
-          </div>
-        </HighlightProvider>
-      </div>
-
-      {/* Back */}
-      <div 
-        className={`${!showAnswer ? 'absolute inset-0 pointer-events-none overflow-hidden' : 'relative'} w-full bg-theme-panel border border-theme-subtle p-4 sm:p-6 flex flex-col items-center text-center group rounded-2xl shadow-lg`}
-        style={{ backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden", transform: "rotateY(180deg)", visibility: !showAnswer ? 'hidden' : 'visible' }}
-      >
-        <div className="w-full flex items-center justify-between gap-2 mb-3 shrink-0 z-20">
-          <span className="text-[10px] sm:text-[11px] font-mono font-bold tracking-wider sm:tracking-widest text-theme-accent/70 uppercase text-left">
-            {mode === "JA_TO_VI" ? "ĐÁP ÁN (TIẾNG VIỆT)" : "ĐÁP ÁN (TIẾNG NHẬT)"}
-          </span>
-          
-          <button
-            id="btn-edit-sentence-back"
-            type="button"
-            onClick={(e) => { e.stopPropagation(); handleStartEdit(); }}
-            className="shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-theme-subtle text-theme-primary/75 hover:text-theme-accent hover:border-theme-accent bg-theme-panel hover:bg-theme-hover transition-all text-xs cursor-pointer shadow-xs"
-            title="Chỉnh sửa câu ví dụ này (Chế độ bút sửa)"
-          >
-            <Pen className="w-3.5 h-3.5 text-theme-accent" />
-            <span className="text-[11px] font-bold uppercase tracking-wider">Sửa câu</span>
-          </button>
-        </div>
-        
-        <HighlightProvider>
-          <div className="w-full shrink-0 flex flex-col items-center justify-center my-1">
-            {/* Câu hỏi gốc phía trên */}
-            <div className="mb-4 text-theme-primary/60 text-xs sm:text-sm font-serif">
-              <span className="text-[10px] uppercase tracking-wider block opacity-70 mb-0.5">
-                {mode === "JA_TO_VI" ? "Câu tiếng Nhật:" : "Câu tiếng Việt:"}
-              </span>
-              <div className={mode === "JA_TO_VI" ? "text-theme-japanese font-medium" : "font-medium"}>
-                {mode === "JA_TO_VI"
-                  ? renderExampleHighlight(currentExample.sentence, currentExample.word, mainDeck)
-                  : currentExample.translation}
-              </div>
-            </div>
-
-            {/* Bản dịch đối chiếu nếu người dùng đã gõ */}
-            {userTranslation && (
-              <div className="w-full max-w-lg mx-auto bg-theme-base/60 border border-theme-subtle rounded-lg p-3.5 mb-4 text-left shadow-xs">
-                <span className="text-[10px] uppercase tracking-wider font-bold text-theme-primary/50 block mb-1">
-                  Bản dịch của bạn:
-                </span>
-                <p className="text-sm font-medium text-theme-primary whitespace-pre-wrap">
-                  {userTranslation}
-                </p>
-              </div>
-            )}
-
-            {/* Đáp án chuẩn */}
-            <div className="w-full max-w-lg mx-auto bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3.5 sm:p-4 mb-3 text-left">
-              <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-600 dark:text-emerald-400 block mb-1.5">
-                Đáp án chuẩn:
-              </span>
-              <div className={`font-serif leading-relaxed whitespace-pre-wrap break-words ${mode === "VI_TO_JA" ? "text-theme-japanese text-lg sm:text-2xl" : "text-theme-primary text-base sm:text-xl font-medium"}`}>
-                {mode === "VI_TO_JA"
-                  ? renderExampleHighlight(currentExample.sentence, currentExample.word, mainDeck)
-                  : <HighlightVietnamese text={answerText} />}
-              </div>
-              {mode === "VI_TO_JA" && currentExample.reading && (
-                <p className="text-theme-accent opacity-80 mt-2 text-xs">
-                  <RelatedHighlight text={currentExample.reading} type="hiragana" />
-                </p>
-              )}
-              {mode === "VI_TO_JA" && currentExample.romaji && (
-                <p className="text-theme-primary/40 mt-1 text-xs">
-                  <RelatedHighlight text={currentExample.romaji} type="romaji" />
-                </p>
-              )}
-              <div className="flex flex-col gap-2.5 mt-3 pt-2.5 border-t border-emerald-500/20">
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div className="flex items-center gap-2">
-                    {currentExample.audioUrl ? (
-                      <button
-                        type="button"
-                        onClick={(e) => handleTTS(currentExample.sentence, e)}
-                        className={`p-1.5 px-3 rounded-full transition-all flex items-center gap-2 text-xs cursor-pointer border shadow-xs ${
-                          isPlayingAudio
-                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-emerald-500/30 shadow-md ring-2 ring-emerald-400/40'
-                            : 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30'
-                        }`}
-                        title={isPlayingAudio ? "Bấm để dừng phát âm" : "Nghe phát âm MP3 chuẩn"}
-                      >
-                        {isPlayingAudio ? (
-                          <>
-                            <Pause className="w-3.5 h-3.5" />
-                            <span className="flex items-center gap-0.5 h-3">
-                              <span className="w-0.5 h-3 bg-current animate-pulse"></span>
-                              <span className="w-0.5 h-2 bg-current animate-pulse delay-75"></span>
-                              <span className="w-0.5 h-3.5 bg-current animate-pulse delay-150"></span>
-                            </span>
-                            <span className="text-[11px] uppercase tracking-wider font-bold">Dừng phát</span>
-                          </>
-                        ) : (
-                          <>
-                            <Volume2 className="w-4 h-4" />
-                            <span className="text-[10px] uppercase tracking-wider font-semibold">Phát âm MP3</span>
-                          </>
-                        )}
-                      </button>
-                    ) : (
-                      <label
-                        onClick={(e) => e.stopPropagation()}
-                        className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/30 flex items-center gap-1 text-xs font-bold cursor-pointer"
-                        title="Tải lên file MP3 cho câu này"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span className="text-[10px] uppercase tracking-wider font-semibold">Tải MP3</span>
-                        <input
-                          type="file"
-                          accept="audio/*"
-                          className="hidden"
-                          onChange={handleUploadSentenceAudio}
-                        />
-                      </label>
-                    )}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigator.clipboard.writeText(currentExample.sentence);
-                        setCopiedKey('sentence-back');
-                        notify.success('Đã sao chép câu tiếng Nhật!');
-                        setTimeout(() => setCopiedKey(prev => prev === 'sentence-back' ? null : prev), 2000);
-                      }}
-                      className="p-1.5 text-theme-primary/50 hover:text-theme-accent transition-colors flex items-center gap-1 text-xs cursor-pointer"
-                      title="Copy câu tiếng Nhật"
-                    >
-                      {copiedKey === 'sentence-back' ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-500" />
-                          <span className="text-[10px] uppercase tracking-wider text-emerald-500 font-semibold">Đã copy</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span className="text-[10px] uppercase tracking-wider">Copy</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  {/* Audio time indicator */}
-                  {currentExample.audioUrl && (isPlayingAudio || audioDuration > 0) && (
-                    <div className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                      <span>{formatAudioTime(audioCurrentTime)}</span>
-                      <span>/</span>
-                      <span>{formatAudioTime(audioDuration)}</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Progress bar hiệu ứng tiến độ */}
-                {currentExample.audioUrl && (
-                  <div className="space-y-1">
-                    <div 
-                      onClick={handleSeekAudio}
-                      className="w-full h-2.5 bg-emerald-500/15 hover:bg-emerald-500/25 rounded-full overflow-hidden cursor-pointer relative transition-all group"
-                      title="Thanh tiến độ phát âm MP3 (Bấm để tua)"
-                    >
-                      <div 
-                        className="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400 transition-all duration-75 relative rounded-full"
-                        style={{ width: `${audioProgress}%` }}
-                      >
-                        {isPlayingAudio && (
-                          <span className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow-md border-2 border-emerald-500"></span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Lưu ý hoặc ghi chú nếu có */}
-            {currentExample.specialNote && (
-              <div className="mt-3 mx-auto max-w-lg p-4 bg-theme-accent/5 border-l-4 border-theme-accent rounded-r-lg relative text-left w-full">
-                <div className="flex items-center gap-2 mb-2">
-                  <Lightbulb className="w-4 h-4 text-theme-accent" />
-                  <h4 className="text-xs font-bold uppercase tracking-widest text-theme-accent">
-                    Lưu ý đặc biệt
-                  </h4>
-                </div>
-                <div className="text-sm text-theme-primary/80 leading-relaxed font-serif markdown-body whitespace-pre-wrap">
-                  <Markdown>{currentExample.specialNote}</Markdown>
-                </div>
-              </div>
-            )}
-            {currentExample.memo && (
-              <div className="mt-3 p-3 bg-theme-hover border border-theme-subtle text-left max-w-lg w-full text-xs text-theme-primary/80 rounded">
-                <span className="font-bold text-theme-accent uppercase tracking-wider block mb-1">Ghi chú:</span>
-                <Markdown>{currentExample.memo}</Markdown>
-              </div>
-            )}
-            
-            <div className="mt-4 pt-3 border-t border-theme-subtle/50 text-xs text-theme-primary/60 flex gap-2 items-center justify-center w-full">
-              <span>Từ vựng gốc:</span>
-              <strong className="text-theme-primary font-serif text-sm">
-                {currentExample.word}
-              </strong>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  navigator.clipboard.writeText(currentExample.word);
-                  setCopiedKey('word');
-                  notify.success(`Đã sao chép từ: ${currentExample.word}`);
-                  setTimeout(() => setCopiedKey(prev => prev === 'word' ? null : prev), 1500);
-                }}
-                className="px-2 py-0.5 rounded text-[10px] font-semibold border border-theme-subtle hover:border-theme-accent hover:text-theme-accent bg-theme-base hover:bg-theme-hover transition-all cursor-pointer flex items-center gap-1 shadow-2xs"
-                title="Sao chép từ vựng gốc này"
+            {!showAnswer ? (
+              /* Front Face */
+              <div
+                id="sentence-review-card-front"
+                className="w-full bg-theme-panel border border-theme-subtle p-5 sm:p-7 rounded-2xl shadow-xs flex flex-col"
               >
-                {copiedKey === 'word' ? (
-                  <>
-                    <Check className="w-3 h-3 text-emerald-500" />
-                    <span className="text-emerald-500 font-bold">Đã chép!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3 h-3" />
-                    <span>Chép từ</span>
-                  </>
-                )}
-              </button>
-            </div>
+                {/* Clean single-line card meta + Edit */}
+                <div className="flex items-center justify-between gap-2 pb-3.5 mb-4 border-b border-theme-subtle/60">
+                  <span className={`text-xs ${stageMeta.className}`}>
+                    {stageMeta.label}
+                  </span>
+                  <button
+                    id="btn-edit-sentence-front"
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); handleStartEdit(); }}
+                    className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-lg text-xs font-medium text-theme-muted hover:text-theme-accent hover:bg-theme-hover transition-colors cursor-pointer"
+                    title="Chỉnh sửa câu ví dụ này"
+                  >
+                    <Pen className="w-3.5 h-3.5" />
+                    <span>Sửa</span>
+                  </button>
+                </div>
+
+                <HighlightProvider>
+                  <div className="flex flex-col">
+                    <div
+                      id="sentence-review-question-text"
+                      className={`font-serif whitespace-pre-wrap break-words text-center py-2 sm:py-3 ${
+                        mode === "JA_TO_VI"
+                          ? "text-theme-japanese text-[22px] sm:text-3xl leading-[1.65]"
+                          : "text-theme-primary text-lg sm:text-2xl leading-[1.6]"
+                      }`}
+                    >
+                      {mode === "JA_TO_VI"
+                        ? renderExampleHighlight(currentExample.sentence, currentExample.word, mainDeck)
+                        : <HighlightVietnamese text={questionText} />}
+                    </div>
+
+                    {mode === "JA_TO_VI" && currentExample.reading && (
+                      <p className="text-theme-accent/85 text-center mt-1.5 text-sm leading-relaxed">
+                        <RelatedHighlight text={currentExample.reading} type="hiragana" />
+                      </p>
+                    )}
+
+                    {/* Audio Controls (JA_TO_VI) */}
+                    {mode === "JA_TO_VI" && (
+                      <div className="flex flex-col items-center gap-2 mt-4 w-full max-w-md mx-auto">
+                        <div className="flex items-center justify-center gap-2">
+                          {currentExample.audioUrl ? (
+                            <button
+                              id="btn-sentence-audio"
+                              type="button"
+                              onClick={(e) => handleTTS(currentExample.sentence, e)}
+                              className={`min-h-[42px] px-5 rounded-full transition-all inline-flex items-center gap-2 cursor-pointer text-xs font-semibold ${
+                                isPlayingAudio
+                                  ? 'bg-theme-accent text-theme-inverted shadow-md'
+                                  : 'text-theme-accent bg-theme-accent/10 hover:bg-theme-accent/18 border border-theme-accent/25'
+                              }`}
+                              title={isPlayingAudio ? "Bấm để dừng" : "Nghe file MP3"}
+                            >
+                              {isPlayingAudio ? <Pause className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                              <span>{isPlayingAudio ? "Đang phát · Dừng" : "Nghe MP3"}</span>
+                            </button>
+                          ) : (
+                            <label
+                              onClick={(e) => e.stopPropagation()}
+                              className="min-h-[42px] px-4 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/30 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>Tải MP3</span>
+                              <input
+                                type="file"
+                                accept="audio/*"
+                                className="hidden"
+                                onChange={handleUploadSentenceAudio}
+                              />
+                            </label>
+                          )}
+
+                          <button
+                            id="btn-copy-sentence"
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigator.clipboard.writeText(currentExample.sentence);
+                              setCopiedKey('sentence-front');
+                              notify.success('Đã sao chép câu tiếng Nhật!');
+                              setTimeout(() => setCopiedKey(prev => prev === 'sentence-front' ? null : prev), 2000);
+                            }}
+                            className="w-[42px] h-[42px] flex items-center justify-center text-theme-muted hover:text-theme-accent hover:bg-theme-hover rounded-full transition-colors cursor-pointer"
+                            title="Sao chép câu"
+                            aria-label="Sao chép câu"
+                          >
+                            {copiedKey === 'sentence-front' ? <Check className="w-4 h-4 text-theme-success" /> : <Copy className="w-4 h-4" />}
+                          </button>
+                        </div>
+
+                        {currentExample.audioUrl && (
+                          <div className="w-full">
+                            <div
+                              onClick={handleSeekAudio}
+                              className="w-full py-2.5 cursor-pointer group"
+                              title="Chạm để tua MP3"
+                            >
+                              <div className="w-full h-1.5 bg-theme-base-alt rounded-full overflow-hidden relative">
+                                <div
+                                  className="h-full bg-theme-accent transition-all duration-75 rounded-full"
+                                  style={{ width: `${audioProgress}%` }}
+                                />
+                              </div>
+                            </div>
+                            {(isPlayingAudio || audioDuration > 0) && (
+                              <div className="flex justify-end text-[11px] font-mono tabular-nums text-theme-muted -mt-1">
+                                {formatAudioTime(audioCurrentTime)} / {formatAudioTime(audioDuration)}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Translation scratchpad (16px font on mobile prevents iOS Safari auto-zoom) */}
+                    <div className="w-full mt-5 pt-4 border-t border-theme-subtle/60" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label
+                          htmlFor="sentence-review-user-translation-input"
+                          className="text-xs font-medium text-theme-muted"
+                        >
+                          {mode === "JA_TO_VI" ? "Bản dịch nháp (tùy chọn)" : "Gõ câu tiếng Nhật (hoặc dịch nhẩm)"}
+                        </label>
+                        {userTranslation && (
+                          <button
+                            type="button"
+                            onClick={() => setUserTranslation("")}
+                            className="text-xs text-theme-muted hover:text-theme-danger transition-colors cursor-pointer px-1"
+                          >
+                            Xóa
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        id="sentence-review-user-translation-input"
+                        value={userTranslation}
+                        onChange={(e) => setUserTranslation(e.target.value)}
+                        placeholder={
+                          mode === "JA_TO_VI"
+                            ? "Nhập nghĩa tiếng Việt của bạn..."
+                            : "Nhập câu tiếng Nhật của bạn..."
+                        }
+                        rows={2}
+                        className="w-full bg-theme-base border border-theme-subtle focus:border-theme-accent rounded-xl px-3.5 py-3 text-base sm:text-sm text-theme-primary placeholder:text-theme-muted/60 outline-none transition-colors resize-none"
+                      />
+                      <p className="hidden sm:block text-[11px] text-theme-muted mt-1.5 text-right">
+                        Nhấn <kbd className="px-1.5 py-0.5 bg-theme-base-alt border border-theme-subtle rounded text-[10px] font-mono">Ctrl</kbd> + <kbd className="px-1.5 py-0.5 bg-theme-base-alt border border-theme-subtle rounded text-[10px] font-mono">Enter</kbd> để xem đáp án
+                      </p>
+                    </div>
+                  </div>
+                </HighlightProvider>
+              </div>
+            ) : (
+              /* Back Face */
+              <div className="w-full bg-theme-panel border border-theme-subtle p-5 sm:p-7 rounded-2xl shadow-xs flex flex-col gap-4">
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-theme-subtle/60">
+                  <span className="text-xs font-semibold text-theme-accent">
+                    Đáp án chuẩn
+                  </span>
+                  <button
+                    id="btn-edit-sentence-back"
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); handleStartEdit(); }}
+                    className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-lg text-xs font-medium text-theme-muted hover:text-theme-accent hover:bg-theme-hover transition-colors cursor-pointer"
+                    title="Chỉnh sửa câu ví dụ này"
+                  >
+                    <Pen className="w-3.5 h-3.5" />
+                    <span>Sửa</span>
+                  </button>
+                </div>
+
+                <HighlightProvider>
+                  <div className="flex flex-col gap-4">
+                    {/* Original Prompt */}
+                    <div className="text-sm text-theme-muted leading-relaxed">
+                      <span className="text-[11px] block mb-0.5">
+                        {mode === "JA_TO_VI" ? "Câu tiếng Nhật" : "Câu tiếng Việt"}
+                      </span>
+                      <div className={`font-serif ${mode === "JA_TO_VI" ? "text-theme-japanese/90" : "text-theme-primary/85"}`}>
+                        {mode === "JA_TO_VI"
+                          ? renderExampleHighlight(currentExample.sentence, currentExample.word, mainDeck)
+                          : currentExample.translation}
+                      </div>
+                    </div>
+
+                    {/* User's draft translation if typed */}
+                    {userTranslation && (
+                      <div className="bg-theme-base-alt/70 rounded-xl px-4 py-3 text-left">
+                        <span className="text-[11px] font-medium text-theme-muted block mb-1">
+                          Bản dịch của bạn
+                        </span>
+                        <p className="text-sm text-theme-primary whitespace-pre-wrap leading-relaxed">
+                          {userTranslation}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Standard Answer */}
+                    <div className="bg-emerald-500/8 border border-emerald-500/25 rounded-xl p-4 sm:p-5">
+                      <div className={`font-serif whitespace-pre-wrap break-words ${
+                        mode === "VI_TO_JA"
+                          ? "text-theme-japanese text-[21px] sm:text-2xl leading-[1.65]"
+                          : "text-theme-primary text-lg sm:text-xl font-medium leading-[1.55]"
+                      }`}>
+                        {mode === "VI_TO_JA"
+                          ? renderExampleHighlight(currentExample.sentence, currentExample.word, mainDeck)
+                          : <HighlightVietnamese text={answerText} />}
+                      </div>
+
+                      {mode === "VI_TO_JA" && currentExample.reading && (
+                        <p className="text-theme-accent/90 mt-2 text-sm leading-relaxed">
+                          <RelatedHighlight text={currentExample.reading} type="hiragana" />
+                        </p>
+                      )}
+                      {mode === "VI_TO_JA" && currentExample.romaji && (
+                        <p className="text-theme-muted mt-1 text-xs leading-relaxed">
+                          <RelatedHighlight text={currentExample.romaji} type="romaji" />
+                        </p>
+                      )}
+
+                      {/* Audio & Copy bar */}
+                      <div className="mt-3.5 pt-3 border-t border-emerald-500/20">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2">
+                            {currentExample.audioUrl ? (
+                              <button
+                                type="button"
+                                onClick={(e) => handleTTS(currentExample.sentence, e)}
+                                className={`min-h-[40px] px-4 rounded-full inline-flex items-center gap-2 text-xs font-semibold cursor-pointer transition-colors ${
+                                  isPlayingAudio
+                                    ? 'bg-emerald-700 text-white shadow-sm'
+                                    : 'text-emerald-800 dark:text-emerald-300 bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30'
+                                }`}
+                              >
+                                {isPlayingAudio ? <Pause className="w-3.5 h-3.5" /> : <Volume2 className="w-4 h-4" />}
+                                <span>{isPlayingAudio ? "Dừng phát" : "Nghe MP3"}</span>
+                              </button>
+                            ) : (
+                              <label
+                                onClick={(e) => e.stopPropagation()}
+                                className="min-h-[40px] px-3.5 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/30 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+                              >
+                                <Upload className="w-3.5 h-3.5" />
+                                <span>Tải MP3</span>
+                                <input
+                                  type="file"
+                                  accept="audio/*"
+                                  className="hidden"
+                                  onChange={handleUploadSentenceAudio}
+                                />
+                              </label>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigator.clipboard.writeText(currentExample.sentence);
+                                setCopiedKey('sentence-back');
+                                notify.success('Đã sao chép câu tiếng Nhật!');
+                                setTimeout(() => setCopiedKey(prev => prev === 'sentence-back' ? null : prev), 2000);
+                              }}
+                              className="min-h-[40px] px-2.5 text-theme-muted hover:text-theme-accent rounded-lg inline-flex items-center gap-1.5 text-xs cursor-pointer transition-colors"
+                              title="Sao chép câu tiếng Nhật"
+                            >
+                              {copiedKey === 'sentence-back' ? (
+                                <Check className="w-4 h-4 text-theme-success" />
+                              ) : (
+                                <Copy className="w-4 h-4" />
+                              )}
+                              <span>{copiedKey === 'sentence-back' ? 'Đã chép' : 'Chép'}</span>
+                            </button>
+                          </div>
+
+                          {currentExample.audioUrl && (isPlayingAudio || audioDuration > 0) && (
+                            <span className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
+                              {formatAudioTime(audioCurrentTime)} / {formatAudioTime(audioDuration)}
+                            </span>
+                          )}
+                        </div>
+
+                        {currentExample.audioUrl && (
+                          <div onClick={handleSeekAudio} className="w-full pt-3 pb-1 cursor-pointer">
+                            <div className="w-full h-1.5 bg-emerald-500/18 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-75 rounded-full"
+                                style={{ width: `${audioProgress}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Special note & Memo */}
+                    {currentExample.specialNote && (
+                      <div className="p-4 bg-theme-accent/6 border border-theme-accent/20 rounded-xl text-left">
+                        <div className="flex items-center gap-1.5 mb-1.5 text-xs font-semibold text-theme-accent">
+                          <Lightbulb className="w-3.5 h-3.5" />
+                          <span>Lưu ý</span>
+                        </div>
+                        <div className="text-sm text-theme-primary/85 leading-relaxed font-serif markdown-body whitespace-pre-wrap">
+                          <Markdown>{currentExample.specialNote}</Markdown>
+                        </div>
+                      </div>
+                    )}
+                    {currentExample.memo && (
+                      <div className="px-4 py-3 bg-theme-base-alt/70 rounded-xl text-left text-xs text-theme-primary/85 leading-relaxed">
+                        <span className="font-semibold text-theme-muted block mb-1">Ghi chú</span>
+                        <Markdown>{currentExample.memo}</Markdown>
+                      </div>
+                    )}
+
+                    {/* Source word + quiet mobile prev/next skip links */}
+                    <div className="pt-3 border-t border-theme-subtle/60 flex items-center justify-between gap-2 text-xs text-theme-muted">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="shrink-0">Từ gốc:</span>
+                        <strong className="text-theme-primary font-serif text-sm truncate">
+                          {currentExample.word}
+                        </strong>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigator.clipboard.writeText(currentExample.word);
+                            setCopiedKey('word');
+                            notify.success(`Đã sao chép từ: ${currentExample.word}`);
+                            setTimeout(() => setCopiedKey(prev => prev === 'word' ? null : prev), 1500);
+                          }}
+                          className="p-1.5 rounded-lg hover:bg-theme-hover hover:text-theme-accent transition-colors cursor-pointer shrink-0"
+                          title="Sao chép từ vựng gốc"
+                          aria-label="Sao chép từ vựng gốc"
+                        >
+                          {copiedKey === 'word' ? <Check className="w-3.5 h-3.5 text-theme-success" /> : <Copy className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handlePrev}
+                          disabled={isRandom ? randomCurrentIndex === 0 : currentIndex === 0}
+                          className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-theme-hover disabled:opacity-30 cursor-pointer transition-colors"
+                          title="Câu trước"
+                          aria-label="Câu trước"
+                        >
+                          <ArrowLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleNext}
+                          className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-theme-hover cursor-pointer transition-colors"
+                          title="Câu tiếp"
+                          aria-label="Câu tiếp"
+                        >
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </HighlightProvider>
+              </div>
+            )}
+          </motion.div>
+        </AnimatePresence>
+
+        {/* Native-feeling fixed bottom thumb dock on mobile, clean inline row on desktop */}
+        {!isEditing && (
+          <div className="fixed bottom-0 inset-x-0 z-30 bg-theme-panel/95 backdrop-blur-lg border-t border-theme-subtle px-3 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+10px)] sm:static sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:p-0 sm:mt-5">
+            {showAnswer ? (
+              <div className="max-w-2xl mx-auto grid grid-cols-4 gap-2 sm:gap-2.5">
+                <button
+                  id="btn-sentence-forgot"
+                  type="button"
+                  onClick={() => handleGrade('forgot')}
+                  className="min-h-[56px] sm:min-h-[60px] px-1.5 py-2 rounded-xl bg-red-500/10 hover:bg-red-600 text-red-700 dark:text-red-300 hover:text-white border border-red-500/30 active:scale-[0.97] transition-all flex flex-col items-center justify-center cursor-pointer"
+                  title="Phím tắt: 1"
+                >
+                  <span className="text-xs sm:text-sm font-bold leading-tight">Quên</span>
+                  <span className="text-[10px] opacity-80 mt-0.5 tabular-nums">Lặp lại</span>
+                </button>
+
+                <button
+                  id="btn-sentence-hard"
+                  type="button"
+                  onClick={() => handleGrade('hard')}
+                  className="min-h-[56px] sm:min-h-[60px] px-1.5 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-600 text-amber-800 dark:text-amber-300 hover:text-white border border-amber-500/30 active:scale-[0.97] transition-all flex flex-col items-center justify-center cursor-pointer"
+                  title="Phím tắt: 2"
+                >
+                  <span className="text-xs sm:text-sm font-bold leading-tight">Khó</span>
+                  <span className="text-[10px] opacity-80 mt-0.5 tabular-nums">1 ngày</span>
+                </button>
+
+                <button
+                  id="btn-sentence-good"
+                  type="button"
+                  onClick={() => handleGrade('good')}
+                  className="min-h-[56px] sm:min-h-[60px] px-1.5 py-2 rounded-xl bg-emerald-500/12 hover:bg-emerald-600 text-emerald-800 dark:text-emerald-300 hover:text-white border border-emerald-500/35 active:scale-[0.97] transition-all flex flex-col items-center justify-center cursor-pointer"
+                  title="Phím tắt: 3"
+                >
+                  <span className="text-xs sm:text-sm font-bold leading-tight">Tốt</span>
+                  <span className="text-[10px] opacity-80 mt-0.5 tabular-nums">3–6 ngày</span>
+                </button>
+
+                <button
+                  id="btn-sentence-easy"
+                  type="button"
+                  onClick={() => handleGrade('easy')}
+                  className="min-h-[56px] sm:min-h-[60px] px-1.5 py-2 rounded-xl bg-sky-500/12 hover:bg-sky-600 text-sky-800 dark:text-sky-300 hover:text-white border border-sky-500/30 active:scale-[0.97] transition-all flex flex-col items-center justify-center cursor-pointer"
+                  title="Phím tắt: 4"
+                >
+                  <span className="text-xs sm:text-sm font-bold leading-tight">Dễ</span>
+                  <span className="text-[10px] opacity-80 mt-0.5 tabular-nums">10+ ngày</span>
+                </button>
+              </div>
+            ) : (
+              <div className="max-w-2xl mx-auto flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePrev}
+                  disabled={isRandom ? randomCurrentIndex === 0 : currentIndex === 0}
+                  className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl border border-theme-subtle bg-theme-panel text-theme-muted hover:text-theme-primary hover:border-theme-accent disabled:opacity-30 active:scale-95 transition-all cursor-pointer"
+                  title="Câu trước"
+                  aria-label="Câu trước"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+
+                <button
+                  id="btn-flip-card"
+                  type="button"
+                  onClick={handleReveal}
+                  className="flex-1 h-12 px-4 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+                >
+                  <Eye className="w-4 h-4 shrink-0" />
+                  <span>{mode === "JA_TO_VI" ? "Xem nghĩa" : "Xem đáp án"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl border border-theme-subtle bg-theme-panel text-theme-muted hover:text-theme-primary hover:border-theme-accent active:scale-95 transition-all cursor-pointer"
+                  title="Câu tiếp"
+                  aria-label="Câu tiếp"
+                >
+                  <ArrowRight className="w-5 h-5" />
+                </button>
+              </div>
+            )}
           </div>
-        </HighlightProvider>
-      </div>
-    </motion.div>
-  </div>
-</motion.div>
-</AnimatePresence>
-{!isEditing && (
-  <div className="mt-2 sm:mt-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 sm:gap-3 w-full max-w-2xl sticky bottom-2 z-30 bg-theme-base-alt/95 backdrop-blur-md p-2 sm:p-2.5 pb-safe rounded-2xl border border-theme-subtle shadow-xl">
-    {showAnswer ? (
-      /* 4-tier scientific SRS rating buttons */
-      <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 w-full sm:max-w-[620px]">
-          <button
-            id="btn-sentence-forgot"
-            type="button"
-            onClick={() => handleGrade('forgot')}
-            className="border-2 border-red-500/60 text-red-700 dark:text-red-300 bg-red-500/10 hover:bg-red-700 hover:text-white font-bold py-2.5 sm:py-3 px-2 transition-all flex flex-col items-center justify-center rounded-xl shadow-xs cursor-pointer group"
-            title="Phím tắt: 1 hoặc Mũi tên trái"
-          >
-            <div className="flex items-center gap-1">
-              <X className="w-4 h-4 stroke-[3] shrink-0" />
-              <span className="text-xs sm:text-sm font-bold uppercase tracking-wider">Quên (1)</span>
-            </div>
-            <span className="text-[10px] opacity-85 mt-0.5 font-normal">Lặp lại trong phiên</span>
-          </button>
-
-          <button
-            id="btn-sentence-hard"
-            type="button"
-            onClick={() => handleGrade('hard')}
-            className="border-2 border-amber-500/60 text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-700 hover:text-white font-bold py-2.5 sm:py-3 px-2 transition-all flex flex-col items-center justify-center rounded-xl shadow-xs cursor-pointer group"
-            title="Phím tắt: 2"
-          >
-            <div className="flex items-center gap-1">
-              <Clock className="w-4 h-4 stroke-[2.5] shrink-0" />
-              <span className="text-xs sm:text-sm font-bold uppercase tracking-wider">Khó (2)</span>
-            </div>
-            <span className="text-[10px] opacity-85 mt-0.5 font-normal">Lặp lại sau 1 ngày</span>
-          </button>
-
-          <button
-            id="btn-sentence-good"
-            type="button"
-            onClick={() => handleGrade('good')}
-            className="border-2 border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-700 hover:text-white font-bold py-2.5 sm:py-3 px-2 transition-all flex flex-col items-center justify-center rounded-xl shadow-xs cursor-pointer group"
-            title="Phím tắt: 3 hoặc Mũi tên phải"
-          >
-            <div className="flex items-center gap-1">
-              <Check className="w-4 h-4 stroke-[3] shrink-0" />
-              <span className="text-xs sm:text-sm font-bold uppercase tracking-wider">Nhớ tốt (3)</span>
-            </div>
-            <span className="text-[10px] opacity-85 mt-0.5 font-normal">Giãn cách 3-6 ngày</span>
-          </button>
-
-          <button
-            id="btn-sentence-easy"
-            type="button"
-            onClick={() => handleGrade('easy')}
-            className="border-2 border-indigo-500/60 bg-indigo-500/15 text-indigo-800 dark:text-indigo-300 hover:bg-indigo-700 hover:text-white font-bold py-2.5 sm:py-3 px-2 transition-all flex flex-col items-center justify-center rounded-xl shadow-xs cursor-pointer group"
-            title="Phím tắt: 4"
-          >
-            <div className="flex items-center gap-1">
-              <Sparkles className="w-4 h-4 shrink-0" />
-              <span className="text-xs sm:text-sm font-bold uppercase tracking-wider">Dễ dàng (4)</span>
-            </div>
-            <span className="text-[10px] opacity-85 mt-0.5 font-normal">Giãn cách 10-20 ngày</span>
-          </button>
-        </div>
-    ) : (
-      <button
-        id="btn-flip-card"
-        type="button"
-        onClick={handleReveal}
-        className="w-full sm:flex-1 sm:max-w-[300px] border border-theme-accent text-theme-inverted bg-theme-accent hover:bg-theme-accent-hover font-bold py-3.5 sm:py-4 px-4 transition-colors uppercase tracking-[0.15em] text-xs flex items-center justify-center gap-2 rounded-xl shadow-sm cursor-pointer"
-      >
-        <Eye className="w-4 h-4 shrink-0" />
-        <span>{mode === "JA_TO_VI" ? "Lật thẻ xem dịch nghĩa" : "Lật thẻ xem đáp án"}</span>
-      </button>
-    )}
-
-    <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
-      <button
-        onClick={handlePrev}
-        disabled={isRandom ? randomCurrentIndex === 0 : currentIndex === 0}
-        className="py-2.5 px-4 sm:p-4 border border-theme-subtle text-theme-primary/70 hover:text-theme-primary hover:border-theme-accent transition-colors bg-theme-panel disabled:opacity-30 disabled:cursor-not-allowed rounded-xl cursor-pointer flex items-center justify-center gap-1.5"
-        title="Câu trước"
-      >
-        <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-        <span className="sm:hidden text-xs font-semibold">Câu trước</span>
-      </button>
-      <button
-        onClick={handleNext}
-        className="py-2.5 px-4 sm:p-4 border border-theme-subtle text-theme-primary/70 hover:text-theme-primary hover:border-theme-accent transition-colors bg-theme-panel rounded-xl cursor-pointer flex items-center justify-center gap-1.5"
-        title="Câu tiếp theo"
-      >
-        <span className="sm:hidden text-xs font-semibold">Câu tiếp</span>
-        <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5" />
-      </button>
-    </div>
-  </div>
-)}
+        )}
       </div>
 
       {/* Modal Chế độ Bút Sửa Chữa Câu Ví Dụ */}
@@ -1775,7 +1686,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                     rows={2} 
                     value={editData.sentence} 
                     onChange={(e) => setEditData({ ...editData, sentence: e.target.value })} 
-                    className="w-full bg-theme-base border border-theme-subtle rounded-lg p-3 text-sm focus:outline-none focus:border-theme-accent text-theme-japanese font-serif resize-none" 
+                    className="w-full bg-theme-base border border-theme-subtle rounded-lg p-3 text-base sm:text-sm focus:outline-none focus:border-theme-accent text-theme-japanese font-serif resize-none" 
                     placeholder="Nhập câu tiếng Nhật..." 
                   />
                 </div>
@@ -1788,7 +1699,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                       type="text" 
                       value={editData.reading} 
                       onChange={(e) => setEditData({ ...editData, reading: e.target.value })} 
-                      className="w-full bg-theme-base border border-theme-subtle rounded-lg p-3 text-sm focus:outline-none focus:border-theme-accent" 
+                      className="w-full bg-theme-base border border-theme-subtle rounded-lg p-3 text-base sm:text-sm focus:outline-none focus:border-theme-accent" 
                       placeholder="VD: にほんりょうり..." 
                     />
                   </div>
@@ -1799,7 +1710,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                       type="text" 
                       value={editData.romaji} 
                       onChange={(e) => setEditData({ ...editData, romaji: e.target.value })} 
-                      className="w-full bg-theme-base border border-theme-subtle rounded-lg p-3 text-sm focus:outline-none focus:border-theme-accent font-mono" 
+                      className="w-full bg-theme-base border border-theme-subtle rounded-lg p-3 text-base sm:text-sm focus:outline-none focus:border-theme-accent font-mono" 
                       placeholder="VD: nihonryouri..." 
                     />
                   </div>
@@ -1813,7 +1724,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                     rows={2} 
                     value={editData.translation} 
                     onChange={(e) => setEditData({ ...editData, translation: e.target.value })} 
-                    className="w-full bg-theme-base border border-theme-subtle rounded-lg p-3 text-sm focus:outline-none focus:border-theme-accent resize-none" 
+                    className="w-full bg-theme-base border border-theme-subtle rounded-lg p-3 text-base sm:text-sm focus:outline-none focus:border-theme-accent resize-none" 
                     placeholder="Nhập bản dịch tiếng Việt..." 
                   />
                 </div>
@@ -1928,13 +1839,13 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
       <AnimatePresence>
         {requeuedNotice && (
           <motion.div
-            initial={{ opacity: 0, y: 30 }}
+            initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 30 }}
-            className="fixed bottom-28 sm:bottom-6 left-4 right-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 max-w-md z-50 px-4 py-2.5 rounded-xl bg-theme-panel border border-red-500/50 text-red-600 dark:text-red-400 shadow-2xl flex items-center justify-center gap-2.5 text-xs font-bold text-center"
+            exit={{ opacity: 0, y: 16 }}
+            className="fixed bottom-24 sm:bottom-6 left-4 right-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 max-w-sm z-40 px-4 py-2.5 rounded-xl bg-theme-panel border border-theme-accent/40 text-theme-accent shadow-lg flex items-center justify-center gap-2 text-xs font-semibold text-center"
           >
-            <RotateCcw className="w-4 h-4 text-red-500 animate-spin shrink-0" />
-            <span>Đã xếp lại câu này vào cuối phiên để củng cố trí nhớ!</span>
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            <span>Đã xếp lại câu này để ôn lại trong phiên!</span>
           </motion.div>
         )}
       </AnimatePresence>
