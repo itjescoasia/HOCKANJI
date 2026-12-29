@@ -6,7 +6,7 @@ import { useStudyStats } from './hooks/useStudyStats';
 import { useIntensiveVocab } from './hooks/useIntensiveVocab';
 import { getLocalDateString, getEndOfTodayTimestamp } from './lib/dateUtils';
 import Login from './components/Login';
-import { BookMarked, BookOpen, Home, X, PlusCircle, LogOut, Lightbulb, MessageSquare, Settings, CheckSquare, Check, Palette, Brain, Layers, ChevronDown, LayoutGrid, Music } from 'lucide-react';
+import { BookMarked, BookOpen, Home, X, PlusCircle, LogOut, Lightbulb, MessageSquare, Settings, CheckSquare, Check, Palette, Brain, Layers, ChevronDown, LayoutGrid } from 'lucide-react';
 import GooeyNav, { GooeyNavItem } from './components/GooeyNav';
 import { auth, db } from './lib/firebase';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
@@ -131,7 +131,6 @@ const N4QuizView = lazyWithRetry(() => import('./components/N4QuizView'));
 const ForgottenVocabSession = lazyWithRetry(() => import('./components/ForgottenVocabSession'));
 const N4VocabReview = lazyWithRetry(() => import('./components/N4VocabReview'));
 const KanjiStudyView = lazyWithRetry(() => import('./components/KanjiStudyView'));
-const MusicPlayerView = lazyWithRetry(() => import('./components/MusicPlayerView'));
 
 const ViewLoader = () => (
   <div className="flex-1 flex items-center justify-center min-h-[45vh] py-12">
@@ -139,12 +138,12 @@ const ViewLoader = () => (
   </div>
 );
 
-export type AppTheme = 'matcha' | 'washi' | 'hybrid' | 'charcoal' | 'ocean' | 'sepia' | 'dark' | 'light';
+export type AppTheme = 'washi' | 'matcha' | 'charcoal' | 'ocean';
 
 export interface ThemeOption {
   id: AppTheme;
   name: string;
-  badge?: string;
+  modeLabel: string;
   description: string;
   bgHex: string;
   panelHex: string;
@@ -154,82 +153,45 @@ export interface ThemeOption {
 
 export const THEME_OPTIONS: ThemeOption[] = [
   {
+    id: 'washi',
+    name: 'Giấy Washi',
+    modeLabel: 'Sáng · Mặc định',
+    description: 'Kem giấy gạo ấm dịu với điểm nhấn đỏ son tinh tế',
+    bgHex: '#f7f3eb',
+    panelHex: '#fffcf6',
+    textHex: '#1f1a16',
+    accentHex: '#b42318',
+  },
+  {
     id: 'matcha',
-    name: 'Trà xanh dịu mắt (Matcha Sage)',
-    badge: 'Khuyên dùng cho mắt',
-    description: 'Bước sóng xanh thảo mộc giúp giảm mỏi võng mạc tối đa khi học Kanji lâu',
+    name: 'Trà xanh Matcha',
+    modeLabel: 'Sáng',
+    description: 'Sắc xanh thảo mộc nhẹ mắt khi học Kanji dài giờ',
     bgHex: '#f2f6f2',
     panelHex: '#ffffff',
-    textHex: '#0f2418',
-    accentHex: '#145c35',
-  },
-  {
-    id: 'washi',
-    name: 'Giấy Washi kem ấm (Warm Paper)',
-    badge: 'Chống chói',
-    description: 'Màu giấy gạo tự nhiên Nhật Bản ấm êm, chống mỏi và chói lóa như trang sách thật',
-    bgHex: '#f6f2e9',
-    panelHex: '#fdfbf7',
-    textHex: '#1f1914',
-    accentHex: '#883211',
-  },
-  {
-    id: 'hybrid',
-    name: 'Nền sáng dịu thẻ than êm (Light-Dark Hybrid)',
-    badge: 'Mixed Theme',
-    description: 'Nền xám đá ấm không chói kết hợp các thẻ xám than dịu mắt theo chuẩn WCAG 2.2 AAA',
-    bgHex: '#d9d4cb',
-    panelHex: '#303641',
-    textHex: '#f5f3ee',
-    accentHex: '#f7d68a',
+    textHex: '#12241a',
+    accentHex: '#155e3b',
   },
   {
     id: 'charcoal',
-    name: 'Than chì êm đêm (Soft Charcoal)',
-    badge: 'Bảo vệ ban đêm',
-    description: 'Xám than ấm dịu, không đen kịt, triệt tiêu quầng lóa mắt khi học trong phòng tối',
-    bgHex: '#16181a',
-    panelHex: '#24282c',
-    textHex: '#f1f3f5',
-    accentHex: '#eab364',
+    name: 'Sơn mài Than',
+    modeLabel: 'Tối',
+    description: 'Than ấm êm dịu ban đêm cùng điểm nhấn vàng hổ phách',
+    bgHex: '#141517',
+    panelHex: '#1f2227',
+    textHex: '#f3f0ea',
+    accentHex: '#e2a856',
   },
   {
     id: 'ocean',
-    name: 'Đêm đại dương (Midnight Ocean)',
-    badge: 'Thư giãn',
-    description: 'Xanh chàm tĩnh lặng, lọc bỏ ánh sáng xanh gây mỏi mắt, thư giãn hệ thần kinh',
-    bgHex: '#091020',
-    panelHex: '#14203b',
-    textHex: '#f0f4fc',
-    accentHex: '#38bdf8',
+    name: 'Đêm Chàm',
+    modeLabel: 'Tối',
+    description: 'Xanh chàm tĩnh lặng giúp thư giãn mắt buổi tối',
+    bgHex: '#0c1220',
+    panelHex: '#151f33',
+    textHex: '#edf2fb',
+    accentHex: '#4db8f0',
   },
-  {
-    id: 'sepia',
-    name: 'Cà phê ấm dịu (Gentle Coffee)',
-    description: 'Nhiệt độ màu nâu cà phê ấm dịu với độ tương phản cao WCAG AAA bảo vệ mắt',
-    bgHex: '#f4ebdc',
-    panelHex: '#fcf7f0',
-    textHex: '#191007',
-    accentHex: '#783108',
-  },
-  {
-    id: 'light',
-    name: 'Sáng thanh lịch (Clean Light)',
-    description: 'Sáng nhẹ dịu mắt với độ tương phản cao khi ở ngoài trời',
-    bgHex: '#f8f8f7',
-    panelHex: '#ffffff',
-    textHex: '#18181b',
-    accentHex: '#754907',
-  },
-  {
-    id: 'dark',
-    name: 'Tối cổ điển (Obsidian Dark)',
-    description: 'Chế độ tối truyền thống phong cách tối giản',
-    bgHex: '#0d0d0f',
-    panelHex: '#1a1a1f',
-    textHex: '#f4f4f6',
-    accentHex: '#e0b660',
-  }
 ];
 
 export default function App() {
@@ -238,15 +200,17 @@ export default function App() {
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [dayTrigger, setDayTrigger] = useState(getLocalDateString());
-  
-  // Theme state with eye-friendly modes
+
+  // Streamlined 4-theme system with automatic migration of legacy saved theme keys
   const [theme, setTheme] = useState<AppTheme>(() => {
     const saved = localStorage.getItem('app_theme');
-    if (saved === 'matcha' || saved === 'washi' || saved === 'hybrid' || saved === 'charcoal' || saved === 'ocean' || saved === 'sepia' || saved === 'dark' || saved === 'light') {
-      return saved as AppTheme;
+    if (saved === 'washi' || saved === 'matcha' || saved === 'charcoal' || saved === 'ocean') {
+      return saved;
     }
+    if (saved === 'sepia' || saved === 'light') return 'washi';
+    if (saved === 'dark' || saved === 'hybrid') return 'charcoal';
     if (saved === 'dim') return 'ocean';
-    return 'matcha';
+    return 'washi';
   });
 
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
@@ -301,10 +265,8 @@ export default function App() {
       'theme-light',
       'theme-dim'
     );
-    if (theme !== 'dark') {
-      document.documentElement.classList.add(`theme-${theme}`);
-    }
-    const isDarkTheme = theme === 'dark' || theme === 'charcoal' || theme === 'ocean';
+    document.documentElement.classList.add(`theme-${theme}`);
+    const isDarkTheme = theme === 'charcoal' || theme === 'ocean';
     document.documentElement.classList.toggle('dark', isDarkTheme);
 
     const activeOption = THEME_OPTIONS.find((t) => t.id === theme);
@@ -476,14 +438,8 @@ export default function App() {
   const { conversations, addConversation, removeConversation, updateConversation } = useConversations();
   const { stats, isStatsLoaded, recordReview, recordFreeStudyTime, recordWordOfTheDay } = useStudyStats();
 
-  const [view, setView] = usePersistentState<any>('app_currentView_v2', 'dashboard');
-  const [hasOpenedMusic, setHasOpenedMusic] = useState(() => view === 'music');
-
-  useEffect(() => {
-    if (view === 'music') {
-      setHasOpenedMusic(true);
-    }
-  }, [view]);
+  const [rawView, setView] = usePersistentState<any>('app_currentView_v2', 'dashboard');
+  const view = rawView === 'music' ? 'dashboard' : rawView;
   const [isFreeStudyMode, setIsFreeStudyMode] = usePersistentState('app_isFreeStudyMode', false);
   const [isDifficultReviewMode, setIsDifficultReviewMode] = usePersistentState('app_isDifficultReviewMode', false);
   const [shortStudyQueue, setShortStudyQueue] = useState<any[]>([]);
@@ -670,7 +626,6 @@ export default function App() {
     { id: 'quiz', label: 'Trắc nghiệm N4', shortLabel: 'Trắc nghiệm', icon: CheckSquare },
     { id: 'intensive_vocab', label: 'Chuyên đề', shortLabel: 'Chuyên đề', icon: Lightbulb },
     { id: 'conversation', label: 'Hội thoại', shortLabel: 'Hội thoại', icon: MessageSquare },
-    { id: 'music', label: 'Nghe nhạc', shortLabel: 'Nghe nhạc', icon: Music },
   ], []);
   const navItems = useMemo(() => [
     ...primaryNavItems,
@@ -811,9 +766,6 @@ export default function App() {
       setIsDifficultReviewMode(false);
     }
     setIsSentenceReviewOpen(false);
-    if (newView === 'music') {
-      setHasOpenedMusic(true);
-    }
     setView(newView);
     if (newView !== 'list') {
       setListSearchQuery('');
@@ -886,15 +838,15 @@ export default function App() {
             onClick={() => handleNavigate('dashboard')}
             className="group inline-flex items-center gap-2.5 p-1 pr-3 md:pr-1 lg:pr-3.5 rounded-full bg-theme-base-alt/85 border border-theme-subtle shadow-xs hover:border-theme-accent/60 transition-colors cursor-pointer shrink-0 min-w-0 text-left"
           >
-            <div className="w-8 h-8 rounded-full bg-[#8b0000] flex items-center justify-center border border-theme-accent/70 shrink-0 shadow-xs transition-transform duration-700 ease-[cubic-bezier(0.65,0,0.25,1)] group-hover:rotate-[360deg]">
-              <span className="text-white font-serif text-base leading-none">漢</span>
+            <div className="w-8 h-8 rounded-full bg-[#b42318] flex items-center justify-center shrink-0 shadow-xs transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105">
+              <span className="text-[#fffcf6] font-serif text-base leading-none font-bold">漢</span>
             </div>
             <div className="flex flex-col min-w-0 md:hidden lg:flex">
-              <span className="hidden lg:block text-[15px] font-serif font-bold tracking-widest text-theme-accent leading-none whitespace-nowrap">
-                KANJI FLOW
+              <span className="hidden lg:block text-[15px] font-serif font-bold tracking-wider text-theme-primary leading-none whitespace-nowrap">
+                Kanji Flow
               </span>
               <span className="md:hidden text-xs sm:text-sm font-bold text-theme-primary leading-tight truncate">
-                {!isSentenceReviewOpen && view === 'dashboard' ? 'KANJI FLOW' : activePageTitle}
+                {!isSentenceReviewOpen && view === 'dashboard' ? 'Kanji Flow' : activePageTitle}
               </span>
             </div>
           </button>
@@ -902,9 +854,9 @@ export default function App() {
           {/* Zone 2: React Bits GooeyNav Navigation */}
           <div id="app-navbar" className="hidden md:flex items-center justify-center gap-2 min-w-0">
             {(() => {
-              const isDarkHeader = theme === 'dark' || theme === 'charcoal' || theme === 'ocean' || theme === 'hybrid';
+              const isDarkHeader = theme === 'charcoal' || theme === 'ocean';
               const activeThemeOpt = THEME_OPTIONS.find((t) => t.id === theme);
-              const pillHex = activeThemeOpt?.accentHex || (isDarkHeader ? '#e0b660' : '#145c35');
+              const pillHex = activeThemeOpt?.accentHex || (isDarkHeader ? '#e2a856' : '#b42318');
               const activeNavIndex = gooeyNavItems.findIndex((item) => item.id === effectiveNavId);
               return (
                 <GooeyNav
@@ -1266,15 +1218,6 @@ export default function App() {
           </LazyBoundary>
         )}
 
-        {(hasOpenedMusic || view === 'music') && (
-          <LazyBoundary fallback={!isSentenceReviewOpen && view === 'music' ? <ViewLoader /> : null} onReset={() => handleNavigate('dashboard')}>
-            <MusicPlayerView
-              isAdmin={isAdmin}
-              isActive={!isSentenceReviewOpen && view === 'music'}
-              onOpenMusic={() => handleNavigate('music')}
-            />
-          </LazyBoundary>
-        )}
 
         {isSentenceReviewOpen && (
           <div id="sentence-review-container" className="flex-1 flex flex-col w-full">
@@ -1470,9 +1413,7 @@ export default function App() {
                           key={item.id}
                           type="button"
                           onClick={() => handleNavigate(item.id)}
-                          className={`${
-                            item.id === 'music' ? 'col-span-2 ' : ''
-                          }min-h-[54px] px-3.5 py-2.5 rounded-2xl border text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                          className={`min-h-[54px] px-3.5 py-2.5 rounded-xl border text-left flex items-center gap-3 transition-colors cursor-pointer ${
                             active
                               ? 'bg-theme-accent text-theme-inverted border-theme-accent shadow-xs'
                               : 'bg-theme-base-alt/60 text-theme-primary border-theme-subtle hover:bg-theme-hover'
@@ -1596,53 +1537,43 @@ export default function App() {
                     aria-checked={isSelected}
                     onClick={() => setTheme(opt.id)}
                     onKeyDown={handleRadioKeyDown}
-                    className={`w-full min-h-[56px] text-left px-3 py-2.5 rounded-xl border-2 transition-all flex items-center justify-between gap-2.5 cursor-pointer ${
+                    className={`w-full min-h-[76px] text-left p-3.5 rounded-xl border transition-all flex items-start justify-between gap-3 cursor-pointer ${
                       isSelected
-                        ? 'border-theme-accent bg-theme-accent/15 shadow-sm'
-                        : 'border-theme-strong bg-theme-base/60 hover:border-theme-accent hover:bg-theme-hover'
+                        ? 'border-theme-accent bg-theme-accent/10 shadow-xs'
+                        : 'border-theme-subtle bg-theme-base/60 hover:border-theme-strong hover:bg-theme-hover'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {opt.id === 'hybrid' ? (
-                        <div
-                          aria-hidden="true"
-                          className="w-9 h-9 rounded-lg border-2 border-theme-strong shrink-0 p-1 flex items-center justify-center shadow-xs"
-                          style={{ backgroundColor: opt.bgHex }}
-                        >
-                          <span
-                            className="w-full h-full rounded-[5px] flex items-center justify-center font-serif text-xs font-bold"
-                            style={{ backgroundColor: opt.panelHex, color: opt.textHex }}
-                          >
-                            漢
-                          </span>
-                        </div>
-                      ) : (
-                        <div
-                          aria-hidden="true"
-                          className="w-9 h-9 rounded-lg border-2 border-theme-strong shrink-0 flex items-center justify-center font-serif text-sm font-bold shadow-xs"
-                          style={{ backgroundColor: opt.bgHex, color: opt.textHex }}
-                        >
-                          漢
-                        </div>
-                      )}
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div
+                        aria-hidden="true"
+                        className="w-10 h-10 rounded-lg border border-black/10 shrink-0 flex items-center justify-center font-serif text-base font-bold relative overflow-hidden"
+                        style={{ backgroundColor: opt.bgHex, color: opt.textHex }}
+                      >
+                        <span>漢</span>
+                        <span
+                          className="absolute bottom-0 inset-x-0 h-1.5"
+                          style={{ backgroundColor: opt.accentHex }}
+                        />
+                      </div>
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-theme-primary break-words leading-snug">
-                          {opt.name.split(' (')[0]}
+                        <div className="text-sm font-bold text-theme-primary leading-tight">
+                          {opt.name}
                         </div>
-                        {opt.name.includes('(') && (
-                          <div className="text-[11px] text-theme-muted break-words leading-tight">
-                            ({opt.name.split('(')[1]}
-                          </div>
-                        )}
+                        <div className="text-xs text-theme-muted mt-0.5 leading-snug">
+                          {opt.modeLabel}
+                        </div>
+                        <div className="text-[11px] text-theme-muted/90 mt-1 leading-snug">
+                          {opt.description}
+                        </div>
                       </div>
                     </div>
 
                     {isSelected ? (
-                      <div aria-hidden="true" className="w-5 h-5 rounded-full bg-theme-accent text-theme-inverted flex items-center justify-center shrink-0 shadow-xs">
+                      <div aria-hidden="true" className="w-5 h-5 rounded-full bg-theme-accent text-theme-inverted flex items-center justify-center shrink-0 mt-0.5">
                         <Check className="w-3 h-3 stroke-[3]" />
                       </div>
                     ) : (
-                      <div aria-hidden="true" className="w-5 h-5 rounded-full border-2 border-theme-strong shrink-0 bg-theme-panel" />
+                      <div aria-hidden="true" className="w-5 h-5 rounded-full border border-theme-strong shrink-0 bg-theme-panel mt-0.5" />
                     )}
                   </button>
                 );

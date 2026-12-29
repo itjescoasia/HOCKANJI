@@ -51,58 +51,6 @@
         "updatedAt": { "type": "number", "description": "Last update timestamp" }
       },
       "required": ["progressMap", "updatedAt"]
-    },
-    "MusicTrack": {
-      "title": "MusicTrack",
-      "description": "Relaxation .m4a music track uploaded by admin for study breaks",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "title": { "type": "string" },
-        "artist": { "type": "string" },
-        "album": { "type": "string" },
-        "note": { "type": "string" },
-        "audioUrl": { "type": "string" },
-        "filename": { "type": "string" },
-        "coverUrl": { "type": "string" },
-        "coverFilename": { "type": "string" },
-        "chunkCount": { "type": "number" },
-        "durationSec": { "type": "number" },
-        "fileSize": { "type": "number" },
-        "fileHash": { "type": "string", "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
-        "storageProvider": { "type": "string", "enum": ["huggingface", "r2", "s3", "firestore", "server", "external"], "description": "Storage backend for audio & cover media" },
-        "r2AudioKey": { "type": "string", "maxLength": 240, "pattern": "^music/[a-zA-Z0-9_\\-]+\\.(m4a|M4A)$" },
-        "r2CoverKey": { "type": "string", "maxLength": 240, "pattern": "^covers/[a-zA-Z0-9_\\-]+\\.(jpg|jpeg|png)$" },
-        "uploadedByUid": { "type": "string" },
-        "uploadedByName": { "type": "string" },
-        "createdAt": { "type": "number" }
-      },
-      "required": ["id", "title", "artist", "audioUrl", "filename", "uploadedByUid", "createdAt"]
-    },
-    "MusicCover": {
-      "title": "MusicCover",
-      "description": "Embedded album cover image for a music track",
-      "type": "object",
-      "properties": {
-        "trackId": { "type": "string" },
-        "data": { "type": "string" },
-        "uploadedByUid": { "type": "string" },
-        "createdAt": { "type": "number" }
-      },
-      "required": ["trackId", "data", "uploadedByUid", "createdAt"]
-    },
-    "MusicChunk": {
-      "title": "MusicChunk",
-      "description": "Binary base64 chunk of a .m4a music track stored in Firestore for static host playback",
-      "type": "object",
-      "properties": {
-        "trackId": { "type": "string" },
-        "index": { "type": "number" },
-        "data": { "type": "string" },
-        "uploadedByUid": { "type": "string" },
-        "createdAt": { "type": "number" }
-      },
-      "required": ["trackId", "index", "data", "uploadedByUid", "createdAt"]
     }
   },
   "firestore": {
@@ -125,18 +73,6 @@
     "/global_conversations/{docId}": {
       "schema": "Conversation",
       "description": "Global conversation topics collection"
-    },
-    "/global_music/{trackId}": {
-      "schema": "MusicTrack",
-      "description": "Shared relaxation .m4a music playlist managed by admin"
-    },
-    "/global_music_covers/{trackId}": {
-      "schema": "MusicCover",
-      "description": "Album cover artwork data URLs for shared music tracks"
-    },
-    "/global_music_chunks/{chunkId}": {
-      "schema": "MusicChunk",
-      "description": "Chunked .m4a audio payloads for cross-host static playback"
     }
   }
 }

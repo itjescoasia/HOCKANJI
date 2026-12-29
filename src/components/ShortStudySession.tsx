@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { KanjiCard } from '../types';
 import { ArrowLeft, Volume2, RotateCcw, Copy, Check } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { CelebrationBurst } from './CelebrationBurst';
 
 interface ShortStudySessionProps {
   queue: KanjiCard[];
@@ -310,11 +311,15 @@ export default function ShortStudySession({ queue: initialQueue, onExit, onUpdat
   if (queue.length === 0) {
     return (
       <div className="max-w-3xl mx-auto py-10 sm:py-20 px-2 sm:px-4 w-full flex flex-col items-center justify-center min-h-[60vh] text-center">
-        <h2 className="text-3xl font-serif text-theme-accent mb-4">Hoàn thành học ngắn!</h2>
-        <p className="text-theme-primary/60 mb-8">Bạn đã nhớ được tất cả các từ trong danh sách học ngắn.</p>
+        <CelebrationBurst active={true} showStamp={false} />
+        <span className="hanko-seal-solid w-16 h-16 text-2xl mb-5 animate-hanko-stamp select-none" aria-hidden="true">
+          完了
+        </span>
+        <h2 className="text-3xl font-serif font-bold text-theme-primary mb-3">Hoàn thành học ngắn!</h2>
+        <p className="text-theme-muted mb-8 text-sm max-w-sm">Bạn đã nhớ được tất cả các từ trong danh sách học ngắn.</p>
         <button
           onClick={onExit}
-          className="bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted px-8 py-3 rounded font-bold uppercase tracking-widest transition-all"
+          className="bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted px-8 py-3 rounded-xl font-semibold text-sm shadow-md transition-all cursor-pointer"
         >
           Trở về trang chủ
         </button>

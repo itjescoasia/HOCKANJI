@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { playTTS } from '../utils/playTTS';
 import { confirmAction } from '../utils/feedback';
+import { CelebrationBurst } from './CelebrationBurst';
 
 interface N4QuizViewProps {
   onBackToDashboard?: () => void;
@@ -514,15 +515,17 @@ export const N4QuizView: React.FC<N4QuizViewProps> = ({
 
       {/* Completion Banner if all answered */}
       {stats.total > 0 && stats.answeredCount === stats.total && (
-        <div className="bg-gradient-to-r from-emerald-50/90 dark:from-emerald-950/40 via-theme-panel to-emerald-50/90 dark:to-emerald-950/40 border border-emerald-500/40 rounded-xl p-4 sm:p-5 mb-6 shadow-md flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-full bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center shrink-0 text-emerald-700 dark:text-emerald-300">
-              <Award className="w-6 h-6" />
-            </div>
-            <div>
-              <h3 className="font-bold text-base sm:text-lg text-emerald-800 dark:text-emerald-300">
-                Hoàn thành xuất sắc đợt trắc nghiệm N4!
-              </h3>
+        <>
+          <CelebrationBurst active={true} showStamp={false} />
+          <div className="bg-theme-panel border border-theme-accent/35 rounded-2xl p-4 sm:p-5 mb-6 shadow-md flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <span className="hanko-seal-solid w-12 h-12 text-lg shrink-0 animate-hanko-stamp select-none" aria-hidden="true">
+                {stats.percent >= 80 ? '合格' : '完了'}
+              </span>
+              <div>
+                <h3 className="font-serif font-bold text-base sm:text-lg text-theme-primary">
+                  Hoàn thành xuất sắc đợt trắc nghiệm N4!
+                </h3>
               <p className="text-xs sm:text-sm text-theme-primary/80">
                 Bạn đã trả lời đúng <strong>{stats.correctCount}/{stats.total} câu</strong> ({stats.percent}%).
                 Tổng số câu bạn đã tích lũy trong sự nghiệp luyện N4: <strong>{lifetimeStats.totalAnswered} câu</strong>!
@@ -546,7 +549,8 @@ export const N4QuizView: React.FC<N4QuizViewProps> = ({
               Làm lại bài này
             </button>
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* Questions Content */}

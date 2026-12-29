@@ -40,6 +40,7 @@ import {
 import { renderExampleHighlight, RelatedHighlight, HighlightVietnamese, HighlightProvider } from '../utils/highlight';
 import ReviewEditForm from './ReviewEditForm';
 import { getWordTypeBadgeStyle, WordTypeBadges } from './VocabList';
+import { CelebrationBurst } from './CelebrationBurst';
 
 interface ReviewSessionProps {
   deck?: KanjiCard[];
@@ -520,14 +521,16 @@ export default function ReviewSession({
   if (isFinished) {
     return (
       <div className="fixed inset-0 bg-theme-base z-50 flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto">
+        <CelebrationBurst active={true} showStamp={false} />
         <div className="bg-theme-panel border border-theme-subtle p-8 sm:p-12 text-center max-w-lg w-full rounded-3xl shadow-2xl relative overflow-hidden">
-          <div className="w-20 h-20 rounded-3xl bg-gradient-to-tr from-emerald-500/20 to-teal-500/20 border border-emerald-500/30 text-emerald-500 flex items-center justify-center mx-auto mb-6 shadow-inner">
-            <Award className="w-10 h-10 stroke-[2.2]" />
+          <div className="flex flex-col items-center justify-center gap-3 mb-5">
+            <span className="hanko-seal-solid w-16 h-16 text-2xl tracking-tight animate-hanko-stamp select-none" aria-hidden="true">
+              完了
+            </span>
+            <span className="text-xs font-semibold uppercase tracking-widest text-theme-accent">
+              Hoàn tất xuất sắc
+            </span>
           </div>
-
-          <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400 px-3.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 inline-block mb-3">
-            Hoàn tất xuất sắc
-          </span>
 
           <h2 className="text-2xl sm:text-3xl font-serif text-theme-primary font-bold mb-3 tracking-tight">
             Phiên Học Đã Hoàn Thành!
