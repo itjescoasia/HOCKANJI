@@ -57,7 +57,7 @@ interface DepartingCardItem {
   startScale: number;
 }
 
-const VISIBLE_DEPTH = 4;
+const VISIBLE_DEPTH = 3;
 
 // iOS-style critically-damped springs (swift response, zero robotic bounce)
 const IOS_STACK_SPRING = {
@@ -302,14 +302,14 @@ export default function CardShuffleDeck({
     const isPlayingThis = activeAudioText === (card.kanji || card.reading)?.trim();
 
     return (
-      <div className="flex flex-col h-full justify-between gap-3.5 p-5 sm:p-7 select-none">
+      <div className="flex flex-col h-full justify-between gap-4 p-6 sm:p-8 select-none">
         {renderCardMetaLine(card, displayIndex)}
 
         {/* Primary Word Display (Scrollable if exceptionally long) */}
-        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 flex flex-col justify-center gap-3">
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 flex flex-col justify-center gap-3.5">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0 flex-1">
-              <h3 className="text-3xl sm:text-5xl font-serif font-bold text-theme-primary tracking-tight leading-tight break-words">
+              <h3 className="text-4xl sm:text-5xl font-serif font-bold text-theme-primary tracking-tight leading-tight break-words">
                 {card.kanji || card.reading}
               </h3>
               <div className="mt-1.5 flex items-baseline gap-2.5 flex-wrap">
@@ -354,10 +354,10 @@ export default function CardShuffleDeck({
           {exampleText && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="mt-0.5 p-3.5 rounded-xl bg-theme-base-alt/90 border border-theme-subtle/80 flex flex-col gap-1.5"
+              className="mt-1 pt-3.5 border-t border-theme-subtle/70 flex flex-col gap-1.5"
             >
               <HighlightProvider onEditCard={isAdmin ? onEditCard : undefined}>
-                <div className="flex items-start justify-between gap-2 text-sm sm:text-[15px] text-theme-primary leading-relaxed">
+                <div className="flex items-start justify-between gap-2 text-sm sm:text-[15px] text-theme-primary/90 leading-relaxed">
                   <div className="min-w-0 flex-1 select-text">
                     {renderExampleHighlight(exampleText, card.kanji || card.reading, allDeck, card)}
                   </div>
@@ -506,9 +506,9 @@ export default function CardShuffleDeck({
       className="flex flex-col items-center w-full focus:outline-none"
     >
       {/* Fanned Card Shuffle Deck Stage */}
-      <div className="relative w-full max-w-[540px] mx-auto pt-3 pb-10 sm:pb-12 px-2 sm:px-6 overflow-visible">
+      <div className="relative w-full max-w-[540px] mx-auto pt-2 pb-8 sm:pb-10 px-2 sm:px-5 overflow-visible">
         <div
-          className="relative w-full h-[430px] sm:h-[470px]"
+          className="relative w-full h-[390px] sm:h-[430px]"
           style={{ perspective: 1400 }}
         >
           {/* Departing Cards: Two-stage continuous iOS spring (fling out -> tuck behind) */}
@@ -549,7 +549,7 @@ export default function CardShuffleDeck({
                       }
                 }
                 transition={isTucking ? IOS_TUCK_TRANSITION : IOS_FLING_TRANSITION}
-                className="pointer-events-none absolute inset-0 rounded-2xl bg-theme-panel border border-theme-subtle shadow-xl overflow-hidden"
+                className="pointer-events-none absolute inset-0 rounded-3xl bg-theme-panel border border-theme-subtle/80 shadow-md overflow-hidden"
                 style={{
                   zIndex: isTucking ? 4 : 60 + idx,
                   transformOrigin: 'center bottom',
@@ -626,10 +626,10 @@ export default function CardShuffleDeck({
                   onDragStart={() => setIsDragging(true)}
                   onDragEnd={handleDragEnd}
                   whileDrag={{ cursor: 'grabbing' }}
-                  className={`w-full h-full rounded-2xl bg-theme-panel border overflow-hidden transition-colors duration-200 ${
+                  className={`w-full h-full rounded-3xl bg-theme-panel border overflow-hidden transition-colors duration-200 ${
                     isFront
-                      ? 'border-theme-strong/60 shadow-[0_20px_44px_-14px_rgba(0,0,0,0.2)] dark:shadow-[0_24px_52px_-14px_rgba(0,0,0,0.62)] cursor-grab active:cursor-grabbing'
-                      : 'border-theme-subtle shadow-md cursor-pointer hover:border-theme-accent/45'
+                      ? 'border-theme-subtle shadow-[0_14px_34px_-16px_rgba(0,0,0,0.14)] dark:shadow-[0_18px_40px_-16px_rgba(0,0,0,0.48)] cursor-grab active:cursor-grabbing'
+                      : 'border-theme-subtle/70 shadow-xs cursor-pointer hover:border-theme-accent/40'
                   }`}
                 >
                   {renderCardContent(card, idx, isFront)}
@@ -641,14 +641,14 @@ export default function CardShuffleDeck({
       </div>
 
       {/* Deck Controls & Scrubber Bar */}
-      <div className="w-full max-w-[540px] flex flex-col gap-2.5 px-2">
-        <div className="flex items-center justify-between gap-2 flex-wrap bg-theme-panel border border-theme-subtle rounded-xl p-2 shadow-xs">
-          <div className="flex items-center gap-1.5">
+      <div className="w-full max-w-[540px] flex flex-col gap-3 px-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={goPrev}
               disabled={total <= 1}
-              className="min-h-[40px] px-3.5 py-2 rounded-lg bg-theme-base-alt hover:bg-theme-hover border border-theme-subtle text-theme-primary disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[42px] px-4 py-2 rounded-full bg-theme-panel hover:bg-theme-hover border border-theme-subtle text-theme-primary disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1 transition-all duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0"
               title="Thẻ trước (Phím mũi tên trái)"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -659,7 +659,7 @@ export default function CardShuffleDeck({
               type="button"
               onClick={() => goNext(false)}
               disabled={total <= 1}
-              className="min-h-[40px] px-3.5 py-2 rounded-lg bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[42px] px-5 py-2 rounded-full bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1 transition-all duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
               title="Xào sang thẻ kế tiếp (Phím mũi tên phải hoặc kéo thẻ)"
             >
               <span>Tiếp</span>
@@ -672,10 +672,10 @@ export default function CardShuffleDeck({
               type="button"
               onClick={isShuffled ? onResetOrder : onShuffleOrder}
               disabled={total <= 1}
-              className={`min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] px-3.5 py-2 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 ${
                 isShuffled
-                  ? 'bg-theme-accent/15 text-theme-accent border-theme-accent/40'
-                  : 'bg-theme-base-alt hover:bg-theme-hover text-theme-primary border-theme-subtle'
+                  ? 'bg-theme-accent/12 text-theme-accent border-theme-accent/35 font-semibold'
+                  : 'bg-transparent hover:bg-theme-hover text-theme-muted hover:text-theme-primary border-transparent hover:border-theme-subtle'
               }`}
               title={isShuffled ? 'Khôi phục thứ tự gốc' : 'Xào ngẫu nhiên toàn bộ thẻ đang lọc'}
             >
@@ -687,28 +687,33 @@ export default function CardShuffleDeck({
               type="button"
               onClick={() => setIsAutoPlay((prev) => !prev)}
               disabled={total <= 1}
-              className={`min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] px-3.5 py-2 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 ${
                 isAutoPlay
                   ? 'bg-theme-accent text-theme-inverted border-theme-accent'
-                  : 'bg-theme-base-alt hover:bg-theme-hover text-theme-primary border-theme-subtle'
+                  : 'bg-transparent hover:bg-theme-hover text-theme-muted hover:text-theme-primary border-transparent hover:border-theme-subtle'
               }`}
               title={isAutoPlay ? 'Tạm dừng lật tự động (tự dừng khi rê chuột)' : 'Tự động lật chuyển thẻ'}
             >
               {isAutoPlay ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{isAutoPlay ? 'Đang chạy' : 'Tự động'}</span>
+              <span className="hidden sm:inline">{isAutoPlay ? 'Đang chạy' : 'Tự chạy'}</span>
             </button>
           </div>
         </div>
 
-        {/* Quiet progress bar + keyboard/gesture hint */}
-        <div className="flex items-center justify-between gap-3 px-1 text-xs text-theme-muted">
-          <span>
-            Kéo thẻ sang trái hoặc dùng phím <kbd className="font-mono px-1.5 py-0.5 rounded bg-theme-panel border border-theme-subtle text-[11px]">←</kbd>{' '}
-            <kbd className="font-mono px-1.5 py-0.5 rounded bg-theme-panel border border-theme-subtle text-[11px]">→</kbd> để xào thẻ
-          </span>
-          <span className="font-mono tabular-nums shrink-0">
-            {safeIndex + 1}/{total}
-          </span>
+        {/* Hairline progress bar + subtle gesture hint */}
+        <div className="space-y-1.5 px-1">
+          <div className="w-full h-1 bg-theme-subtle/70 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-theme-accent/80 rounded-full transition-all duration-300"
+              style={{ width: `${total > 0 ? Math.round(((safeIndex + 1) / total) * 100) : 0}%` }}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-3 text-[11px] text-theme-muted">
+            <span>Vuốt thẻ hoặc dùng phím ← →</span>
+            <span className="font-mono tabular-nums">
+              {safeIndex + 1} / {total}
+            </span>
+          </div>
         </div>
       </div>
     </div>

@@ -14,7 +14,7 @@ import {
 } from '../utils/stringUtils';
 import Markdown from 'react-markdown';
 import { KanjiCard, KanjiExample } from '../types';
-import { Eye, Trash2, Search, Upload, Download, Edit2, Check, X, Plus, PlusCircle, Volume2, Brain, Sparkles, Loader2, CheckCircle2, Circle, Shuffle, Copy, Flame, Zap, Clock, Layers, LayoutList } from 'lucide-react';
+import { Eye, EyeOff, Trash2, Search, Upload, Download, Edit2, Check, X, Plus, PlusCircle, Volume2, Brain, Sparkles, Loader2, CheckCircle2, Circle, Shuffle, Copy, Flame, Zap, Clock, LayoutList, MoreHorizontal, SlidersHorizontal, ChevronRight, ChevronDown, BookOpen, Play, Pause } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db, auth, storage } from '../lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -24,7 +24,6 @@ import { scoreKanjiCardMatch } from '../utils/searchMatcher';
 import { renderExampleHighlight, RelatedHighlight, HighlightProvider, HighlightVietnamese } from '../utils/highlight';
 import { toRomaji } from 'wanakana';
 import AudioUpload from './AudioUpload';
-import CardShuffleDeck from './CardShuffleDeck';
 import { 
   getVerbTransitivity, 
   getBaseWordType, 
@@ -32,6 +31,7 @@ import {
   getTransitivityBadgeLabel 
 } from '../utils/verbTransitivity';
 import { ensureCompleteForms } from '../utils/verbConjugation';
+import { CelebrationBurst } from './CelebrationBurst';
 
 export function getWordTypeBadgeStyle(typeStr: string | undefined, defaultClasses: string) {
   if (!typeStr) return defaultClasses;
@@ -193,11 +193,33 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
   const deferredSearch = React.useDeferredValue(search);
   const [filterType, setFilterType] = usePersistentState('app_vocablist_filterType', 'all');
   const [audioFilter, setAudioFilter] = usePersistentState<'all' | 'has_audio' | 'no_audio'>('app_vocablist_audioFilter', 'all');
-  const [viewMode, setViewMode] = usePersistentState<'deck' | 'table'>('app_vocablist_viewMode', 'deck');
+  const [completenessFilter, setCompletenessFilter] = useState<'all' | 'incomplete' | 'complete'>('all');
+  const [onlyForgotten, setOnlyForgotten] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const [viewMode, setViewMode] = usePersistentState<'reader' | 'compact'>('app_vocablist_browseStyle', 'reader');
+  const [selectedReaderId, setSelectedReaderId] = useState<string | null>(null);
+  const [expandedMobileId, setExpandedMobileId] = useState<string | null>(null);
+  const [hideMeanings, setHideMeanings] = useState(false);
+  const [isAutoReading, setIsAutoReading] = useState(false);
   const [deckActiveIndex, setDeckActiveIndex] = usePersistentState<number>('app_vocablist_deckIndex', 0);
   const [shuffledOrderIds, setShuffledOrderIds] = useState<string[] | null>(null);
   const [currentPage, setCurrentPage] = usePersistentState('app_vocablist_currentPage', 1);
-  const itemsPerPage = 10;
+  const itemsPerPage = viewMode === 'compact' ? 30 : 24;
+  const readerItemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const autoReadTimerRef = useRef<number | null>(null);
+
+  React.useEffect(() => {
+    if (!showMoreMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setShowMoreMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [showMoreMenu]);
   const [isImporting, setIsImporting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTab, setEditTab] = useState<'basic' | 'forms' | 'examples'>('basic');
@@ -409,7 +431,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
   const [isFetchingOjad, setIsFetchingOjad] = useState(false);
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
   const [showBatchModal, setShowBatchModal] = useState(false);
-  const [batchScope, setBatchScope] = useState<'missing' | 'never_ai'>('missing');
+  const [batchScope, setBatchScope] = useState<'missing' | 'never_ai' | 'few_examples'>('missing');
   const [batchLimit, setBatchLimit] = useState<10 | 20 | 50 | 'all'>('all');
   const [isBatchRunning, setIsBatchRunning] = useState(false);
   const [isStoppingBatch, setIsStoppingBatch] = useState(false);
@@ -428,6 +450,31 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
   const stopBatchRef = useRef(false);
 
   const hasKanjiChar = (text: string) => /[\u4e00-\u9faf]/.test(text);
+  const isPureKana = (text: string) => /^[\u3040-\u309f\u30a0-\u30ffー\s]+$/.test(text.trim());
+
+  const getMissingFields = React.useCallback((card: KanjiCard): string[] => {
+    const word = (card.kanji || card.reading || '').trim();
+    if (!word) return [];
+
+    const missing: string[] = [];
+    if (!card.reading?.trim()) missing.push('reading');
+    if (!card.romaji?.trim()) missing.push('romaji');
+    if (!card.meaning?.trim()) missing.push('meaning');
+    if (!card.wordType?.trim()) missing.push('wordType');
+    if (hasKanjiChar(word) && !card.sinoVietnamese?.trim()) missing.push('sino');
+    if (hasKanjiChar(word) && !card.kanjiExplanation?.trim()) missing.push('explanation');
+
+    const validExamples = (card.examples || []).filter(
+      (ex) => Boolean(ex?.sentence?.trim()) && Boolean(ex?.translation?.trim())
+    );
+    if (validExamples.length === 0) missing.push('examples');
+
+    const wt = card.wordType || '';
+    const needsForms = wt.includes('Động từ') || wt === 'Danh từ' || wt === 'Tính từ i' || wt === 'Tính từ na';
+    if (needsForms && (!card.forms || card.forms.length === 0)) missing.push('forms');
+
+    return missing;
+  }, []);
 
   const isCardNeverAiFilled = React.useCallback((card: KanjiCard) => {
     const word = (card.kanji || card.reading || '').trim();
@@ -435,29 +482,8 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
   }, []);
 
   const isCardMissingAiData = React.useCallback((card: KanjiCard) => {
-    const word = (card.kanji || card.reading || '').trim();
-    if (!word || card.aiAutoFilledAt) return false;
-
-    const missingReading = !card.reading?.trim();
-    const missingMeaning = !card.meaning?.trim();
-    const missingWordType = !card.wordType?.trim();
-    const missingExplanation = !card.kanjiExplanation?.trim();
-    const missingSino = hasKanjiChar(word) && !card.sinoVietnamese?.trim();
-    const missingExamples = !card.examples || card.examples.length === 0;
-    const wt = card.wordType || '';
-    const needsForms = wt.includes('Động từ') || wt === 'Danh từ' || wt === 'Tính từ i' || wt === 'Tính từ na';
-    const missingForms = needsForms && (!card.forms || card.forms.length === 0);
-
-    return (
-      missingReading ||
-      missingMeaning ||
-      missingWordType ||
-      missingExplanation ||
-      missingSino ||
-      missingExamples ||
-      missingForms
-    );
-  }, []);
+    return getMissingFields(card).length > 0;
+  }, [getMissingFields]);
 
   const missingDataCards = React.useMemo(
     () => deck.filter(isCardMissingAiData),
@@ -468,6 +494,33 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
     () => deck.filter(isCardNeverAiFilled),
     [deck, isCardNeverAiFilled]
   );
+
+  const fewExamplesCards = React.useMemo(() => {
+    return deck.filter((card) => {
+      const word = (card.kanji || card.reading || '').trim();
+      if (!word) return false;
+      const validExamples = (card.examples || []).filter(
+        (ex) => Boolean(ex?.sentence?.trim()) && Boolean(ex?.translation?.trim())
+      );
+      return validExamples.length < 3;
+    });
+  }, [deck]);
+
+  const missingBreakdown = React.useMemo(() => {
+    let reading = 0, meaning = 0, wordType = 0, sino = 0, explanation = 0, examples = 0, forms = 0, romaji = 0;
+    for (const c of missingDataCards) {
+      const m = getMissingFields(c);
+      if (m.includes('reading')) reading++;
+      if (m.includes('romaji')) romaji++;
+      if (m.includes('meaning')) meaning++;
+      if (m.includes('wordType')) wordType++;
+      if (m.includes('sino')) sino++;
+      if (m.includes('explanation')) explanation++;
+      if (m.includes('examples')) examples++;
+      if (m.includes('forms')) forms++;
+    }
+    return { reading, romaji, meaning, wordType, sino, explanation, examples, forms };
+  }, [missingDataCards, getMissingFields]);
 
   const openBatchModal = () => {
     setBatchScope(missingDataCards.length > 0 ? 'missing' : 'never_ai');
@@ -610,50 +663,137 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
     });
 
     const existingExamples = card.examples || [];
-    const incomingExamples =
-      Array.isArray(data.examples) && data.examples.length > 0
-        ? data.examples.map((ex: any) => {
-            const prevMatch = existingExamples.find(
-              (ee) => ee.sentence && ex.sentence && ee.sentence.trim() === ex.sentence.trim()
-            );
+    let mergedExamples = [...existingExamples];
+    if (Array.isArray(data.examples) && data.examples.length > 0) {
+      const seenSentences = new Set(
+        existingExamples
+          .map((ee) => (ee.sentence || '').trim())
+          .filter(Boolean)
+      );
+      for (const ex of data.examples) {
+        const s = (ex?.sentence || '').trim();
+        if (!s) continue;
+        if (seenSentences.has(s)) {
+          // Fill missing furigana/reading/romaji/translation on matching existing example without wiping audio/notes
+          mergedExamples = mergedExamples.map((ee) => {
+            if ((ee.sentence || '').trim() !== s) return ee;
             return {
-              ...(prevMatch || {}),
-              ...ex,
-              id: prevMatch?.id || ex.id || crypto.randomUUID(),
-              ...(prevMatch?.audioUrl ? { audioUrl: prevMatch.audioUrl, hasAudio: true } : {}),
+              ...ee,
+              furigana: ee.furigana?.trim() ? ee.furigana : (ex.furigana || ee.furigana || ''),
+              reading: ee.reading?.trim() ? ee.reading : (ex.reading || ee.reading || ''),
+              romaji: ee.romaji?.trim() ? ee.romaji : (ex.romaji || ee.romaji || ''),
+              translation: ee.translation?.trim() ? ee.translation : (ex.translation || ee.translation || ''),
             };
-          })
-        : existingExamples;
+          });
+        } else {
+          seenSentences.add(s);
+          mergedExamples.push({
+            id: ex.id || crypto.randomUUID(),
+            ...ex,
+          });
+        }
+      }
+    }
+
+    const nextReading = card.reading?.trim() ? card.reading : (data.reading || (isPureKana(wordToQuery) ? wordToQuery : '') || card.reading || '');
+    const nextRomaji = card.romaji?.trim() ? card.romaji : (data.romaji || (nextReading ? toRomaji(nextReading) : '') || card.romaji || '');
+    const nextMeaning = card.meaning?.trim() ? card.meaning : (data.meaning ?? card.meaning ?? '');
+    const nextWordType = card.wordType?.trim() ? card.wordType : (data.wordType ?? card.wordType ?? '');
 
     const updates: Partial<KanjiCard> = {
-      reading: card.reading?.trim() ? card.reading : (data.reading ?? card.reading ?? ''),
-      romaji: card.romaji?.trim() ? card.romaji : (data.romaji ?? card.romaji ?? ''),
-      meaning: card.meaning?.trim() ? card.meaning : (data.meaning ?? card.meaning ?? ''),
+      reading: nextReading,
+      romaji: nextRomaji,
+      meaning: nextMeaning,
       sinoVietnamese: card.sinoVietnamese?.trim()
         ? card.sinoVietnamese
         : (data.sinoVietnamese ?? card.sinoVietnamese ?? ''),
       kanjiExplanation: card.kanjiExplanation?.trim()
         ? card.kanjiExplanation
         : (data.kanjiExplanation ?? card.kanjiExplanation ?? ''),
-      wordType: card.wordType?.trim() ? card.wordType : (data.wordType ?? card.wordType ?? ''),
+      wordType: nextWordType,
       forms: incomingForms,
-      examples: incomingExamples,
-      aiAutoFilledAt: Date.now()
+      examples: mergedExamples,
+      ...(nextReading || nextMeaning ? { aiAutoFilledAt: Date.now() } : {}),
     };
 
     await onUpdate(card.id, updates);
   };
 
+  // Zero-API local quick fix: fills kana reading, romaji, and deterministic conjugation forms immediately
+  const runQuickLocalFix = async () => {
+    if (!onUpdate || isBatchRunning) return;
+    let fixedCount = 0;
+    for (const card of deck) {
+      const word = (card.kanji || '').trim();
+      if (!word) continue;
+
+      const updates: Partial<KanjiCard> = {};
+      let changed = false;
+
+      const nextReading = card.reading?.trim() || (isPureKana(word) ? word : '');
+      if (!card.reading?.trim() && nextReading) {
+        updates.reading = nextReading;
+        changed = true;
+      }
+
+      if (!card.romaji?.trim() && nextReading) {
+        updates.romaji = toRomaji(nextReading);
+        changed = true;
+      }
+
+      const wt = card.wordType || '';
+      const needsForms = wt.includes('Động từ') || wt === 'Danh từ' || wt === 'Tính từ i' || wt === 'Tính từ na';
+      if (needsForms && (!card.forms || card.forms.length === 0)) {
+        const genForms = ensureCompleteForms({
+          word,
+          reading: nextReading,
+          romaji: updates.romaji || card.romaji || '',
+          meaning: card.meaning || '',
+          wordType: wt,
+          forms: card.forms || [],
+        });
+        if (genForms.length > 0) {
+          updates.forms = genForms.map((f) => ({
+            ...f,
+            id: f.id || crypto.randomUUID(),
+          }));
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        try {
+          await onUpdate(card.id, updates);
+          fixedCount++;
+        } catch {
+          // continue cleanly
+        }
+      }
+    }
+
+    if (fixedCount > 0) {
+      notify.success(`Đã bổ sung nhanh ${fixedCount} từ cục bộ (không tốn lượt AI)!`);
+    } else {
+      notify.info('Không còn mục nào có thể điền cục bộ — bạn hãy chạy AI tự động điền bên dưới.');
+    }
+  };
+
+  const getActiveBatchEligible = () => {
+    if (batchScope === 'missing') return missingDataCards;
+    if (batchScope === 'few_examples') return fewExamplesCards;
+    return neverAiFilledCards;
+  };
+
   const runBatchAutoFillAI = async () => {
     if (!onUpdate || isBatchRunning) return;
-    const allEligible = (batchScope === 'missing' ? missingDataCards : neverAiFilledCards);
+    const allEligible = getActiveBatchEligible();
     const queue = batchLimit === 'all' ? allEligible.slice() : allEligible.slice(0, batchLimit);
     if (queue.length === 0) {
-      notify.info('Tất cả từ vựng phù hợp đều đã được điền dữ liệu AI.');
+      notify.info('Tất cả từ vựng phù hợp đều đã hoàn thiện đầy đủ.');
       return;
     }
 
-    const CHUNK_SIZE = 5; // 5 từ trong 1 lượt gọi API giúp tăng gấp ~5 lần số từ mỗi ngày
+    const CHUNK_SIZE = 4; // 4 từ/lượt: cân bằng tốc độ, tránh cắt JSON & tiết kiệm hạn mức
     stopBatchRef.current = false;
     setIsStoppingBatch(false);
     setIsBatchRunning(true);
@@ -723,7 +863,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
           const isQuota = err?.status === 429 || err?.code === 'QUOTA_EXHAUSTED';
           const isAuth = err?.status === 403 || err?.status === 401 || err?.code === 'API_KEY_ERROR';
 
-          if (isQuota && err?.quotaType === 'minute' && minuteWaitsUsed < 3) {
+          if (isQuota && err?.quotaType === 'minute' && minuteWaitsUsed < 6) {
             minuteWaitsUsed++;
             const waitSec = Math.min(Math.max(Number(err?.retryAfterSeconds) || 60, 15), 75);
             for (let secLeft = waitSec; secLeft > 0; secLeft--) {
@@ -784,9 +924,38 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
             break;
           }
 
-          // Fallback: if batch parse failed transiently, mark this chunk skipped and continue
-          failed += validEntries.length;
-          processedCount += validEntries.length;
+          // Fallback: retry each word individually instead of skipping the entire chunk
+          for (const { card, word } of validEntries) {
+            if (stopBatchRef.current) break;
+            try {
+              const singleData = await fetchVocabFromAI(word);
+              if (singleData?._modelUsed) activeModel = singleData._modelUsed;
+              await applyAiResultToCard(card, word, singleData);
+              succeeded++;
+              consecutiveErrors = 0;
+            } catch (singleErr: any) {
+              const sQuota = singleErr?.status === 429 || singleErr?.code === 'QUOTA_EXHAUSTED';
+              if (sQuota) {
+                stoppedByQuota = true;
+                fatalErrorMsg = singleErr?.message || 'Đã hết hạn mức gọi AI (429).';
+                break;
+              }
+              failed++;
+            }
+            processedCount++;
+            setBatchProgress({
+              total: queue.length,
+              current: processedCount,
+              succeeded,
+              failed,
+              currentWord: word,
+              finished: false,
+              stoppedByQuota: false,
+              activeModel,
+              waitingSeconds: undefined,
+              errorMessage: undefined
+            });
+          }
           chunkDone = true;
         }
       }
@@ -1189,7 +1358,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
       }
     }
 
-    // 1. Filter by category/wordType and audio status
+    // 1. Filter by category/wordType, audio status, completeness, and forgotten flag
     const baseList = uniqueDeck.filter(c => {
       const matchesFilter = filterType === 'all' 
         || c.wordType === filterType 
@@ -1197,7 +1366,11 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
       let matchesAudio = true;
       if (audioFilter === 'has_audio') matchesAudio = !!c.audioUrl;
       else if (audioFilter === 'no_audio') matchesAudio = !c.audioUrl;
-      return matchesFilter && matchesAudio;
+      let matchesCompleteness = true;
+      if (completenessFilter === 'incomplete') matchesCompleteness = isCardMissingAiData(c);
+      else if (completenessFilter === 'complete') matchesCompleteness = !isCardMissingAiData(c);
+      const matchesForgotten = !onlyForgotten || Boolean(c.isForgotten);
+      return matchesFilter && matchesAudio && matchesCompleteness && matchesForgotten;
     });
 
     if (!q) {
@@ -1217,7 +1390,12 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
     scoredList.sort((a, b) => b.score - a.score);
 
     return scoredList.map(item => item.card);
-  }, [deck, deferredSearch, filterType, audioFilter]);
+  }, [deck, deferredSearch, filterType, audioFilter, completenessFilter, onlyForgotten, isCardMissingAiData]);
+
+  const forgottenCount = React.useMemo(() => deck.filter(c => Boolean(c.isForgotten)).length, [deck]);
+  const hasAudioCount = React.useMemo(() => deck.filter(c => Boolean(c.audioUrl)).length, [deck]);
+  const completeCount = Math.max(0, deck.length - missingDataCards.length);
+  const completionPct = deck.length > 0 ? Math.round((completeCount / deck.length) * 100) : 100;
 
   const orderedFilteredDeck = React.useMemo(() => {
     if (!shuffledOrderIds || shuffledOrderIds.length === 0) return filteredDeck;
@@ -1278,12 +1456,114 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
     }
   }, [itemsPerPage, safeCurrentPage]);
 
-  const hasActiveFilter = Boolean(search?.trim() || filterType !== 'all' || audioFilter !== 'all');
+  const activeReaderIndex = React.useMemo(() => {
+    if (orderedFilteredDeck.length === 0) return -1;
+    if (selectedReaderId) {
+      const idx = orderedFilteredDeck.findIndex(c => c.id === selectedReaderId);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  }, [orderedFilteredDeck, selectedReaderId]);
+
+  const activeReaderCard = activeReaderIndex >= 0 ? orderedFilteredDeck[activeReaderIndex] : null;
+
+  // Keep selectedReaderId synced when filter results change
+  React.useEffect(() => {
+    if (orderedFilteredDeck.length === 0) {
+      setSelectedReaderId(null);
+      return;
+    }
+    if (!selectedReaderId || !orderedFilteredDeck.some(c => c.id === selectedReaderId)) {
+      setSelectedReaderId(orderedFilteredDeck[0].id);
+    }
+  }, [orderedFilteredDeck, selectedReaderId]);
+
+  // Smooth keyboard browsing (Up/Down arrow keys) in Đọc liền mode
+  React.useEffect(() => {
+    if (viewMode !== 'reader' || viewingCard || editingId || showBatchModal || orderedFilteredDeck.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const nextIdx = Math.min(orderedFilteredDeck.length - 1, activeReaderIndex + 1);
+        const nextCard = orderedFilteredDeck[nextIdx];
+        if (nextCard) {
+          setSelectedReaderId(nextCard.id);
+          readerItemRefs.current[nextCard.id]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prevIdx = Math.max(0, activeReaderIndex - 1);
+        const prevCard = orderedFilteredDeck[prevIdx];
+        if (prevCard) {
+          setSelectedReaderId(prevCard.id);
+          readerItemRefs.current[prevCard.id]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [viewMode, viewingCard, editingId, showBatchModal, orderedFilteredDeck, activeReaderIndex]);
+
+  // Hands-free auto-read tour (steps gently through words & plays MP3 when available)
+  React.useEffect(() => {
+    if (autoReadTimerRef.current) {
+      window.clearTimeout(autoReadTimerRef.current);
+      autoReadTimerRef.current = null;
+    }
+    if (!isAutoReading || orderedFilteredDeck.length === 0 || viewingCard || editingId || showBatchModal) {
+      return;
+    }
+    let cancelled = false;
+    const currentCard = activeReaderCard || orderedFilteredDeck[0];
+    const currentIdx = activeReaderIndex >= 0 ? activeReaderIndex : 0;
+
+    const runStep = async () => {
+      if (currentCard?.audioUrl) {
+        setActiveAudioText((currentCard.kanji || currentCard.reading || '').trim());
+        try {
+          await playAudioUrl(currentCard.audioUrl, currentCard.kanji || currentCard.reading);
+        } catch {
+          // silently continue tour
+        } finally {
+          if (!cancelled) setActiveAudioText(null);
+        }
+      }
+      if (cancelled) return;
+      autoReadTimerRef.current = window.setTimeout(() => {
+        if (cancelled) return;
+        const nextIdx = (currentIdx + 1) % orderedFilteredDeck.length;
+        const nextCard = orderedFilteredDeck[nextIdx];
+        if (nextCard) {
+          setSelectedReaderId(nextCard.id);
+          setExpandedMobileId(nextCard.id);
+          readerItemRefs.current[nextCard.id]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+      }, currentCard?.audioUrl ? 1800 : 2400);
+    };
+
+    runStep();
+    return () => {
+      cancelled = true;
+      if (autoReadTimerRef.current) {
+        window.clearTimeout(autoReadTimerRef.current);
+        autoReadTimerRef.current = null;
+      }
+    };
+  }, [isAutoReading, activeReaderCard?.id, orderedFilteredDeck.length, viewingCard, editingId, showBatchModal]);
+
+  const activeAdvancedFilterCount = (filterType !== 'all' ? 1 : 0) + (audioFilter !== 'all' ? 1 : 0) + (completenessFilter !== 'all' ? 1 : 0);
+  const hasActiveFilter = Boolean(search?.trim() || activeAdvancedFilterCount > 0 || onlyForgotten);
 
   const handleClearAllFilters = () => {
     setSearch('');
     setFilterType('all');
     setAudioFilter('all');
+    setCompletenessFilter('all');
+    setOnlyForgotten(false);
     setCurrentPage(1);
     setDeckActiveIndex(0);
   };
@@ -1356,110 +1636,155 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
   };
 
   return (
-    <div className="max-w-6xl mx-auto py-3 sm:py-5 px-2 sm:px-4 w-full overflow-x-clip">
-      <div className="mb-4 sm:mb-5 flex flex-col gap-3">
-        {/* Row 1: Title + Count & Action Buttons */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-baseline gap-3 flex-wrap">
-            <h2 className="text-2xl sm:text-3xl font-serif text-theme-primary font-bold tracking-tight whitespace-nowrap">
-              Kho Từ Vựng
-            </h2>
-            <span className="text-theme-primary opacity-65 text-xs font-medium tracking-wide tabular-nums">
-              {hasActiveFilter ? `Hiển thị ${orderedFilteredDeck.length} / ${deck.length} từ` : `Tổng cộng ${deck.length} từ`}
-            </span>
+    <div className="max-w-6xl mx-auto py-4 sm:py-6 px-3 sm:px-5 w-full overflow-x-clip">
+      {/* Calm, airy header */}
+      <div className="mb-5 sm:mb-6 flex flex-col gap-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-baseline gap-3 flex-wrap">
+              <h2 className="text-2xl sm:text-3xl font-serif text-theme-primary font-bold tracking-tight whitespace-nowrap">
+                Kho Từ Vựng
+              </h2>
+              <span className="text-xs text-theme-muted tabular-nums">
+                {hasActiveFilter
+                  ? `${orderedFilteredDeck.length} / ${deck.length} từ`
+                  : `${deck.length} từ`}
+                {deck.length > 0 && (
+                  <>
+                    <span aria-hidden="true" className="mx-1.5 opacity-45">·</span>
+                    <span>Đủ {completionPct}%</span>
+                  </>
+                )}
+              </span>
+            </div>
+
+            {/* Quiet hairline completion bar (only actionable when words still need info) */}
+            {deck.length > 0 && missingDataCards.length > 0 && onUpdate && (
+              <div className="flex items-center gap-2.5 max-w-sm">
+                <div className="flex-1 h-1 bg-theme-subtle/80 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-theme-accent/75 rounded-full transition-all duration-300"
+                    style={{ width: `${completionPct}%` }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={openBatchModal}
+                  disabled={isBatchRunning}
+                  className="text-[11px] font-semibold text-theme-accent hover:underline whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
+                >
+                  Bổ sung {missingDataCards.length} từ →
+                </button>
+              </div>
+            )}
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* View Mode Segmented Switcher */}
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-theme-base-alt border border-theme-subtle">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {/* Effortless 2-mode switcher (Zero card flipping!) */}
+            <div className="inline-flex items-center gap-0.5 p-1 rounded-full bg-theme-base-alt border border-theme-subtle/80">
               <button
                 type="button"
-                onClick={() => setViewMode('deck')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  viewMode === 'deck'
-                    ? 'bg-theme-panel text-theme-accent shadow-xs'
+                onClick={() => { setViewMode('reader'); setCurrentPage(1); }}
+                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  viewMode === 'reader'
+                    ? 'bg-theme-panel text-theme-primary font-semibold shadow-xs'
                     : 'text-theme-muted hover:text-theme-primary'
                 }`}
-                title="Hiển thị kiểu Bộ thẻ xào (Card Shuffle Deck)"
+                title="Đọc liền mạch kiểu từ điển — không cần lật thẻ"
               >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Bộ thẻ xào</span>
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Đọc liền</span>
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode('table')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  viewMode === 'table'
-                    ? 'bg-theme-panel text-theme-accent shadow-xs'
+                onClick={() => { setViewMode('compact'); setCurrentPage(1); }}
+                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  viewMode === 'compact'
+                    ? 'bg-theme-panel text-theme-primary font-semibold shadow-xs'
                     : 'text-theme-muted hover:text-theme-primary'
                 }`}
-                title="Hiển thị dạng bảng danh sách"
+                title="Tra cứu nhanh cả trang từ vựng"
               >
                 <LayoutList className="w-3.5 h-3.5" />
-                <span>Bảng</span>
+                <span>Tra nhanh</span>
               </button>
             </div>
 
-            {hasActiveFilter && (
-              <button
-                type="button"
-                onClick={handleClearAllFilters}
-                className="text-xs font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border border-amber-500/30 cursor-pointer shadow-xs whitespace-nowrap shrink-0"
-                title="Bấm để hiển thị lại toàn bộ từ vựng"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>Xem tất cả ({deck.length} từ)</span>
-              </button>
-            )}
-            <button
-              onClick={handleExport}
-              className="text-xs font-medium text-theme-primary/70 hover:text-theme-accent bg-theme-panel hover:bg-theme-hover px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border border-theme-subtle hover:border-theme-accent/30 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5" /> Xuất Excel
-            </button>
-            {onUpdate && deck.length > 0 && (
-              <button
-                type="button"
-                onClick={openBatchModal}
-                disabled={isBatchRunning}
-                className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border shadow-xs cursor-pointer ${
-                  missingDataCards.length > 0 || neverAiFilledCards.length > 0
-                    ? 'bg-theme-accent/10 text-theme-accent border-theme-accent/30 hover:bg-theme-accent hover:text-theme-inverted'
-                    : 'bg-theme-panel text-theme-primary/70 border-theme-subtle hover:border-theme-accent/30 hover:text-theme-accent'
-                }`}
-                title="Chạy AI tự động điền hàng loạt cho các từ chưa có dữ liệu hoặc chưa từng chạy AI"
-              >
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {missingDataCards.length > 0
-                    ? `AI điền hàng loạt (${missingDataCards.length})`
-                    : neverAiFilledCards.length > 0
-                      ? `AI điền hàng loạt (${neverAiFilledCards.length})`
-                      : 'AI điền hàng loạt (Đã đủ)'}
-                </span>
-              </button>
-            )}
             {onOpenAdd && (
               <button
                 id="vocablist-btn-add"
                 type="button"
                 onClick={onOpenAdd}
-                className="text-xs font-bold bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[40px] text-xs font-semibold bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover px-4 py-2 rounded-full transition-all active:scale-[0.97] flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
                 title="Thêm thẻ từ vựng mới"
               >
                 <PlusCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>Thêm thẻ</span>
+                <span>Thêm từ</span>
               </button>
             )}
-            {isAdmin && (
+
+            {/* Overflow tools menu (keeps utility actions calm & tidy) */}
+            <div className="relative" ref={moreMenuRef}>
               <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isImporting}
-                className="text-xs font-medium text-theme-primary/70 hover:text-theme-accent bg-theme-panel hover:bg-theme-hover px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 border border-theme-subtle hover:border-theme-accent/30 shadow-xs cursor-pointer"
+                type="button"
+                onClick={() => setShowMoreMenu(prev => !prev)}
+                className="min-h-[40px] min-w-[40px] p-2 rounded-full bg-theme-panel border border-theme-subtle hover:border-theme-accent/40 text-theme-muted hover:text-theme-primary transition-colors flex items-center justify-center cursor-pointer"
+                title="Công cụ khác"
+                aria-label="Công cụ khác"
+                aria-expanded={showMoreMenu}
               >
-                <Upload className="w-3.5 h-3.5" /> {isImporting ? 'Đang Import...' : 'Nhập Excel'}
+                <MoreHorizontal className="w-4 h-4" />
               </button>
-            )}
+
+              {showMoreMenu && (
+                <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-theme-panel border border-theme-subtle shadow-lg py-1.5 z-30 animate-in fade-in zoom-in-95">
+                  {onUpdate && deck.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        openBatchModal();
+                      }}
+                      disabled={isBatchRunning}
+                      className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-theme-primary hover:bg-theme-hover flex items-center gap-2.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Sparkles className="w-4 h-4 text-theme-accent shrink-0" />
+                      <span className="flex-1 truncate">
+                        {missingDataCards.length > 0
+                          ? `AI bổ sung (${missingDataCards.length} từ)`
+                          : 'AI hoàn thiện kho từ'}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      handleExport();
+                    }}
+                    className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-theme-primary hover:bg-theme-hover flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4 text-theme-muted shrink-0" />
+                    <span>Xuất file Excel</span>
+                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        fileInputRef.current?.click();
+                      }}
+                      disabled={isImporting}
+                      className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-theme-primary hover:bg-theme-hover flex items-center gap-2.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Upload className="w-4 h-4 text-theme-muted shrink-0" />
+                      <span>{isImporting ? 'Đang nhập...' : 'Nhập file Excel'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
             <input
               type="file"
               accept=".xlsx, .xls"
@@ -1470,339 +1795,832 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
           </div>
         </div>
 
-        {/* Row 2: Full-width Search & Filters */}
-        <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center w-full">
+        {/* Light search bar + collapsible filter toggle */}
+        <div className="flex items-center gap-2 w-full">
           <div className="relative flex-1 min-w-0">
-            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-              <Search className="h-4 w-4 text-theme-accent opacity-55" />
+            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+              <Search className="h-4 w-4 text-theme-muted" />
             </div>
             <input
               type="text"
-              placeholder="Tìm kiếm tiếng Việt (có/không dấu), Hán Việt, Kanji..."
+              placeholder="Tìm nghĩa tiếng Việt, Hán Việt, Kanji, cách đọc..."
               value={search}
               onChange={e => { setSearch(e.target.value); setCurrentPage(1); }}
-              className="pl-10 pr-9 py-2.5 bg-theme-panel border border-theme-subtle text-theme-primary w-full focus:outline-none focus:ring-2 focus:ring-theme-accent/50 focus:border-theme-accent transition-all rounded-xl placeholder:text-theme-primary/40 text-sm shadow-sm hover:border-theme-accent/50"
+              className="pl-11 pr-9 py-2.5 bg-theme-panel border border-theme-subtle/90 text-theme-primary w-full focus:outline-none focus:ring-2 focus:ring-theme-accent/30 focus:border-theme-accent/60 transition-all rounded-full placeholder:text-theme-muted/75 text-sm"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => { setSearch(''); setCurrentPage(1); }}
-                className="absolute inset-y-0 right-0 pr-3 flex items-center text-theme-primary/40 hover:text-theme-primary cursor-pointer"
+                className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-theme-muted hover:text-theme-primary cursor-pointer"
                 title="Xóa tìm kiếm"
+                aria-label="Xóa tìm kiếm"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
           </div>
-          <div className="grid grid-cols-2 sm:flex gap-2.5 shrink-0">
-            <select
-              value={audioFilter}
-              onChange={(e) => { setAudioFilter(e.target.value as any); setCurrentPage(1); }}
-              className="px-3.5 py-2.5 bg-theme-panel border border-theme-subtle text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-accent/50 focus:border-theme-accent transition-all rounded-xl text-sm w-full sm:w-auto sm:min-w-[155px] shadow-sm cursor-pointer hover:border-theme-accent/50"
-            >
-              <option value="all">Tất cả trạng thái MP3</option>
-              <option value="has_audio">Đã có MP3</option>
-              <option value="no_audio">Chưa có MP3</option>
-            </select>
+
+          <button
+            type="button"
+            onClick={() => setShowAdvancedFilters(prev => !prev)}
+            className={`min-h-[42px] px-3.5 sm:px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              showAdvancedFilters || activeAdvancedFilterCount > 0
+                ? 'bg-theme-accent/10 border-theme-accent/35 text-theme-accent font-semibold'
+                : 'bg-theme-panel border-theme-subtle text-theme-muted hover:text-theme-primary hover:border-theme-accent/40'
+            }`}
+            title="Bộ lọc nâng cao"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Lọc</span>
+            {activeAdvancedFilterCount > 0 && (
+              <span className="font-mono tabular-nums">({activeAdvancedFilterCount})</span>
+            )}
+          </button>
+        </div>
+
+        {/* Collapsible Advanced Filters (hidden until needed so page feels breezy) */}
+        {showAdvancedFilters && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5 animate-in fade-in slide-in-from-bottom-2">
             <select
               value={filterType}
               onChange={(e) => { setFilterType(e.target.value); setCurrentPage(1); }}
-              className="px-3.5 py-2.5 bg-theme-panel border border-theme-subtle text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-accent/50 focus:border-theme-accent transition-all rounded-xl text-sm w-full sm:w-auto sm:min-w-[155px] shadow-sm cursor-pointer hover:border-theme-accent/50"
+              className="px-3.5 py-2.5 bg-theme-panel border border-theme-subtle text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-accent/30 focus:border-theme-accent rounded-xl text-sm cursor-pointer"
+              aria-label="Lọc theo loại từ"
             >
               <option value="all">Tất cả loại từ</option>
               {uniqueWordTypes.map((type, idx) => (
                 <option key={idx} value={type}>{type}</option>
               ))}
             </select>
+            <select
+              value={audioFilter}
+              onChange={(e) => { setAudioFilter(e.target.value as any); setCurrentPage(1); }}
+              className="px-3.5 py-2.5 bg-theme-panel border border-theme-subtle text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-accent/30 focus:border-theme-accent rounded-xl text-sm cursor-pointer"
+              aria-label="Lọc theo âm thanh"
+            >
+              <option value="all">Mọi trạng thái âm thanh</option>
+              <option value="has_audio">Đã có MP3 ({hasAudioCount})</option>
+              <option value="no_audio">Chưa có MP3 ({Math.max(0, deck.length - hasAudioCount)})</option>
+            </select>
+            <select
+              value={completenessFilter}
+              onChange={(e) => { setCompletenessFilter(e.target.value as any); setCurrentPage(1); }}
+              className="px-3.5 py-2.5 bg-theme-panel border border-theme-subtle text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-accent/30 focus:border-theme-accent rounded-xl text-sm cursor-pointer"
+              aria-label="Lọc độ hoàn thiện dữ liệu"
+            >
+              <option value="all">Mọi độ hoàn thiện</option>
+              <option value="incomplete">Còn thiếu dữ liệu ({missingDataCards.length})</option>
+              <option value="complete">Đã đủ thông tin ({completeCount})</option>
+            </select>
           </div>
-        </div>
+        )}
+
+        {/* Friendly 1-tap quick filter strip */}
+        {deck.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyForgotten(false);
+                setAudioFilter('all');
+                setCompletenessFilter('all');
+                setCurrentPage(1);
+              }}
+              className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                !onlyForgotten && audioFilter === 'all' && completenessFilter === 'all'
+                  ? 'bg-theme-primary text-theme-base font-semibold'
+                  : 'text-theme-muted hover:text-theme-primary hover:bg-theme-hover'
+              }`}
+            >
+              Tất cả <span className="tabular-nums opacity-75 ml-1">{deck.length}</span>
+            </button>
+
+            {forgottenCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlyForgotten(prev => !prev);
+                  setCurrentPage(1);
+                }}
+                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  onlyForgotten
+                    ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300 font-semibold'
+                    : 'text-theme-muted hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/10'
+                }`}
+              >
+                <Flame className="w-3.5 h-3.5" />
+                <span>Hay quên</span>
+                <span className="tabular-nums opacity-75">{forgottenCount}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setAudioFilter(prev => prev === 'has_audio' ? 'all' : 'has_audio');
+                setCurrentPage(1);
+              }}
+              className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                audioFilter === 'has_audio'
+                  ? 'bg-theme-accent/12 text-theme-accent font-semibold'
+                  : 'text-theme-muted hover:text-theme-primary hover:bg-theme-hover'
+              }`}
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>Có MP3</span>
+              <span className="tabular-nums opacity-75">{hasAudioCount}</span>
+            </button>
+
+            {missingDataCards.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCompletenessFilter(prev => prev === 'incomplete' ? 'all' : 'incomplete');
+                  setCurrentPage(1);
+                }}
+                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  completenessFilter === 'incomplete'
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold'
+                    : 'text-theme-muted hover:text-amber-700 dark:hover:text-amber-300 hover:bg-amber-500/10'
+                }`}
+              >
+                <span>Cần bổ sung</span>
+                <span className="tabular-nums opacity-75">{missingDataCards.length}</span>
+              </button>
+            )}
+
+            {/* Effortless study helpers right in the quick bar */}
+            <div className="flex items-center gap-1 ml-auto pl-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setHideMeanings(prev => !prev)}
+                className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  hideMeanings
+                    ? 'bg-theme-accent/12 text-theme-accent font-semibold'
+                    : 'text-theme-muted hover:text-theme-primary hover:bg-theme-hover'
+                }`}
+                title="Làm mờ nghĩa tiếng Việt — rê chuột hoặc chạm nhẹ để xem"
+              >
+                {hideMeanings ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                <span>{hideMeanings ? 'Hiện nghĩa' : 'Ẩn nghĩa'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsAutoReading(prev => !prev)}
+                disabled={orderedFilteredDeck.length === 0}
+                className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-40 ${
+                  isAutoReading
+                    ? 'bg-theme-accent text-theme-inverted font-semibold'
+                    : 'text-theme-muted hover:text-theme-primary hover:bg-theme-hover'
+                }`}
+                title="Tự động đi qua từng từ và phát âm rảnh tay"
+              >
+                {isAutoReading ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">{isAutoReading ? 'Dừng nghe' : 'Nghe tự động'}</span>
+              </button>
+
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={handleClearAllFilters}
+                  className="min-h-[34px] px-2.5 py-1 rounded-full text-xs font-medium text-theme-muted hover:text-theme-accent inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <X className="w-3 h-3" />
+                  <span className="hidden sm:inline">Xóa lọc</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
-      
+
       {deck.length === 0 ? (
-        <div className="bg-theme-panel border border-theme-subtle p-16 text-center shadow-sm rounded-2xl">
-          <div className="w-20 h-20 bg-theme-accent/10 border-theme-accent/20 flex items-center justify-center mx-auto mb-6 rounded-full">
-            <Search className="w-8 h-8 text-theme-accent opacity-50" />
+        <div className="bg-theme-panel border border-theme-subtle p-14 text-center rounded-3xl">
+          <div className="w-16 h-16 bg-theme-accent/10 flex items-center justify-center mx-auto mb-5 rounded-full">
+            <Search className="w-7 h-7 text-theme-accent opacity-60" />
           </div>
-          <p className="text-xl font-bold text-theme-primary mb-2">Chưa có từ vựng nào trong kho</p>
-          <p className="text-theme-primary opacity-50 max-w-md mx-auto text-sm leading-relaxed tracking-wide">
-            Đang tải dữ liệu từ Cloud hoặc kho từ chưa có từ nào. Bạn có thể thêm từ vựng mới hoặc nhập file Excel.
+          <p className="text-lg font-serif font-bold text-theme-primary mb-2">Kho từ vựng đang trống</p>
+          <p className="text-theme-muted max-w-sm mx-auto text-sm leading-relaxed">
+            Thêm từ đầu tiên của bạn để bắt đầu tạo sổ tay tiếng Nhật riêng.
           </p>
           {onOpenAdd && (
             <button
               type="button"
               onClick={onOpenAdd}
-              className="mt-5 px-4 py-2.5 rounded-xl bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+              className="mt-6 min-h-[42px] px-5 py-2.5 rounded-full bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
             >
               <PlusCircle className="w-4 h-4" />
-              <span>Thêm thẻ mới</span>
+              <span>Thêm từ đầu tiên</span>
             </button>
           )}
         </div>
       ) : orderedFilteredDeck.length === 0 ? (
-        <div className="bg-theme-panel border border-theme-subtle p-12 text-center shadow-sm rounded-2xl">
-          <div className="w-16 h-16 bg-amber-500/10 border-amber-500/20 flex items-center justify-center mx-auto mb-4 rounded-full text-amber-600 dark:text-amber-400">
-            <Search className="w-7 h-7" />
-          </div>
-          <p className="text-lg font-bold text-theme-primary mb-1">Không tìm thấy từ vựng nào khớp với bộ lọc</p>
-          <p className="text-theme-primary/60 max-w-md mx-auto text-xs leading-relaxed mb-4">
-            Kho hiện có <strong className="text-theme-accent font-bold">{deck.length} từ vựng</strong>. Các bộ lọc đang bật có thể làm ẩn kết quả.
+        <div className="bg-theme-panel border border-theme-subtle p-12 text-center rounded-3xl">
+          <p className="text-lg font-serif font-bold text-theme-primary mb-1.5">Không tìm thấy từ nào khớp</p>
+          <p className="text-theme-muted max-w-sm mx-auto text-sm leading-relaxed mb-5">
+            Trong kho hiện có <strong className="text-theme-primary">{deck.length} từ</strong>. Thử xóa bộ lọc để xem lại toàn bộ.
           </p>
           <button
             type="button"
             onClick={handleClearAllFilters}
-            className="px-5 py-2.5 bg-theme-accent text-theme-inverted font-bold text-xs uppercase tracking-wider rounded-xl hover:bg-theme-accent-hover transition-all cursor-pointer shadow-md inline-flex items-center gap-2"
+            className="min-h-[42px] px-5 py-2 bg-theme-accent text-theme-inverted font-semibold text-xs rounded-full hover:bg-theme-accent-hover transition-colors cursor-pointer inline-flex items-center gap-1.5"
           >
-            <Sparkles className="w-4 h-4" />
-            <span>Xóa bộ lọc & Xem tất cả {deck.length} từ</span>
+            <X className="w-3.5 h-3.5" />
+            <span>Xem tất cả {deck.length} từ</span>
           </button>
         </div>
-      ) : viewMode === 'deck' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-          {/* Interactive Card Shuffle Deck Stage */}
-          <div className="lg:col-span-7 flex flex-col items-center">
-            <CardShuffleDeck
-              cards={orderedFilteredDeck}
-              allDeck={deck}
-              activeIndex={safeDeckActiveIndex}
-              onChangeIndex={handleSelectDeckIndex}
-              onShuffleOrder={handleShuffleDeck}
-              isShuffled={Boolean(shuffledOrderIds)}
-              onResetOrder={handleResetDeckOrder}
-              onViewCard={(c) => setViewingCard(c)}
-              onEditCard={startEdit}
-              onDeleteCard={async (c) => {
-                const ok = await confirmAction({
-                  title: 'Xóa thẻ từ vựng?',
-                  message: `Bạn có chắc chắn muốn xóa từ "${c.kanji || c.reading}" khỏi kho từ vựng không?`,
-                  confirmText: 'Xóa thẻ',
-                  danger: true,
-                });
-                if (ok && onRemove) {
-                  onRemove(c.id);
-                  notify.success('Đã xóa thẻ từ vựng.');
-                }
-              }}
-              onPlayAudio={playAudio}
-              activeAudioText={activeAudioText}
-              onCopyWord={handleCopySentence}
-              copiedKey={copiedSentenceKey}
-              onStartSentenceReview={onStartSentenceReview}
-              isAdmin={isAdmin}
-              isModalOpen={Boolean(viewingCard || editingId || showBatchModal)}
-            />
-          </div>
+      ) : viewMode === 'reader' ? (
+        <>
+          {/* DESKTOP: Effortless Split Master-Detail Dictionary Reader (zero flipping, zero modal hopping) */}
+          <div className="hidden lg:grid lg:grid-cols-12 gap-7 items-start">
+            {/* Left Word Stream */}
+            <aside className="lg:col-span-4 bg-theme-panel border border-theme-subtle/85 rounded-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-215px)] sticky top-4">
+              <div className="px-4 py-3 border-b border-theme-subtle/70 flex items-center justify-between gap-2 shrink-0">
+                <span className="text-xs font-medium text-theme-muted">
+                  Chọn từ hoặc bấm ↑ ↓
+                </span>
+                <span className="text-xs font-mono tabular-nums text-theme-muted">
+                  {activeReaderIndex + 1} / {orderedFilteredDeck.length}
+                </span>
+              </div>
 
-          {/* Companion Word Index (Quick-Jump within Deck) */}
-          <aside className="lg:col-span-5 bg-theme-panel border border-theme-subtle rounded-2xl overflow-hidden shadow-sm">
-            <div className="px-4 py-3.5 border-b border-theme-subtle flex items-center justify-between gap-2 bg-theme-base-alt/40">
-              <h3 className="text-sm font-semibold text-theme-primary">
-                Thứ tự trong bộ thẻ
-              </h3>
-              <span className="text-xs font-mono tabular-nums text-theme-muted">
-                {(safeCurrentPage - 1) * itemsPerPage + 1}–{Math.min(safeCurrentPage * itemsPerPage, orderedFilteredDeck.length)} / {orderedFilteredDeck.length}
-              </span>
-            </div>
-
-            <div className="divide-y divide-theme-subtle/70">
-              {orderedFilteredDeck
-                .slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage)
-                .map((card, localIdx) => {
-                  const absoluteIdx = (safeCurrentPage - 1) * itemsPerPage + localIdx;
-                  const isActive = absoluteIdx === safeDeckActiveIndex;
+              <div className="divide-y divide-theme-subtle/55 overflow-y-auto custom-scrollbar flex-1">
+                {orderedFilteredDeck.map((card) => {
+                  const isSelected = activeReaderCard?.id === card.id;
+                  const isIncomplete = isCardMissingAiData(card);
                   return (
-                    <div
-                      key={`idx-${card.id}`}
-                      onClick={() => handleSelectDeckIndex(absoluteIdx)}
-                      className={`px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                        isActive
-                          ? 'bg-theme-accent/12 text-theme-primary'
-                          : 'hover:bg-theme-hover/60 text-theme-primary'
+                    <button
+                      key={`reader-item-${card.id}`}
+                      ref={(el) => { readerItemRefs.current[card.id] = el; }}
+                      type="button"
+                      onClick={() => setSelectedReaderId(card.id)}
+                      className={`group/item w-full text-left px-4 py-3 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-theme-accent/10 text-theme-primary'
+                          : 'hover:bg-theme-hover/55 text-theme-primary'
                       }`}
                     >
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <span
-                          className={`text-xs font-mono tabular-nums w-6 shrink-0 ${
-                            isActive ? 'text-theme-accent font-bold' : 'text-theme-muted'
-                          }`}
-                        >
-                          {String(absoluteIdx + 1).padStart(2, '0')}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline gap-2 flex-wrap">
-                            <span className={`font-serif text-base font-bold truncate ${isActive ? 'text-theme-accent' : 'text-theme-primary'}`}>
-                              {card.kanji || card.reading}
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-baseline gap-2 min-w-0">
+                          <span className={`font-serif text-lg font-bold truncate ${isSelected ? 'text-theme-accent' : 'text-theme-primary'}`}>
+                            {card.kanji || card.reading}
+                          </span>
+                          {card.kanji && card.reading && card.kanji !== card.reading && (
+                            <span className="text-xs text-theme-muted truncate">
+                              {card.reading}
                             </span>
-                            {card.reading && card.kanji && (
-                              <span className="text-xs text-theme-muted truncate">
-                                {card.reading}
-                              </span>
+                          )}
+                        </div>
+                        <p className={`text-xs truncate transition-all duration-150 ${
+                          hideMeanings && !isSelected
+                            ? 'blur-[5px] opacity-60 select-none group-hover/item:blur-none group-hover/item:opacity-90'
+                            : 'text-theme-muted'
+                        }`}>
+                          {card.meaning || 'Chưa có nghĩa'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {card.isForgotten && (
+                          <Flame className="w-3.5 h-3.5 text-rose-500 fill-rose-500/20" aria-label="Hay quên" />
+                        )}
+                        {isIncomplete && (
+                          <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300">Thiếu</span>
+                        )}
+                        {card.audioUrl && (
+                          <Volume2 className={`w-3.5 h-3.5 ${isSelected ? 'text-theme-accent' : 'text-theme-muted/55'}`} />
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </aside>
+
+            {/* Right Reading Canvas */}
+            <article className="lg:col-span-8 bg-theme-panel border border-theme-subtle/85 rounded-3xl p-8 xl:p-10 space-y-8">
+              {activeReaderCard && (
+                <>
+                  {/* Header */}
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="flex items-center gap-2 text-xs text-theme-muted flex-wrap">
+                        {activeReaderCard.wordType && <span>{activeReaderCard.wordType}</span>}
+                        {activeReaderCard.wordType && activeReaderCard.sinoVietnamese && <span aria-hidden="true">·</span>}
+                        {activeReaderCard.sinoVietnamese && (
+                          <span className="font-semibold text-theme-accent">
+                            {activeReaderCard.sinoVietnamese.toUpperCase()}
+                          </span>
+                        )}
+                        {activeReaderCard.isForgotten && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-rose-500 font-medium inline-flex items-center gap-1">
+                              <Flame className="w-3.5 h-3.5 fill-rose-500/20" />
+                              Hay quên
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      <h3 className="text-5xl font-serif font-bold text-theme-primary tracking-tight leading-tight break-words">
+                        {activeReaderCard.kanji || activeReaderCard.reading}
+                      </h3>
+
+                      <div className="flex items-baseline gap-3 flex-wrap">
+                        {activeReaderCard.kanji && activeReaderCard.reading && activeReaderCard.kanji !== activeReaderCard.reading && (
+                          <span className="text-xl text-theme-japanese font-medium">{activeReaderCard.reading}</span>
+                        )}
+                        {activeReaderCard.romaji && (
+                          <span className="text-sm font-mono text-theme-muted">[{activeReaderCard.romaji}]</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Quick reading controls */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => playAudio(e, activeReaderCard.kanji || activeReaderCard.reading, getEffectiveCardAudioUrl(activeReaderCard))}
+                        className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                          getEffectiveCardAudioUrl(activeReaderCard)
+                            ? 'bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover shadow-xs'
+                            : 'bg-theme-base-alt text-theme-muted hover:text-theme-accent hover:bg-theme-hover'
+                        }`}
+                        title={getEffectiveCardAudioUrl(activeReaderCard) ? 'Nghe phát âm' : 'Chưa có MP3'}
+                        aria-label="Nghe phát âm"
+                      >
+                        <Volume2 className="w-5 h-5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const isNow = !activeReaderCard.isForgotten;
+                          if (onUpdate) {
+                            await onUpdate(activeReaderCard.id, {
+                              isForgotten: isNow,
+                              forgottenAt: isNow ? Date.now() : activeReaderCard.forgottenAt,
+                              forgottenCount: isNow ? (activeReaderCard.forgottenCount || 0) + 1 : activeReaderCard.forgottenCount,
+                              difficultScore: isNow ? Math.min(-1, (activeReaderCard.difficultScore || 0) - 2) : activeReaderCard.difficultScore,
+                            });
+                          }
+                        }}
+                        className={`min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                          activeReaderCard.isForgotten
+                            ? 'bg-rose-500/15 text-rose-500'
+                            : 'text-theme-muted hover:text-rose-500 hover:bg-rose-500/10'
+                        }`}
+                        title={activeReaderCard.isForgotten ? 'Bỏ đánh dấu hay quên' : 'Đánh dấu hay quên'}
+                        aria-label="Đánh dấu hay quên"
+                      >
+                        <Flame className={`w-4 h-4 ${activeReaderCard.isForgotten ? 'fill-rose-500/25' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => startEdit(activeReaderCard)}
+                        className="min-w-[40px] min-h-[40px] rounded-full text-theme-muted hover:text-theme-accent hover:bg-theme-hover flex items-center justify-center transition-colors cursor-pointer"
+                        title="Chỉnh sửa từ này"
+                        aria-label="Chỉnh sửa từ này"
+                      >
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setViewingCard(activeReaderCard)}
+                        className="min-w-[40px] min-h-[40px] rounded-full text-theme-muted hover:text-theme-primary hover:bg-theme-hover flex items-center justify-center transition-colors cursor-pointer"
+                        title="Mở toàn màn hình / Tải MP3"
+                        aria-label="Mở toàn màn hình"
+                      >
+                        <Upload className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Meaning */}
+                  <div className="pt-5 border-t border-theme-subtle/75">
+                    <p className="text-2xl font-semibold text-theme-primary leading-snug">
+                      {activeReaderCard.meaning || 'Chưa có nghĩa'}
+                    </p>
+                  </div>
+
+                  {/* Kanji Explanation */}
+                  {activeReaderCard.kanjiExplanation && (
+                    <section className="pt-6 border-t border-theme-subtle/65 space-y-2.5">
+                      <h4 className="text-xs font-semibold text-theme-muted tracking-wide">
+                        Giải thích Hán tự
+                      </h4>
+                      <div className="markdown-body text-[15px] leading-relaxed text-theme-primary/90">
+                        <Markdown>{cleanMarkdownForDisplay(activeReaderCard.kanjiExplanation)}</Markdown>
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Conjugation Forms */}
+                  {activeReaderCard.forms && activeReaderCard.forms.length > 0 && (
+                    <section className="pt-6 border-t border-theme-subtle/65 space-y-3">
+                      <h4 className="text-xs font-semibold text-theme-muted tracking-wide">
+                        Các thể chia
+                      </h4>
+                      <div className="grid grid-cols-2 gap-x-8 gap-y-3">
+                        {activeReaderCard.forms.map((f, idx) => {
+                          const effectiveFormAudio = getEffectiveFormAudioUrl(
+                            f,
+                            activeReaderCard.audioUrl,
+                            activeReaderCard.forms,
+                            activeReaderCard.kanji,
+                            activeReaderCard.reading
+                          );
+                          return (
+                            <div key={idx} className="flex items-start justify-between gap-2 pb-2.5 border-b border-theme-subtle/50">
+                              <div className="min-w-0">
+                                <div className="text-[11px] text-theme-muted">{f.name}</div>
+                                <div className="text-lg font-serif font-semibold text-theme-primary leading-snug">{f.value}</div>
+                                {f.reading && <div className="text-xs text-theme-muted">{f.reading}</div>}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => playAudio(e, f.value, effectiveFormAudio)}
+                                className={`p-1.5 rounded-full transition-colors cursor-pointer shrink-0 ${
+                                  effectiveFormAudio
+                                    ? 'text-theme-accent hover:bg-theme-accent/12'
+                                    : 'text-theme-muted/40 hover:text-theme-accent hover:bg-theme-hover'
+                                }`}
+                                title={effectiveFormAudio ? 'Nghe phát âm' : 'Chưa có MP3'}
+                                aria-label="Nghe thể chia"
+                              >
+                                <Volume2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Examples */}
+                  {((activeReaderCard.examples && activeReaderCard.examples.length > 0) || activeReaderCard.example) && (
+                    <section className="pt-6 border-t border-theme-subtle/65 space-y-4">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <h4 className="text-xs font-semibold text-theme-muted tracking-wide">
+                          Câu ví dụ
+                        </h4>
+                        {onStartSentenceReview && (
+                          <button
+                            type="button"
+                            onClick={() => onStartSentenceReview('VI_TO_JA', [activeReaderCard], true, true)}
+                            className="min-h-[32px] px-3 py-1 rounded-full bg-theme-accent/10 hover:bg-theme-accent text-theme-accent hover:text-theme-inverted text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Brain className="w-3.5 h-3.5" />
+                            <span>Luyện dịch câu này</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="divide-y divide-theme-subtle/55">
+                        {activeReaderCard.examples && activeReaderCard.examples.length > 0 ? (
+                          activeReaderCard.examples.map((ex, idx) => (
+                            <div key={idx} className="py-4 first:pt-1 last:pb-0 flex items-start justify-between gap-3">
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="text-lg font-serif leading-relaxed text-theme-primary">
+                                  <HighlightProvider onEditCard={startEdit}>
+                                    {renderExampleHighlight(ex.sentence, activeReaderCard.kanji || activeReaderCard.reading, deck, activeReaderCard)}
+                                  </HighlightProvider>
+                                </div>
+                                {(ex.reading || ex.romaji) && (
+                                  <div className="text-xs text-theme-muted">
+                                    {ex.reading && <span className="mr-3">{ex.reading}</span>}
+                                    {ex.romaji && <span className="font-mono">[{ex.romaji}]</span>}
+                                  </div>
+                                )}
+                                <div className="text-sm text-theme-accent/90 leading-relaxed pt-0.5">
+                                  <HighlightProvider onEditCard={startEdit}>
+                                    <HighlightVietnamese text={ex.translation || ''} />
+                                  </HighlightProvider>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={(e) => playAudio(e, ex.sentence, ex.audioUrl)}
+                                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                                    ex.audioUrl
+                                      ? 'text-theme-accent hover:bg-theme-accent/12'
+                                      : 'text-theme-muted/45 hover:text-theme-accent hover:bg-theme-hover'
+                                  }`}
+                                  title={ex.audioUrl ? 'Nghe MP3' : 'Chưa có MP3'}
+                                  aria-label="Nghe câu ví dụ"
+                                >
+                                  <Volume2 className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleCopySentence(e, ex.sentence, `reader-ex-${activeReaderCard.id}-${idx}`)}
+                                  className="p-1.5 rounded-full text-theme-muted/55 hover:text-theme-accent hover:bg-theme-hover transition-colors cursor-pointer"
+                                  title="Sao chép câu"
+                                  aria-label="Sao chép câu"
+                                >
+                                  {copiedSentenceKey === `reader-ex-${activeReaderCard.id}-${idx}` ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                          ))
+                        ) : (
+                          <div className="py-2 space-y-1">
+                            <div className="text-lg font-serif leading-relaxed text-theme-primary">
+                              <HighlightProvider onEditCard={startEdit}>
+                                {renderExampleHighlight(activeReaderCard.example!, activeReaderCard.kanji || activeReaderCard.reading, deck, activeReaderCard)}
+                              </HighlightProvider>
+                            </div>
+                            {activeReaderCard.exampleTranslation && (
+                              <div className="text-sm text-theme-accent/90">
+                                <HighlightProvider onEditCard={startEdit}>
+                                  <HighlightVietnamese text={activeReaderCard.exampleTranslation} />
+                                </HighlightProvider>
+                              </div>
                             )}
                           </div>
-                          <p className="text-xs text-theme-muted truncate">
-                            {card.meaning}
+                        )}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Footer Delete action (admin only, quiet) */}
+                  {isAdmin && (
+                    <div className="pt-4 border-t border-theme-subtle/50 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await confirmAction({
+                            title: 'Xóa thẻ từ vựng?',
+                            message: `Bạn có chắc chắn muốn xóa từ "${activeReaderCard.kanji || activeReaderCard.reading}" khỏi kho từ vựng không?`,
+                            confirmText: 'Xóa thẻ',
+                            danger: true,
+                          });
+                          if (ok && onRemove) {
+                            onRemove(activeReaderCard.id);
+                            notify.success('Đã xóa thẻ từ vựng.');
+                          }
+                        }}
+                        className="text-xs text-theme-muted hover:text-red-500 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Xóa từ này</span>
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </article>
+          </div>
+
+          {/* MOBILE / iPhone Air: Smooth In-Place Accordion Dictionary (zero card flipping, zero modal ping-pong) */}
+          <div className="lg:hidden space-y-4">
+            <div className="bg-theme-panel border border-theme-subtle/85 rounded-2xl divide-y divide-theme-subtle/60 overflow-hidden">
+              {orderedFilteredDeck
+                .slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage)
+                .map((card) => {
+                  const isOpen = expandedMobileId === card.id;
+                  const isIncomplete = isCardMissingAiData(card);
+                  const previewExamples = (card.examples || []).slice(0, 2);
+                  return (
+                    <div key={`acc-${card.id}`} className={isOpen ? 'bg-theme-base-alt/35' : ''}>
+                      <div
+                        onClick={() => setExpandedMobileId(prev => prev === card.id ? null : card.id)}
+                        className="px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer active:bg-theme-hover/50 transition-colors"
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-baseline gap-2 flex-wrap">
+                            <span className={`text-xl font-serif font-bold leading-snug ${isOpen ? 'text-theme-accent' : 'text-theme-primary'}`}>
+                              {card.kanji || card.reading}
+                            </span>
+                            {card.kanji && card.reading && card.kanji !== card.reading && (
+                              <span className="text-xs text-theme-muted">{card.reading}</span>
+                            )}
+                            {card.isForgotten && <Flame className="w-3.5 h-3.5 text-rose-500 fill-rose-500/20 self-center" />}
+                          </div>
+                          <p className={`text-sm leading-snug truncate transition-all duration-150 ${
+                            hideMeanings && !isOpen
+                              ? 'blur-[5px] opacity-60 select-none'
+                              : 'text-theme-muted'
+                          }`}>
+                            {card.meaning || 'Chưa có nghĩa'}
                           </p>
+                        </div>
+
+                        <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={(e) => playAudio(e, card.kanji || card.reading, getEffectiveCardAudioUrl(card))}
+                            className={`min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center cursor-pointer ${
+                              getEffectiveCardAudioUrl(card) ? 'text-theme-accent' : 'text-theme-muted/45'
+                            }`}
+                            aria-label="Nghe phát âm"
+                          >
+                            <Volume2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedMobileId(prev => prev === card.id ? null : card.id)}
+                            className="min-w-[32px] min-h-[40px] flex items-center justify-center text-theme-muted cursor-pointer"
+                            aria-label={isOpen ? 'Thu gọn' : 'Mở rộng'}
+                          >
+                            <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isOpen ? 'rotate-180 text-theme-accent' : ''}`} />
+                          </button>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          onClick={(e) => playAudio(e, card.kanji || card.reading, card.audioUrl)}
-                          className={`min-w-[34px] min-h-[34px] p-1.5 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
-                            card.audioUrl
-                              ? 'text-theme-accent hover:bg-theme-accent/15'
-                              : 'text-theme-muted hover:text-theme-accent hover:bg-theme-hover'
-                          }`}
-                          title={card.audioUrl ? 'Nghe phát âm' : 'Chưa có MP3'}
-                          aria-label="Nghe phát âm"
-                        >
-                          <Volume2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setViewingCard(card)}
-                          className="min-w-[34px] min-h-[34px] p-1.5 rounded-lg text-theme-muted hover:text-theme-accent hover:bg-theme-hover inline-flex items-center justify-center transition-colors cursor-pointer"
-                          title="Xem chi tiết"
-                          aria-label="Xem chi tiết"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                      </div>
+                      {isOpen && (
+                        <div className="px-4 pb-4 pt-1 space-y-3 border-t border-theme-subtle/50 animate-in fade-in">
+                          <div className="flex items-center gap-2 text-xs text-theme-muted flex-wrap">
+                            {card.romaji && <span className="font-mono">[{card.romaji}]</span>}
+                            {card.wordType && <span>· {card.wordType}</span>}
+                            {card.sinoVietnamese && (
+                              <span className="font-semibold text-theme-accent">· {card.sinoVietnamese.toUpperCase()}</span>
+                            )}
+                            {isIncomplete && (
+                              <span className="text-amber-700 dark:text-amber-300 font-medium">· Thiếu thông tin</span>
+                            )}
+                          </div>
+
+                          {card.kanjiExplanation && (
+                            <div className="markdown-body text-xs leading-relaxed text-theme-primary/90 line-clamp-4">
+                              <Markdown>{cleanMarkdownForDisplay(card.kanjiExplanation)}</Markdown>
+                            </div>
+                          )}
+
+                          {previewExamples.length > 0 && (
+                            <div className="space-y-2.5 pt-1">
+                              {previewExamples.map((ex, idx) => (
+                                <div key={idx} className="space-y-0.5 text-sm">
+                                  <div className="font-serif text-theme-primary leading-relaxed">
+                                    <HighlightProvider onEditCard={startEdit}>
+                                      {renderExampleHighlight(ex.sentence, card.kanji || card.reading, deck, card)}
+                                    </HighlightProvider>
+                                  </div>
+                                  <div className="text-xs text-theme-accent/90">
+                                    <HighlightProvider onEditCard={startEdit}>
+                                      <HighlightVietnamese text={ex.translation || ''} />
+                                    </HighlightProvider>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-theme-subtle/50">
+                            <button
+                              type="button"
+                              onClick={() => setViewingCard(card)}
+                              className="min-h-[38px] px-3.5 rounded-full bg-theme-accent/10 text-theme-accent text-xs font-semibold cursor-pointer"
+                            >
+                              Xem đầy đủ & MP3
+                            </button>
+                            <div className="flex items-center gap-1">
+                              {onStartSentenceReview && (
+                                <button
+                                  type="button"
+                                  onClick={() => onStartSentenceReview('VI_TO_JA', [card], true, true)}
+                                  className="min-w-[38px] min-h-[38px] rounded-full text-theme-muted hover:text-theme-accent flex items-center justify-center cursor-pointer"
+                                  aria-label="Luyện dịch"
+                                >
+                                  <Brain className="w-4 h-4" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => startEdit(card)}
+                                className="min-w-[38px] min-h-[38px] rounded-full text-theme-muted hover:text-theme-accent flex items-center justify-center cursor-pointer"
+                                aria-label="Sửa từ"
+                              >
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
             </div>
 
             {orderedFilteredDeck.length > itemsPerPage && (
-              <div className="p-3 border-t border-theme-subtle/70 bg-theme-base-alt/30 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  disabled={safeCurrentPage <= 1}
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-theme-panel border border-theme-subtle hover:bg-theme-hover disabled:opacity-45 text-xs font-semibold text-theme-primary transition-colors cursor-pointer"
-                >
-                  Trang trước
-                </button>
-                <span className="text-xs font-mono tabular-nums text-theme-muted">
-                  {safeCurrentPage} / {totalPages}
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-theme-muted tabular-nums">
+                  {(safeCurrentPage - 1) * itemsPerPage + 1}–{Math.min(safeCurrentPage * itemsPerPage, orderedFilteredDeck.length)} / {orderedFilteredDeck.length}
                 </span>
-                <button
-                  type="button"
-                  disabled={safeCurrentPage >= totalPages}
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-theme-panel border border-theme-subtle hover:bg-theme-hover disabled:opacity-45 text-xs font-semibold text-theme-primary transition-colors cursor-pointer"
-                >
-                  Trang sau
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safeCurrentPage <= 1}
+                    onClick={() => { setCurrentPage(prev => Math.max(1, prev - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                    className="min-h-[40px] px-4 py-1.5 rounded-full bg-theme-panel border border-theme-subtle disabled:opacity-40 text-xs font-semibold text-theme-primary cursor-pointer"
+                  >
+                    Trước
+                  </button>
+                  <span className="text-xs font-mono tabular-nums text-theme-muted">
+                    {safeCurrentPage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeCurrentPage >= totalPages}
+                    onClick={() => { setCurrentPage(prev => Math.min(totalPages, prev + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                    className="min-h-[40px] px-4 py-1.5 rounded-full bg-theme-panel border border-theme-subtle disabled:opacity-40 text-xs font-semibold text-theme-primary cursor-pointer"
+                  >
+                    Tiếp
+                  </button>
+                </div>
               </div>
             )}
-          </aside>
-        </div>
+          </div>
+        </>
       ) : (
-        <div className="bg-theme-panel border border-theme-subtle overflow-hidden shadow-md sm:rounded-[20px] rounded-xl">
-          {/* Mobile Card List (Visible on iPhone & mobile < md) */}
-          <div className="block md:hidden divide-y divide-theme-subtle">
-            {orderedFilteredDeck.slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage).map((card) => {
-              const isEditingThis = editingId === card.id;
-              return (
-                <div key={`mob-${card.id}`} className={`p-4 flex flex-col gap-2.5 transition-colors ${isEditingThis ? 'bg-theme-accent/5 ring-1 ring-inset ring-theme-accent/30' : 'hover:bg-theme-hover/40'}`}>
-                  {/* Top Header Row */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3">
-                      <div 
-                        onClick={() => setViewingCard(card)}
-                        className="text-2xl font-serif text-theme-primary bg-theme-base-alt px-3 py-1.5 rounded-xl shadow-xs border border-theme-subtle font-bold cursor-pointer hover:border-theme-accent transition-colors"
-                      >
-                        {card.kanji || card.reading}
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="text-sm font-medium text-theme-primary/90">{card.reading || '---'}</span>
-                        {card.romaji && <span className="text-[11px] font-mono text-theme-primary/50">[{card.romaji}]</span>}
-                      </div>
-                    </div>
+        <div className="space-y-4">
+          {/* Ultra-clean full-width scan list (Tra nhanh) */}
+          <div className="bg-theme-panel border border-theme-subtle/85 rounded-2xl divide-y divide-theme-subtle/60 overflow-hidden">
+            {orderedFilteredDeck
+              .slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage)
+              .map((card) => {
+                const isEditingThis = editingId === card.id;
+                const isPlayingThis = activeAudioText === (card.kanji || card.reading)?.trim();
+                const isIncomplete = isCardMissingAiData(card);
+                const baseType = getBaseWordType(card.wordType);
+                const metaParts: string[] = [];
+                if (baseType) metaParts.push(baseType);
+                if (card.sinoVietnamese) metaParts.push(card.sinoVietnamese.toUpperCase());
 
-                    {/* Audio & Quick Controls */}
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        onClick={(e) => playAudio(e, card.kanji || card.reading, card.audioUrl)}
-                        className={`p-2.5 rounded-full transition-all cursor-pointer ${
-                          activeAudioText === (card.kanji || card.reading)?.trim()
-                            ? 'text-theme-accent bg-theme-accent/20 ring-2 ring-theme-accent/50 animate-pulse'
-                            : card.audioUrl 
-                              ? 'text-theme-accent bg-theme-accent/10 hover:bg-theme-accent/20' 
-                              : 'text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover'
-                        }`}
-                        title="Nghe phát âm"
-                      >
-                        <Volume2 className="w-5 h-5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Badges row */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {card.isForgotten && (
-                      <span className="flex items-center gap-1 text-[10px] font-bold text-rose-500 bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                        <Flame className="w-3 h-3 fill-rose-500/40" />
-                        Hay quên
-                      </span>
-                    )}
-                    {card.sinoVietnamese && (
-                      <span className="text-[10px] font-bold text-theme-accent uppercase tracking-widest border border-theme-accent/30 bg-theme-accent/10 px-2 py-0.5 rounded-full">
-                        {card.sinoVietnamese}
-                      </span>
-                    )}
-                    <WordTypeBadges
-                      wordType={card.wordType}
-                      kanji={card.kanji}
-                      reading={card.reading}
-                      meaning={card.meaning}
-                    />
-                  </div>
-
-                  {/* Meaning */}
-                  <div 
+                return (
+                  <div
+                    key={`row-${card.id}`}
                     onClick={() => setViewingCard(card)}
-                    className="text-sm text-theme-primary leading-snug font-medium cursor-pointer"
+                    className={`group/row px-4 sm:px-6 py-3 flex items-center justify-between gap-3 sm:gap-5 cursor-pointer transition-colors ${
+                      isEditingThis ? 'bg-theme-accent/8' : 'hover:bg-theme-hover/45'
+                    }`}
                   >
-                    {card.meaning}
-                  </div>
+                    <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-12 gap-0.5 sm:gap-4 items-baseline">
+                      <div className="sm:col-span-3 flex items-baseline gap-2 min-w-0">
+                        <span className="text-lg sm:text-xl font-serif font-bold text-theme-primary group-hover/row:text-theme-accent transition-colors truncate">
+                          {card.kanji || card.reading}
+                        </span>
+                        {card.isForgotten && <Flame className="w-3.5 h-3.5 text-rose-500 fill-rose-500/20 shrink-0 self-center" />}
+                      </div>
 
-                  {/* Action Buttons row on Mobile */}
-                  <div className="flex items-center justify-between pt-2 border-t border-theme-subtle/50 mt-1">
-                    <button
-                      onClick={() => setViewingCard(card)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-theme-base-alt hover:bg-theme-hover text-theme-primary/80 hover:text-theme-accent text-xs font-semibold border border-theme-subtle transition-colors cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Chi tiết</span>
-                    </button>
+                      <div className="sm:col-span-2 text-xs text-theme-muted truncate">
+                        {card.kanji && card.reading && card.kanji !== card.reading ? card.reading : ''}
+                      </div>
 
-                    <div className="flex items-center gap-1">
-                      {onStartSentenceReview && (
-                        <button
-                          onClick={() => onStartSentenceReview('VI_TO_JA', [card], true, true)}
-                          className="p-2 text-theme-primary/60 hover:text-indigo-500 hover:bg-indigo-500/10 rounded-lg transition-colors cursor-pointer"
-                          title="Luyện dịch câu này"
-                        >
-                          <Brain className="w-4 h-4" />
-                        </button>
-                      )}
+                      <div className={`sm:col-span-4 text-sm font-medium truncate transition-all duration-150 ${
+                        hideMeanings
+                          ? 'blur-[5px] opacity-60 select-none group-hover/row:blur-none group-hover/row:opacity-100 text-theme-primary'
+                          : 'text-theme-primary'
+                      }`}>
+                        {card.meaning || 'Chưa có nghĩa'}
+                      </div>
 
+                      <div className="hidden sm:block sm:col-span-3 text-[11px] text-theme-muted truncate">
+                        {metaParts.join(' · ')}
+                        {isIncomplete && (
+                          <span className="text-amber-700 dark:text-amber-300 font-medium">
+                            {metaParts.length > 0 ? ' · ' : ''}Thiếu
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                       <button
-                        onClick={(e) => handleCopySentence(e, card.kanji || card.reading, `mob-copy-${card.id}`)}
-                        className="p-2 text-theme-primary/60 hover:text-theme-accent hover:bg-theme-hover rounded-lg transition-colors cursor-pointer"
-                        title="Sao chép từ"
+                        id={`audio-btn-${card.id}`}
+                        type="button"
+                        onClick={(e) => playAudio(e, card.kanji || card.reading, card.audioUrl)}
+                        className={`min-w-[36px] min-h-[36px] p-2 rounded-full transition-colors cursor-pointer inline-flex items-center justify-center ${
+                          isPlayingThis
+                            ? 'bg-theme-accent text-theme-inverted'
+                            : card.audioUrl
+                              ? 'text-theme-accent hover:bg-theme-accent/12'
+                              : 'text-theme-muted/45 hover:text-theme-accent hover:bg-theme-hover'
+                        }`}
+                        title={card.audioUrl ? 'Nghe phát âm' : 'Chưa có MP3'}
+                        aria-label="Nghe phát âm"
                       >
-                        {copiedSentenceKey === `mob-copy-${card.id}` ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                        <Volume2 className="w-4 h-4" />
                       </button>
 
                       {isAdmin && (
                         <>
                           <button
+                            type="button"
                             onClick={() => startEdit(card)}
-                            className="p-2 text-theme-primary/60 hover:text-theme-accent hover:bg-theme-hover rounded-lg transition-colors cursor-pointer"
+                            className="hidden sm:inline-flex min-w-[36px] min-h-[36px] p-2 rounded-full text-theme-muted/70 hover:text-theme-accent hover:bg-theme-hover transition-colors cursor-pointer items-center justify-center"
                             title="Sửa từ"
+                            aria-label="Sửa từ"
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
@@ -1820,8 +2638,9 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                                 notify.success('Đã xóa thẻ từ vựng.');
                               }
                             }}
-                            className="p-2 text-theme-primary/40 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
-                            title="Xóa"
+                            className="hidden sm:inline-flex min-w-[36px] min-h-[36px] p-2 rounded-full text-theme-muted/60 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer items-center justify-center"
+                            title="Xóa từ"
+                            aria-label="Xóa từ"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -1829,197 +2648,32 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                       )}
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
           </div>
 
-          {/* Desktop Table (Hidden on screens < md, visible md:block) */}
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[700px]">
-              <thead>
-                <tr className="bg-theme-base-alt/50 border-b border-theme-subtle">
-                  <th className="px-6 py-4 text-xs text-theme-primary/60 font-semibold tracking-wider">Từ vựng</th>
-                  <th className="px-6 py-4 text-xs text-theme-primary/60 font-semibold tracking-wider">Cách đọc / Nghĩa</th>
-                  <th className="hidden">Tiến trình (SRS)</th>
-                  <th className="px-6 py-4 text-xs text-theme-primary/60 font-semibold tracking-wider text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-theme-subtle">
-                {orderedFilteredDeck.slice((safeCurrentPage - 1) * itemsPerPage, safeCurrentPage * itemsPerPage).map((card) => {
-                  const endOfToday = new Date();
-                  endOfToday.setHours(23, 59, 59, 999);
-                  const isDue = card.nextReviewDate <= endOfToday.getTime();
-                  const isEditingThis = editingId === card.id;
-
-                  return (
-                    <tr key={`desk-${card.id}`} className={`transition-colors group ${isEditingThis ? 'bg-theme-accent/5 ring-1 ring-inset ring-theme-accent/30' : 'hover:bg-theme-hover'}`}>
-                      <td className="px-6 py-5">
-                        <div className="flex items-center gap-3">
-                          <div className="text-3xl font-serif text-theme-primary bg-theme-base-alt px-3 py-1.5 rounded-xl shadow-sm border border-theme-subtle/50 inline-block">{card.kanji}</div>
-                          <div className="flex flex-col items-center gap-0.5">
-    <button
-      id={`audio-btn-${card.id}`}
-      onClick={(e) => playAudio(e, card.kanji || card.reading, card.audioUrl)}
-      className={`p-1.5 rounded-full transition-all duration-200 opacity-100 ${
-        activeAudioText === (card.kanji || card.reading)?.trim()
-          ? 'scale-110 text-theme-accent bg-theme-accent/25 ring-2 ring-theme-accent/50 animate-pulse'
-          : card.audioUrl 
-            ? 'text-theme-accent bg-theme-accent/10 hover:bg-theme-accent/20 hover:scale-105 active:scale-95' 
-            : 'text-theme-primary/60 hover:text-theme-accent hover:bg-theme-hover hover:scale-105 active:scale-95'
-      }`}
-      title={card.audioUrl ? "Nghe file âm thanh MP3 (Inworld AI)" : "Nghe phát âm"}
-    >
-      <Volume2 className={`w-4 h-4 ${activeAudioText === (card.kanji || card.reading)?.trim() ? 'animate-pulse' : ''}`} />
-    </button>
-    {card.audioUrl && <span className="text-[8px] font-bold text-theme-accent uppercase leading-none tracking-widest">MP3</span>}
-  </div>
-                        </div>
-                      </td>
-                      <td className="px-6 py-5 min-w-[200px] sm:min-w-[auto]">
-                        <div className="flex items-center gap-2 mb-1 flex-wrap">
-                          <div className="text-xs font-serif text-theme-primary italic opacity-60 tracking-wide break-all sm:break-normal">{card.reading || '---'}</div>
-                          {card.romaji && (
-                            <div className="text-xs font-serif text-theme-primary opacity-50 italic">{card.romaji}</div>
-                          )}
-                          <WordTypeBadges 
-                            wordType={card.wordType} 
-                            kanji={card.kanji} 
-                            reading={card.reading} 
-                            meaning={card.meaning} 
-                            badgeSize="small" 
-                          />
-                          {card.sinoVietnamese && (
-                            <span className="text-[10px] text-theme-accent uppercase tracking-widest border border-theme-accent/30 px-1.5 py-0.5 rounded-sm">{card.sinoVietnamese}</span>
-                          )}
-                        </div>
-                        <div className="text-sm tracking-widest uppercase text-theme-primary font-light break-words whitespace-pre-wrap w-full sm:min-w-[300px] lg:min-w-[500px]">{card.meaning}</div>
-                        { (card.kanjiExplanation || card.wordType) && (
-                          <div className="mt-2 text-xs text-theme-primary font-sans opacity-80 leading-relaxed w-full sm:min-w-[300px] lg:min-w-[500px] markdown-body whitespace-pre-wrap">
-                            <Markdown>{(card.wordType ? `**Loại từ: ${card.wordType}**\n\n` : "") + cleanMarkdownForDisplay(card.kanjiExplanation || "")}</Markdown>
-                          </div>
-                        )}
-                        
-                        {/* Display multiple examples if present */}
-                        {card.examples && card.examples.length > 0 ? (
-                          <VocabCardExamples card={card} deck={deck} playAudio={playAudio} onEditCard={startEdit} />
-                        ) : (
-                          /* Legacy single example fallback */
-                          (card.example || card.exampleTranslation) && (
-                            <div className="mt-3 space-y-2 border-t border-theme-subtle pt-3 w-full sm:min-w-[300px] lg:min-w-[500px]">
-                              <HighlightProvider onEditCard={startEdit}><div className="bg-theme-base-alt p-3 rounded-sm border border-theme-subtle group/ex relative">
-                                {card.example && (
-                                  <div className="text-sm sm:text-base text-theme-primary opacity-90 mb-2 flex items-start gap-2 justify-between">
-                                    <span title={card.example}>{renderExampleHighlight(card.example, card.kanji || card.reading, deck, card)}</span>
-                                    <div className="flex items-center gap-1 shrink-0 -mt-0.5">
-                                      <button
-                                        onClick={(e) => playAudio(e, card.example!, card.audioUrl)}
-                                        className={`p-1.5 rounded-full transition-colors opacity-100 ${card.audioUrl ? 'text-theme-accent bg-theme-accent/10 hover:bg-theme-accent/20' : 'text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover'}`}
-                                        title={card.audioUrl ? "Nghe file MP3" : "Nghe phát âm"}
-                                      >
-                                        <Volume2 className="w-4 h-4" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => handleCopySentence(e, card.example!, `card-${card.id}-ex`)}
-                                        className={`p-1.5 rounded-full transition-colors cursor-pointer ${
-                                          copiedSentenceKey === `card-${card.id}-ex`
-                                            ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                                            : 'text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover'
-                                        }`}
-                                        title={copiedSentenceKey === `card-${card.id}-ex` ? "Đã copy câu tiếng Nhật!" : "Copy câu tiếng Nhật"}
-                                      >
-                                        {copiedSentenceKey === `card-${card.id}-ex` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                                      </button>
-                                      {card.audioUrl && <span className="text-[8px] font-bold text-theme-accent uppercase leading-none tracking-widest">MP3</span>}
-                                    </div>
-                                  </div>
-                                )}
-                                {card.exampleTranslation && (
-                                  <div className="text-xs sm:text-sm text-theme-accent opacity-80 italic" title={card.exampleTranslation}><HighlightVietnamese text={card.exampleTranslation || ""} /></div>
-                                )}
-                              </div></HighlightProvider>
-                            </div>
-                          )
-                        )}
-                      </td>
-                      <td className="hidden">
-                        <div className="flex flex-col gap-2">
-                          <div className="flex items-center gap-3">
-                            <div className="w-20 h-1 bg-theme-active overflow-hidden border border-theme-base">
-                              <div 
-                                className="h-full bg-theme-accent" 
-                                style={{ width: `${Math.min(100, (card.interval / 30) * 100)}%` }}
-                              />
-                            </div>
-                            <span className="text-[10px] font-serif text-theme-accent opacity-80">{Number(card.interval) || 0} Ngày</span>
-                          </div>
-                          <div className="flex items-center gap-2 text-[10px] tracking-widest uppercase">
-                            <span className={isDue ? "text-red-500 font-medium" : "text-theme-primary opacity-50"}>
-                              {isDue ? 'Cần Ôn Ngay' : `Sau ${Math.ceil((card.nextReviewDate - Date.now()) / (1000 * 60 * 60 * 24))} ngày`}
-                            </span>
-                            <span className="text-theme-inverted">|</span>
-                            <span className="text-theme-primary opacity-40 italic font-serif">Độ khó: {(Number(card.easeFactor) || 2.5).toFixed(1)}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-6 py-5 text-right whitespace-nowrap">
-                        <button 
-                          onClick={() => setViewingCard(card)}
-                          className="p-2 hover:bg-blue-500/10 text-theme-primary/40 hover:text-blue-500 transition-all rounded-xl inline-flex items-center justify-center mr-1"
-                          title="Xem chi tiết"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        {isAdmin && <button 
-                          onClick={() => startEdit(card)}
-                          className="p-2 hover:bg-theme-accent/10 text-theme-primary/40 hover:text-theme-accent transition-all rounded-xl inline-flex items-center justify-center mr-1"
-                          title="Sửa thẻ"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>}
-                        {isAdmin && <button
-                        onClick={async () => {
-                          const ok = await confirmAction({
-                            title: 'Xóa thẻ từ vựng?',
-                            message: `Bạn có chắc chắn muốn xóa từ "${card.kanji || card.reading}" khỏi kho từ vựng không?`,
-                            confirmText: 'Xóa thẻ',
-                            danger: true,
-                          });
-                          if (ok) {
-                            onRemove(card.id);
-                            notify.success('Đã xóa thẻ từ vựng.');
-                          }
-                        }}
-                          className="p-2 hover:bg-red-500/10 text-theme-primary/40 hover:text-red-500 transition-all rounded-xl inline-flex items-center justify-center cursor-pointer"
-                          title="Xóa thẻ"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
           {orderedFilteredDeck.length > itemsPerPage && (
-            <div className="p-3 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-theme-subtle/50 bg-theme-base-alt/30">
-              <div className="text-xs text-theme-muted text-center sm:text-left tabular-nums">
-                Hiển thị {(safeCurrentPage - 1) * itemsPerPage + 1} - {Math.min(safeCurrentPage * itemsPerPage, orderedFilteredDeck.length)} trong {orderedFilteredDeck.length} từ
-              </div>
-              <div className="flex gap-2 w-full sm:w-auto justify-center">
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <span className="text-xs text-theme-muted tabular-nums">
+                {(safeCurrentPage - 1) * itemsPerPage + 1}–{Math.min(safeCurrentPage * itemsPerPage, orderedFilteredDeck.length)} / {orderedFilteredDeck.length} từ
+              </span>
+              <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   disabled={safeCurrentPage <= 1}
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                  className="flex-1 sm:flex-initial min-h-[40px] px-4 py-2 bg-theme-panel border border-theme-subtle hover:bg-theme-hover hover:border-theme-accent/50 disabled:opacity-50 disabled:hover:bg-theme-panel text-theme-primary transition-all text-sm rounded-xl shadow-sm cursor-pointer"
+                  onClick={() => { setCurrentPage(prev => Math.max(1, prev - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                  className="min-h-[40px] px-4 py-1.5 rounded-full bg-theme-panel border border-theme-subtle hover:bg-theme-hover disabled:opacity-40 text-xs font-semibold text-theme-primary transition-colors cursor-pointer"
                 >
                   Trước
                 </button>
+                <span className="text-xs font-mono tabular-nums text-theme-muted px-1">
+                  {safeCurrentPage} / {totalPages}
+                </span>
                 <button
+                  type="button"
                   disabled={safeCurrentPage >= totalPages}
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                  className="flex-1 sm:flex-initial min-h-[40px] px-4 py-2 bg-theme-panel border border-theme-subtle hover:bg-theme-hover hover:border-theme-accent/50 disabled:opacity-50 disabled:hover:bg-theme-panel text-theme-primary transition-all text-sm rounded-xl shadow-sm cursor-pointer"
+                  onClick={() => { setCurrentPage(prev => Math.min(totalPages, prev + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                  className="min-h-[40px] px-4 py-1.5 rounded-full bg-theme-panel border border-theme-subtle hover:bg-theme-hover disabled:opacity-40 text-xs font-semibold text-theme-primary transition-colors cursor-pointer"
                 >
                   Tiếp
                 </button>
@@ -2031,20 +2685,20 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
       {viewingCard && (
         <div id="view-card-modal-overlay" className="fixed inset-0 bg-theme-base z-50 flex flex-col w-full h-full overflow-hidden pb-safe">
           <div className="bg-theme-base w-full h-full flex flex-col relative overflow-y-auto custom-scrollbar" onClick={e => e.stopPropagation()}>
-            {/* Compact Sticky Action Bar */}
-            <div className="sticky top-0 bg-theme-panel/95 backdrop-blur z-20 border-b border-theme-subtle px-4 sm:px-8 py-2.5 sm:py-3 pt-safe flex items-center justify-between gap-2 sm:gap-3 shrink-0 shadow-xs">
+            {/* Light Sticky Action Bar */}
+            <div className="sticky top-0 bg-theme-base/95 backdrop-blur-md z-20 border-b border-theme-subtle/80 px-4 sm:px-8 py-2.5 sm:py-3 pt-safe flex items-center justify-between gap-2 sm:gap-3 shrink-0">
               <div className="min-w-0 flex items-center gap-2.5">
-                <span className="text-lg sm:text-xl font-serif font-bold text-theme-accent truncate">
+                <span className="text-lg sm:text-xl font-serif font-bold text-theme-primary truncate">
                   {viewingCard.kanji || viewingCard.reading}
                 </span>
                 {viewingCard.meaning && (
-                  <span className="hidden sm:inline text-xs text-theme-primary/65 truncate max-w-[260px] md:max-w-[420px]">
-                    — {viewingCard.meaning}
+                  <span className="hidden sm:inline text-xs text-theme-muted truncate max-w-[260px] md:max-w-[420px]">
+                    · {viewingCard.meaning}
                   </span>
                 )}
               </div>
 
-              <div className="flex gap-1.5 sm:gap-2.5 items-center shrink-0">
+              <div className="flex gap-1.5 sm:gap-2 items-center shrink-0">
                 <button
                   type="button"
                   onClick={async () => {
@@ -2058,15 +2712,15 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                     setViewingCard(prev => prev ? { ...prev, ...updates } : null);
                     if (onUpdate) await onUpdate(viewingCard.id, updates);
                   }}
-                  className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer shadow-xs ${
+                  className={`min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
                     viewingCard.isForgotten
-                      ? 'bg-rose-500/20 text-rose-500 border-rose-500/50 hover:bg-rose-500/30'
-                      : 'bg-theme-base-alt text-theme-primary/75 hover:text-rose-500 border-theme-subtle hover:border-rose-500/40'
+                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/35'
+                      : 'bg-transparent text-theme-muted hover:text-rose-500 border-theme-subtle hover:border-rose-500/35'
                   }`}
-                  title={viewingCard.isForgotten ? "Đang gán nhãn HAY QUÊN (Bấm để gỡ bỏ)" : "Gán nhãn QUÊN"}
+                  title={viewingCard.isForgotten ? "Đang gán nhãn HAY QUÊN (Bấm để gỡ bỏ)" : "Đánh dấu hay quên"}
                 >
-                  <Flame className={`w-3.5 h-3.5 ${viewingCard.isForgotten ? 'text-rose-500 fill-rose-500/30' : 'text-theme-primary/60'}`} />
-                  <span>{viewingCard.isForgotten ? 'Hay Quên' : 'QUÊN'}</span>
+                  <Flame className={`w-3.5 h-3.5 ${viewingCard.isForgotten ? 'fill-rose-500/30' : ''}`} />
+                  <span>{viewingCard.isForgotten ? 'Hay quên' : 'Đánh dấu'}</span>
                 </button>
 
                 <button
@@ -2076,16 +2730,17 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                     setViewingCard(null);
                     startEdit(cardToEdit);
                   }}
-                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold border border-theme-subtle bg-theme-base-alt hover:border-theme-accent hover:text-theme-accent text-theme-primary/80 transition-all cursor-pointer shadow-xs"
+                  className="min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-theme-subtle bg-transparent hover:border-theme-accent/40 hover:text-theme-accent text-theme-primary/80 transition-colors cursor-pointer"
                   title="Chỉnh sửa nội dung từ vựng này"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
                   <span>Sửa</span>
                 </button>
 
-                <button 
+                <button
+                  type="button"
                   onClick={() => setViewingCard(null)}
-                  className="p-2 text-theme-primary/50 hover:text-red-500 hover:bg-red-500/10 rounded-full transition-colors cursor-pointer"
+                  className="min-h-[36px] min-w-[36px] p-1.5 text-theme-muted hover:text-theme-primary hover:bg-theme-hover rounded-full transition-colors cursor-pointer flex items-center justify-center"
                   aria-label="Đóng"
                 >
                   <X className="w-5 h-5" />
@@ -2093,48 +2748,54 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
               </div>
             </div>
 
-            {/* Content Body */}
-            <div className="max-w-5xl mx-auto w-full p-4 sm:p-8 flex flex-col gap-6 sm:gap-8">
-              {/* Hero Word Card (scrolls cleanly with content on mobile) */}
-              <div className="bg-theme-panel rounded-xl p-4 sm:p-6 border border-theme-subtle shadow-xs flex flex-col">
-                <div className="flex items-center gap-3 mb-1 flex-wrap">
-                  <h2 className="text-3xl sm:text-4xl md:text-5xl font-serif text-theme-accent break-words">
-                    {viewingCard.kanji || viewingCard.reading}
-                  </h2>
+            {/* Clean Editorial Dictionary Body (whitespace + hairline dividers) */}
+            <div className="max-w-3xl mx-auto w-full px-5 sm:px-8 py-8 sm:py-10 flex flex-col gap-10">
+              {/* Hero Word */}
+              <section className="space-y-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <h2 className="text-4xl sm:text-6xl font-serif font-bold text-theme-primary tracking-tight break-words leading-tight">
+                      {viewingCard.kanji || viewingCard.reading}
+                    </h2>
+                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-theme-muted">
+                      {viewingCard.kanji && viewingCard.reading && viewingCard.kanji !== viewingCard.reading && (
+                        <span className="text-lg text-theme-japanese font-medium">{viewingCard.reading}</span>
+                      )}
+                      {viewingCard.romaji && (
+                        <span className="font-mono text-xs sm:text-sm">[{viewingCard.romaji}]</span>
+                      )}
+                    </div>
+                  </div>
 
-                  {/* Audio Controls for Main Word */}
+                  {/* Main Word Audio & Upload */}
                   {(() => {
                     const effectiveMainAudio = getEffectiveCardAudioUrl(viewingCard);
                     const isSharedFromDict = !viewingCard.audioUrl && !!effectiveMainAudio;
 
                     return (
-                      <div className="flex items-center gap-1.5 bg-theme-base-alt/80 p-1 rounded-full border border-theme-subtle shadow-xs">
+                      <div className="flex items-center gap-1.5 shrink-0 pt-1">
                         <button
+                          type="button"
                           onClick={(e) => playAudio(e, viewingCard.kanji || viewingCard.reading, effectiveMainAudio)}
-                          className="p-2 bg-theme-accent/10 text-theme-accent rounded-full hover:bg-theme-accent hover:text-theme-inverted transition-colors cursor-pointer"
-                          title={effectiveMainAudio ? (isSharedFromDict ? "Nghe file âm thanh MP3 (sài chung từ Thể từ điển ngắn)" : "Nghe file âm thanh MP3") : "Nghe phát âm"}
+                          className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                            effectiveMainAudio
+                              ? 'bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover shadow-xs'
+                              : 'bg-theme-base-alt text-theme-muted hover:text-theme-accent hover:bg-theme-hover'
+                          }`}
+                          title={effectiveMainAudio ? (isSharedFromDict ? "Nghe MP3 (dùng chung từ Thể từ điển)" : "Nghe MP3") : "Chưa có MP3"}
+                          aria-label="Nghe phát âm"
                         >
                           <Volume2 className="w-5 h-5" />
                         </button>
-                        {effectiveMainAudio && (
-                          <span className="text-[9px] font-bold text-theme-accent uppercase tracking-widest px-1">
-                            MP3{isSharedFromDict ? ' (CHUNG)' : ''}
-                          </span>
-                        )}
 
-                        {/* Nút Upload MP3 cho từ vựng chính */}
                         <label
-                          className={`p-2 rounded-full cursor-pointer transition-all flex items-center justify-center ${
-                            effectiveMainAudio
-                              ? 'text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover'
-                              : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/40 shadow-xs'
-                          }`}
-                          title={effectiveMainAudio ? "Đổi file MP3 cho từ này (sài chung cả Thể từ điển ngắn)" : "Tải lên file MP3 phát âm cho từ này (sài chung cả Thể từ điển ngắn)"}
+                          className="min-w-[40px] min-h-[40px] rounded-full cursor-pointer transition-colors flex items-center justify-center text-theme-muted hover:text-theme-accent hover:bg-theme-hover"
+                          title={effectiveMainAudio ? "Đổi file MP3 cho từ này" : "Tải lên file MP3 cho từ này"}
                         >
                           {uploadingMainAudio ? (
-                            <Loader2 className="w-5 h-5 animate-spin text-theme-accent" />
+                            <Loader2 className="w-4 h-4 animate-spin text-theme-accent" />
                           ) : (
-                            <Upload className="w-5 h-5" />
+                            <Upload className="w-4 h-4" />
                           )}
                           <input
                             type="file"
@@ -2148,93 +2809,74 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                     );
                   })()}
                 </div>
-                <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 mt-2">
-                  {viewingCard.kanji && viewingCard.reading && viewingCard.kanji !== viewingCard.reading && (
-                    <span className="text-base sm:text-lg text-theme-primary opacity-80">{viewingCard.reading}</span>
-                  )}
-                  {viewingCard.romaji && (
-                    <span className="text-xs sm:text-sm font-mono text-theme-primary opacity-60">[{viewingCard.romaji}]</span>
-                  )}
-                  {viewingCard.sinoVietnamese && (
-                    <span className="text-xs uppercase tracking-widest bg-theme-accent/10 text-theme-accent px-2 py-1 rounded-sm border border-theme-accent/20">
-                      {viewingCard.sinoVietnamese}
-                    </span>
-                  )}
-                  <WordTypeBadges 
-                    wordType={viewingCard.wordType} 
-                    kanji={viewingCard.kanji} 
-                    reading={viewingCard.reading} 
-                    meaning={viewingCard.meaning} 
-                    badgeSize="large" 
-                  />
-                </div>
-                <div className="text-lg sm:text-xl text-theme-primary font-medium mt-3 uppercase tracking-wide break-words">
+
+                <div className="text-xl sm:text-2xl text-theme-primary font-semibold leading-snug break-words">
                   {viewingCard.meaning}
                 </div>
-              </div>
-              
+
+                <div className="flex flex-wrap items-center gap-2 text-xs text-theme-muted">
+                  {viewingCard.sinoVietnamese && (
+                    <span className="font-semibold text-theme-accent">
+                      Hán Việt: {viewingCard.sinoVietnamese.toUpperCase()}
+                    </span>
+                  )}
+                  {viewingCard.sinoVietnamese && viewingCard.wordType && <span aria-hidden="true">·</span>}
+                  {viewingCard.wordType && <span>{viewingCard.wordType}</span>}
+                </div>
+              </section>
+
               {/* Kanji Explanation */}
               {viewingCard.kanjiExplanation && (
-                <div className="bg-theme-base-alt rounded-md p-5 border border-theme-subtle">
-                  <h3 className="text-sm uppercase tracking-[0.2em] text-theme-accent opacity-80 mb-4 border-b border-theme-subtle pb-2 flex items-center gap-2">
-                    <span className="w-1 h-4 bg-theme-accent rounded-full"></span>
+                <section className="pt-8 border-t border-theme-subtle/80 space-y-3">
+                  <h3 className="text-xs font-semibold text-theme-muted tracking-wide">
                     Giải thích Hán tự
                   </h3>
-                  <div className="markdown-body text-sm leading-relaxed opacity-90">
+                  <div className="markdown-body text-sm sm:text-[15px] leading-relaxed text-theme-primary/90">
                     <Markdown>{cleanMarkdownForDisplay(viewingCard.kanjiExplanation)}</Markdown>
                   </div>
-                </div>
+                </section>
               )}
 
               {/* Forms / Conjugation */}
               {viewingCard.forms && viewingCard.forms.length > 0 && (
-                <div className="bg-theme-base-alt rounded-md p-5 border border-theme-subtle">
-                  <div className="flex items-center justify-between gap-2 border-b border-theme-subtle pb-2 mb-4 flex-wrap">
-                    <h3 className="text-sm uppercase tracking-[0.2em] text-theme-accent opacity-80 flex items-center gap-2">
-                      <span className="w-1 h-4 bg-theme-accent rounded-full"></span>
-                      Các thể / Chia thì
+                <section className="pt-8 border-t border-theme-subtle/80 space-y-4">
+                  <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                    <h3 className="text-xs font-semibold text-theme-muted tracking-wide">
+                      Các thể chia
                     </h3>
-                    <span className="text-[11px] text-theme-accent font-medium">
-                      Chỉ riêng Thể từ điển (ngắn) tự động sài chung MP3 với từ vựng lớn. Thể phủ định, quá khứ,... hoàn toàn độc lập.
+                    <span className="text-[11px] text-theme-muted">
+                      Thể từ điển dùng chung MP3 với từ chính
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {viewingCard.forms.map((f, idx) => {
                       const isDict = isDictionaryForm(f.name, f.value, viewingCard.kanji, viewingCard.reading);
                       const effectiveFormAudio = getEffectiveFormAudioUrl(f, viewingCard.audioUrl, viewingCard.forms, viewingCard.kanji, viewingCard.reading);
                       const isShared = isDict && !f.audioUrl && !!viewingCard.audioUrl;
 
                       return (
-                        <div key={idx} className="bg-theme-hover p-4 rounded-md border border-theme-subtle/50 flex flex-col gap-1.5 shadow-sm">
-                          <div className="flex items-center justify-between gap-1 mb-1">
-                            <span className="text-[10px] font-bold uppercase tracking-widest text-theme-accent/70 bg-theme-panel inline-block w-max px-2 py-0.5 rounded-sm">
-                              {f.name}
+                        <div key={idx} className="bg-theme-panel rounded-2xl p-4 border border-theme-subtle/80 flex flex-col gap-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-medium text-theme-muted">
+                              {f.name}{isDict ? ' · dùng chung MP3' : ''}
                             </span>
-                            {isDict && (
-                              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-theme-accent/15 text-theme-accent border border-theme-accent/25">
-                                Sài chung MP3 (Thể từ điển)
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center justify-between mt-1">
-                            <span className="text-xl font-serif text-theme-primary">{f.value}</span>
-                            <div className="flex items-center gap-1 bg-theme-panel/90 p-0.5 rounded-full border border-theme-subtle">
+                            <div className="flex items-center gap-0.5 shrink-0">
                               <button
+                                type="button"
                                 onClick={(e) => playAudio(e, f.value, effectiveFormAudio)}
-                                className={`p-1.5 rounded-full transition-colors cursor-pointer ${effectiveFormAudio ? 'text-theme-accent bg-theme-accent/10 hover:bg-theme-accent/20' : 'text-theme-primary/40 hover:text-theme-accent hover:bg-theme-panel bg-theme-base'}`}
-                                title={effectiveFormAudio ? (isShared ? "Nghe phát âm (sài chung MP3 từ vựng lớn)" : "Nghe file MP3") : "Nghe phát âm"}
+                                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                                  effectiveFormAudio
+                                    ? 'text-theme-accent hover:bg-theme-accent/12'
+                                    : 'text-theme-muted/45 hover:text-theme-accent hover:bg-theme-hover'
+                                }`}
+                                title={effectiveFormAudio ? (isShared ? "Nghe phát âm (chung từ từ chính)" : "Nghe MP3") : "Chưa có MP3"}
+                                aria-label="Nghe thể chia"
                               >
                                 <Volume2 className="w-3.5 h-3.5" />
                               </button>
-                              {effectiveFormAudio && <span className="text-[7px] font-bold text-theme-accent uppercase leading-none tracking-widest px-0.5">MP3</span>}
-
                               <label
-                                className={`p-1 rounded-full cursor-pointer transition-all flex items-center justify-center ${
-                                  effectiveFormAudio
-                                    ? 'text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover'
-                                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/40 shadow-xs'
-                                }`}
-                                title={isDict ? "Tải/Đổi file MP3 (sài chung & đồng bộ cả từ vựng lớn)" : (effectiveFormAudio ? "Đổi file MP3 riêng cho thể này" : "Tải lên file MP3 riêng cho thể này")}
+                                className="p-1.5 rounded-full cursor-pointer transition-colors flex items-center justify-center text-theme-muted/60 hover:text-theme-accent hover:bg-theme-hover"
+                                title={effectiveFormAudio ? "Đổi MP3" : "Tải lên MP3"}
                               >
                                 {uploadingFormIdx === idx ? (
                                   <Loader2 className="w-3.5 h-3.5 animate-spin text-theme-accent" />
@@ -2249,27 +2891,30 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                                   onChange={(e) => handleUploadViewingCardFormAudio(e, idx)}
                                 />
                               </label>
-
                               {f.audioUrl && (
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteViewingCardFormAudio(idx)}
-                                  className="p-1 rounded-full text-theme-primary/40 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                                  className="p-1.5 rounded-full text-theme-muted/50 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
                                   title="Xóa file MP3 của thể này"
                                 >
-                                  <Trash2 className="w-3 h-3" />
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               )}
                             </div>
                           </div>
+
+                          <div className="text-xl font-serif font-semibold text-theme-primary leading-snug">
+                            {f.value}
+                          </div>
                           {(f.reading || f.romaji) && (
-                            <div className="text-[11px] text-theme-primary/60 mt-1 flex justify-between">
-                              <span>{f.reading}</span>
-                              <span className="font-mono">{f.romaji}</span>
+                            <div className="text-xs text-theme-muted flex items-baseline gap-2 flex-wrap">
+                              {f.reading && <span>{f.reading}</span>}
+                              {f.romaji && <span className="font-mono text-[11px]">{f.romaji}</span>}
                             </div>
                           )}
                           {f.meaning && (
-                            <div className="text-xs text-theme-primary/80 italic mt-2 border-t border-theme-subtle/30 pt-2">
+                            <div className="text-xs text-theme-primary/80 pt-1">
                               {f.meaning}
                             </div>
                           )}
@@ -2277,155 +2922,141 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                       );
                     })}
                   </div>
-                </div>
+                </section>
               )}
 
-
               {/* Examples */}
-              {(viewingCard.examples && viewingCard.examples.length > 0) || (viewingCard.example || viewingCard.exampleTranslation) ? (
-                <div className="bg-theme-base-alt rounded-md p-5 border border-theme-subtle">
-                  <div className="flex flex-wrap items-center justify-between border-b border-theme-subtle pb-2 mb-4 gap-2">
-                    <h3 className="text-sm uppercase tracking-[0.2em] text-theme-accent opacity-80 flex items-center gap-2">
-                      <span className="w-1 h-4 bg-theme-accent rounded-full"></span>
-                      Các câu ví dụ
+              {((viewingCard.examples && viewingCard.examples.length > 0) || (viewingCard.example || viewingCard.exampleTranslation)) && (
+                <section className="pt-8 border-t border-theme-subtle/80 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-theme-muted tracking-wide">
+                      Câu ví dụ
                     </h3>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetCard = viewingCard;
-                        setViewingCard(null);
-                        onStartSentenceReview?.('VI_TO_JA', [targetCard], true, true);
-                      }}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600/10 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-500/30 rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer group"
-                      title="Luyện dịch các câu ví dụ của từ này từ Việt sang Nhật theo nguyên tắc khoa học SRS"
-                    >
-                      <Shuffle className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 group-hover:text-white" />
-                      <span>Luyện dịch câu (Việt → Nhật SRS)</span>
-                    </button>
+                    {onStartSentenceReview && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetCard = viewingCard;
+                          setViewingCard(null);
+                          onStartSentenceReview('VI_TO_JA', [targetCard], true, true);
+                        }}
+                        className="min-h-[34px] flex items-center gap-1.5 px-3.5 py-1.5 bg-theme-accent/10 hover:bg-theme-accent text-theme-accent hover:text-theme-inverted rounded-full text-xs font-semibold transition-colors cursor-pointer"
+                        title="Luyện dịch các câu ví dụ của từ này"
+                      >
+                        <Brain className="w-3.5 h-3.5" />
+                        <span>Luyện dịch câu này</span>
+                      </button>
+                    )}
                   </div>
-                  <div className="flex flex-col gap-4">
+
+                  <div className="divide-y divide-theme-subtle/65">
                     {viewingCard.examples && viewingCard.examples.length > 0 ? (
                       viewingCard.examples.map((ex, idx) => (
-                        <div key={idx} className="bg-theme-hover p-3.5 sm:p-5 rounded-md border-l-4 border-theme-accent relative group/ex shadow-sm flex flex-col">
-                          <div className="sm:pr-44 text-base sm:text-lg text-theme-primary mb-3 flex flex-col gap-1.5 break-words">
-                            <span className="font-serif leading-relaxed">
-                              <HighlightProvider onEditCard={startEdit}>
-                                {renderExampleHighlight(ex.sentence, viewingCard.kanji || viewingCard.reading, deck, viewingCard)}
-                              </HighlightProvider>
-                            </span>
-                            {(ex.reading || ex.romaji) && (
-                              <div className="text-sm opacity-60 italic mt-1 leading-relaxed">
-                                {ex.reading && <span className="mr-3 inline-block">{ex.reading}</span>}
-                                {ex.romaji && <span className="font-mono inline-block">[{ex.romaji}]</span>}
+                        <div key={idx} className="py-5 first:pt-1 last:pb-0 flex flex-col gap-2">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                              <div className="text-base sm:text-lg font-serif leading-relaxed text-theme-primary break-words">
+                                <HighlightProvider onEditCard={startEdit}>
+                                  {renderExampleHighlight(ex.sentence, viewingCard.kanji || viewingCard.reading, deck, viewingCard)}
+                                </HighlightProvider>
                               </div>
-                            )}
-                          </div>
-                          <div className="text-sm sm:text-base text-theme-accent/90 italic border-t border-theme-subtle/50 pt-3 break-words">
-                            <HighlightProvider onEditCard={startEdit}>
-                              <HighlightVietnamese text={ex.translation || ""} />
-                            </HighlightProvider>
-                          </div>
-                          <div className="mt-3 sm:mt-0 self-end sm:self-auto sm:absolute sm:top-4 sm:right-4 flex items-center flex-wrap gap-1.5 bg-theme-panel/90 p-1 rounded-full border border-theme-subtle shadow-xs">
-                            <button
-                              onClick={(e) => playAudio(e, ex.sentence, ex.audioUrl)}
-                              className={`p-2 rounded-full transition-colors cursor-pointer shadow-xs ${ex.audioUrl ? 'text-theme-accent bg-theme-accent/10 hover:bg-theme-accent/20' : 'text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover'}`}
-                              title={ex.audioUrl ? "Nghe file MP3" : "Nghe phát âm"}
-                            >
-                              <Volume2 className="w-4 h-4" />
-                            </button>
-                            {ex.audioUrl && <span className="text-[8px] font-bold text-theme-accent uppercase tracking-widest px-0.5">MP3</span>}
-
-                            <button
-                              type="button"
-                              onClick={(e) => handleCopySentence(e, ex.sentence, `view-ex-${idx}`)}
-                              className={`p-2 rounded-full transition-all cursor-pointer shadow-xs ${
-                                copiedSentenceKey === `view-ex-${idx}`
-                                  ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                                  : 'text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover'
-                              }`}
-                              title={copiedSentenceKey === `view-ex-${idx}` ? "Đã copy câu tiếng Nhật!" : "Copy câu tiếng Nhật"}
-                            >
-                              {copiedSentenceKey === `view-ex-${idx}` ? (
-                                <Check className="w-4 h-4 text-emerald-500" />
-                              ) : (
-                                <Copy className="w-4 h-4" />
+                              {(ex.reading || ex.romaji) && (
+                                <div className="text-xs sm:text-sm text-theme-muted leading-relaxed">
+                                  {ex.reading && <span className="mr-3 inline-block">{ex.reading}</span>}
+                                  {ex.romaji && <span className="font-mono text-xs inline-block">[{ex.romaji}]</span>}
+                                </div>
                               )}
-                            </button>
+                              <div className="text-sm sm:text-[15px] text-theme-accent/90 leading-relaxed pt-0.5 break-words">
+                                <HighlightProvider onEditCard={startEdit}>
+                                  <HighlightVietnamese text={ex.translation || ""} />
+                                </HighlightProvider>
+                              </div>
+                            </div>
 
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                const targetCard = viewingCard;
-                                setViewingCard(null);
-                                onStartSentenceReview?.('VI_TO_JA', [targetCard], true, true);
-                              }}
-                              className="flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 hover:bg-indigo-600 hover:text-white border border-indigo-500/30 rounded-full transition-all cursor-pointer shadow-xs"
-                              title="Luyện dịch câu ví dụ này (Việt → Nhật theo nguyên tắc khoa học SRS)"
-                            >
-                              <Brain className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">Dịch SRS</span>
-                            </button>
-
-                            {/* Nút Upload MP3 cho câu ví dụ */}
-                            <label
-                              className={`px-2.5 py-1 rounded-full cursor-pointer transition-all flex items-center gap-1 font-bold text-xs shadow-xs ${
-                                ex.audioUrl
-                                  ? 'text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover p-1.5'
-                                  : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/40'
-                              }`}
-                              title={ex.audioUrl ? "Đổi file MP3 cho ví dụ này" : "Tải lên file MP3 cho câu ví dụ này (Tuyệt đối không phát giọng Google)"}
-                            >
-                              {uploadingExIdx === idx ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin text-theme-accent" />
-                              ) : (
-                                <Upload className="w-3.5 h-3.5" />
-                              )}
-                              {!ex.audioUrl && <span>Tải MP3</span>}
-                              <input
-                                type="file"
-                                accept="audio/*"
-                                className="hidden"
-                                disabled={uploadingExIdx !== null}
-                                onChange={(e) => handleUploadViewingCardExampleAudio(e, idx)}
-                              />
-                            </label>
+                            <div className="flex items-center gap-0.5 shrink-0 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={(e) => playAudio(e, ex.sentence, ex.audioUrl)}
+                                className={`min-w-[34px] min-h-[34px] p-1.5 rounded-full transition-colors cursor-pointer flex items-center justify-center ${
+                                  ex.audioUrl
+                                    ? 'text-theme-accent hover:bg-theme-accent/12'
+                                    : 'text-theme-muted/50 hover:text-theme-accent hover:bg-theme-hover'
+                                }`}
+                                title={ex.audioUrl ? "Nghe MP3" : "Chưa có MP3"}
+                                aria-label="Nghe câu ví dụ"
+                              >
+                                <Volume2 className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => handleCopySentence(e, ex.sentence, `view-ex-${idx}`)}
+                                className="min-w-[34px] min-h-[34px] p-1.5 rounded-full text-theme-muted/60 hover:text-theme-accent hover:bg-theme-hover transition-colors cursor-pointer flex items-center justify-center"
+                                title={copiedSentenceKey === `view-ex-${idx}` ? "Đã sao chép!" : "Sao chép câu"}
+                                aria-label="Sao chép câu"
+                              >
+                                {copiedSentenceKey === `view-ex-${idx}` ? (
+                                  <Check className="w-4 h-4 text-emerald-500" />
+                                ) : (
+                                  <Copy className="w-4 h-4" />
+                                )}
+                              </button>
+                              <label
+                                className="min-w-[34px] min-h-[34px] p-1.5 rounded-full cursor-pointer transition-colors flex items-center justify-center text-theme-muted/55 hover:text-theme-accent hover:bg-theme-hover"
+                                title={ex.audioUrl ? "Đổi file MP3" : "Tải lên file MP3"}
+                              >
+                                {uploadingExIdx === idx ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-theme-accent" />
+                                ) : (
+                                  <Upload className="w-3.5 h-3.5" />
+                                )}
+                                <input
+                                  type="file"
+                                  accept="audio/*"
+                                  className="hidden"
+                                  disabled={uploadingExIdx !== null}
+                                  onChange={(e) => handleUploadViewingCardExampleAudio(e, idx)}
+                                />
+                              </label>
+                            </div>
                           </div>
                         </div>
                       ))
                     ) : (
-                      <div className="bg-theme-hover p-3.5 sm:p-5 rounded-md border-l-4 border-theme-accent relative group/ex shadow-sm flex flex-col">
-                        <div className="sm:pr-32 text-base sm:text-lg text-theme-primary mb-3 font-serif leading-relaxed break-words">
-                          <HighlightProvider>
-                            {renderExampleHighlight(viewingCard.example!, viewingCard.kanji || viewingCard.reading, deck, viewingCard)}
-                          </HighlightProvider>
-                        </div>
-                        {viewingCard.exampleTranslation && (
-                          <div className="text-sm sm:text-base text-theme-accent/90 italic border-t border-theme-subtle/50 pt-3 break-words">
+                      <div className="py-2 flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="text-base sm:text-lg text-theme-primary font-serif leading-relaxed break-words">
                             <HighlightProvider>
-                              <HighlightVietnamese text={viewingCard.exampleTranslation} />
+                              {renderExampleHighlight(viewingCard.example!, viewingCard.kanji || viewingCard.reading, deck, viewingCard)}
                             </HighlightProvider>
                           </div>
-                        )}
-                        <div className="mt-3 sm:mt-0 self-end sm:self-auto sm:absolute sm:top-4 sm:right-4 flex items-center gap-1.5 bg-theme-panel/90 p-1 rounded-full border border-theme-subtle shadow-xs">
+                          {viewingCard.exampleTranslation && (
+                            <div className="text-sm sm:text-[15px] text-theme-accent/90 break-words">
+                              <HighlightProvider>
+                                <HighlightVietnamese text={viewingCard.exampleTranslation} />
+                              </HighlightProvider>
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-0.5 shrink-0">
                           <button
+                            type="button"
                             onClick={(e) => playAudio(e, viewingCard.example!, viewingCard.audioUrl)}
-                            className={`p-2 rounded-full transition-colors cursor-pointer shadow-xs ${viewingCard.audioUrl ? 'text-theme-accent bg-theme-accent/10 hover:bg-theme-accent/20' : 'text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover'}`}
-                            title={viewingCard.audioUrl ? "Nghe file MP3" : "Nghe phát âm"}
+                            className={`min-w-[34px] min-h-[34px] p-1.5 rounded-full transition-colors cursor-pointer flex items-center justify-center ${
+                              viewingCard.audioUrl
+                                ? 'text-theme-accent hover:bg-theme-accent/12'
+                                : 'text-theme-muted/50 hover:text-theme-accent hover:bg-theme-hover'
+                            }`}
+                            title={viewingCard.audioUrl ? "Nghe MP3" : "Chưa có MP3"}
+                            aria-label="Nghe câu ví dụ"
                           >
                             <Volume2 className="w-4 h-4" />
                           </button>
-                          {viewingCard.audioUrl && <span className="text-[8px] font-bold text-theme-accent uppercase tracking-widest px-0.5">MP3</span>}
-
                           <button
                             type="button"
                             onClick={(e) => handleCopySentence(e, viewingCard.example!, 'view-ex-single')}
-                            className={`p-2 rounded-full transition-all cursor-pointer shadow-xs ${
-                              copiedSentenceKey === 'view-ex-single'
-                                ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                                : 'text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover'
-                            }`}
-                            title={copiedSentenceKey === 'view-ex-single' ? "Đã copy câu tiếng Nhật!" : "Copy câu tiếng Nhật"}
+                            className="min-w-[34px] min-h-[34px] p-1.5 rounded-full text-theme-muted/60 hover:text-theme-accent hover:bg-theme-hover transition-colors cursor-pointer flex items-center justify-center"
+                            title="Sao chép câu"
+                            aria-label="Sao chép câu"
                           >
                             {copiedSentenceKey === 'view-ex-single' ? (
                               <Check className="w-4 h-4 text-emerald-500" />
@@ -2433,19 +3064,14 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                               <Copy className="w-4 h-4" />
                             )}
                           </button>
-
                           <label
-                            className={`p-1.5 rounded-full cursor-pointer transition-all flex items-center justify-center ${
-                              viewingCard.audioUrl
-                                ? 'text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover'
-                                : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/40 shadow-xs'
-                            }`}
-                            title={viewingCard.audioUrl ? "Đổi file MP3 cho ví dụ này" : "Tải lên file MP3 cho ví dụ này"}
+                            className="min-w-[34px] min-h-[34px] p-1.5 rounded-full cursor-pointer transition-colors flex items-center justify-center text-theme-muted/55 hover:text-theme-accent hover:bg-theme-hover"
+                            title={viewingCard.audioUrl ? "Đổi MP3" : "Tải lên MP3"}
                           >
                             {uploadingExIdx === 9999 ? (
-                              <Loader2 className="w-4 h-4 animate-spin text-theme-accent" />
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-theme-accent" />
                             ) : (
-                              <Upload className="w-4 h-4" />
+                              <Upload className="w-3.5 h-3.5" />
                             )}
                             <input
                               type="file"
@@ -2459,9 +3085,8 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                       </div>
                     )}
                   </div>
-                </div>
-              ) : null}
-
+                </section>
+              )}
             </div>
           </div>
         </div>
@@ -3034,7 +3659,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
             {/* Modal Sticky Footer */}
             <div className="px-4 sm:px-6 py-3 pb-safe border-t border-theme-subtle bg-theme-panel flex items-center justify-between gap-2.5 shrink-0">
               <div>
-                {onUpdate && neverAiFilledCards.length > 0 && (
+                {onUpdate && (missingDataCards.length > 0 || neverAiFilledCards.length > 0) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -3093,9 +3718,9 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                   <Sparkles className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-base font-bold text-theme-primary truncate">AI tự động điền hàng loạt</h3>
-                  <p className="text-xs text-theme-primary/60 truncate">
-                    {batchProgress.activeModel || 'gemini-4-hydrogen'} • Gom 5 từ/lượt • Đã xong {deck.length - neverAiFilledCards.length} / {deck.length} từ
+                  <h3 className="text-base font-bold text-theme-primary truncate">Hoàn thiện kho từ vựng</h3>
+                  <p className="text-xs text-theme-muted truncate tabular-nums">
+                    {batchProgress.activeModel || 'gemini-4-hydrogen'} · 4 từ/lượt · Đủ {Math.max(0, deck.length - missingDataCards.length)} / {deck.length} từ
                   </p>
                 </div>
               </div>
@@ -3115,7 +3740,30 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
             <div className="p-5 space-y-4">
               {!isBatchRunning && !batchProgress.finished ? (
                 <>
-                  <div className="space-y-2.5">
+                  {/* Quick local zero-API fix + missing breakdown */}
+                  {missingDataCards.length > 0 && (
+                    <div className="p-3.5 rounded-xl bg-theme-base-alt/70 border border-theme-subtle flex flex-col gap-2.5">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-theme-muted tabular-nums">
+                        {missingBreakdown.reading > 0 && <span>Cách đọc: <strong className="text-theme-primary">{missingBreakdown.reading}</strong></span>}
+                        {missingBreakdown.romaji > 0 && <span>Romaji: <strong className="text-theme-primary">{missingBreakdown.romaji}</strong></span>}
+                        {missingBreakdown.meaning > 0 && <span>Nghĩa: <strong className="text-theme-primary">{missingBreakdown.meaning}</strong></span>}
+                        {missingBreakdown.wordType > 0 && <span>Loại từ: <strong className="text-theme-primary">{missingBreakdown.wordType}</strong></span>}
+                        {missingBreakdown.sino > 0 && <span>Hán Việt: <strong className="text-theme-primary">{missingBreakdown.sino}</strong></span>}
+                        {missingBreakdown.explanation > 0 && <span>Giải thích Kanji: <strong className="text-theme-primary">{missingBreakdown.explanation}</strong></span>}
+                        {missingBreakdown.forms > 0 && <span>Thể chia: <strong className="text-theme-primary">{missingBreakdown.forms}</strong></span>}
+                        {missingBreakdown.examples > 0 && <span>Ví dụ: <strong className="text-theme-primary">{missingBreakdown.examples}</strong></span>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={runQuickLocalFix}
+                        className="self-start text-xs font-semibold text-theme-accent hover:underline cursor-pointer"
+                      >
+                        Điền nhanh cục bộ trước (cách đọc kana, romaji, thể chia — 0 lượt AI) →
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
                     <label
                       onClick={() => setBatchScope('missing')}
                       className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
@@ -3133,13 +3781,41 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-bold text-theme-primary">Chỉ từ còn thiếu dữ liệu</span>
-                          <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-theme-accent/15 text-theme-accent shrink-0">
+                          <span className="text-sm font-bold text-theme-primary">Mọi từ thực sự còn thiếu dữ liệu</span>
+                          <span className="text-xs font-bold tabular-nums px-2 py-0.5 rounded-md bg-theme-accent/15 text-theme-accent shrink-0">
                             {missingDataCards.length} từ
                           </span>
                         </div>
-                        <p className="text-xs text-theme-primary/65 mt-1 leading-relaxed">
-                          Áp dụng cho các từ chưa chạy AI và đang thiếu nghĩa, cách đọc, loại từ, Hán Việt, giải thích Hán tự, các thể hoặc câu ví dụ.
+                        <p className="text-xs text-theme-muted mt-1 leading-relaxed">
+                          Bao gồm cả từ từng chạy AI nhưng vẫn thiếu nghĩa, cách đọc, Hán Việt, giải thích Kanji, thể chia hoặc ví dụ.
+                        </p>
+                      </div>
+                    </label>
+
+                    <label
+                      onClick={() => setBatchScope('few_examples')}
+                      className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
+                        batchScope === 'few_examples'
+                          ? 'bg-theme-accent/10 border-theme-accent/50 shadow-xs'
+                          : 'bg-theme-base-alt/60 border-theme-subtle hover:border-theme-accent/30'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="batchScope"
+                        checked={batchScope === 'few_examples'}
+                        onChange={() => setBatchScope('few_examples')}
+                        className="mt-1 accent-theme-accent cursor-pointer"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-theme-primary">Từ có ít hơn 3 câu ví dụ</span>
+                          <span className="text-xs font-bold tabular-nums px-2 py-0.5 rounded-md bg-theme-base border border-theme-subtle text-theme-primary/80 shrink-0">
+                            {fewExamplesCards.length} từ
+                          </span>
+                        </div>
+                        <p className="text-xs text-theme-muted mt-1 leading-relaxed">
+                          Bổ sung thêm câu ví dụ tự nhiên kèm Furigana &amp; dịch nghĩa (giữ nguyên mọi ví dụ &amp; MP3 cũ).
                         </p>
                       </div>
                     </label>
@@ -3161,23 +3837,23 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-bold text-theme-primary">Tất cả từ chưa từng dùng AI</span>
-                          <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-theme-base border border-theme-subtle text-theme-primary/80 shrink-0">
+                          <span className="text-sm font-bold text-theme-primary">Từ chưa từng chạy AI</span>
+                          <span className="text-xs font-bold tabular-nums px-2 py-0.5 rounded-md bg-theme-base border border-theme-subtle text-theme-primary/80 shrink-0">
                             {neverAiFilledCards.length} từ
                           </span>
                         </div>
-                        <p className="text-xs text-theme-primary/65 mt-1 leading-relaxed">
-                          Chạy bổ sung đầy đủ các thể chia và câu ví dụ cho mọi từ chưa được đánh dấu đã chạy AI tự động điền.
+                        <p className="text-xs text-theme-muted mt-1 leading-relaxed">
+                          Chạy bổ sung cho các từ chưa được đánh dấu hoàn tất bởi AI.
                         </p>
                       </div>
                     </label>
                   </div>
 
-                  {/* Daily batch limit selector */}
+                  {/* Batch limit selector */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-theme-primary/80">Số từ mỗi lần chạy</span>
-                      <span className="text-theme-primary/55">Tối ưu 5 từ / 1 lượt gọi API</span>
+                      <span className="text-theme-muted">Gom 4 từ / lượt · Tự retry từng từ nếu lỗi</span>
                     </div>
                     <div className="grid grid-cols-4 gap-2">
                       {([10, 20, 50, 'all'] as const).map((limitOption) => (
@@ -3191,19 +3867,10 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                               : 'bg-theme-base-alt/60 border-theme-subtle text-theme-primary/75 hover:border-theme-accent/40'
                           }`}
                         >
-                          {limitOption === 'all' ? 'Tới hạn mức' : `${limitOption} từ`}
+                          {limitOption === 'all' ? 'Tất cả' : `${limitOption} từ`}
                         </button>
                       ))}
                     </div>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-theme-base-alt/70 border border-theme-subtle text-xs text-theme-primary/75 leading-relaxed space-y-1.5">
-                    <p>
-                      <strong>Tiết kiệm hạn mức gấp 5 lần:</strong> Gom 5 từ/lượt gọi và tự dự phòng sang <strong>gemini-3.1-flash-lite</strong> nếu <strong>gemini-4-hydrogen</strong> chạm giới hạn.
-                    </p>
-                    <p className="text-theme-primary/60">
-                      Nếu chạm giới hạn phút, hệ thống tự đợi vài chục giây rồi chạy tiếp. Để mở rộng hạn mức ngày cao hơn gói miễn phí, chọn API Key có bật thanh toán trong <strong>Settings &gt; Secrets</strong>.
-                    </p>
                   </div>
                 </>
               ) : (
@@ -3234,6 +3901,9 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                         </>
                       ) : (
                         <>
+                          {!batchProgress.stoppedByQuota && !batchProgress.errorMessage && batchProgress.succeeded > 0 && (
+                            <CelebrationBurst active={true} showStamp={false} />
+                          )}
                           <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                           <span>Đã hoàn tất quá trình xử lý</span>
                         </>
@@ -3260,9 +3930,9 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                     </div>
                     <div className="p-3 rounded-xl bg-theme-base-alt border border-theme-subtle">
                       <div className="text-lg font-bold text-theme-primary tabular-nums">
-                        {batchScope === 'missing' ? missingDataCards.length : neverAiFilledCards.length}
+                        {getActiveBatchEligible().length}
                       </div>
-                      <div className="text-[11px] text-theme-primary/70 font-medium">
+                      <div className="text-[11px] text-theme-muted font-medium">
                         Còn lại cho lần sau{batchProgress.failed > 0 ? ` (${batchProgress.failed} lỗi)` : ''}
                       </div>
                     </div>
@@ -3321,13 +3991,13 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                   <button
                     type="button"
                     onClick={runBatchAutoFillAI}
-                    disabled={(batchScope === 'missing' ? missingDataCards.length : neverAiFilledCards.length) === 0}
+                    disabled={getActiveBatchEligible().length === 0}
                     className="min-h-[44px] px-5 py-2 bg-theme-accent text-theme-inverted hover:opacity-90 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50 transition-opacity cursor-pointer shadow-sm"
                   >
                     <Sparkles className="w-4 h-4 shrink-0" />
                     <span>
                       {(() => {
-                        const eligible = batchScope === 'missing' ? missingDataCards.length : neverAiFilledCards.length;
+                        const eligible = getActiveBatchEligible().length;
                         const planned = batchLimit === 'all' ? eligible : Math.min(eligible, batchLimit);
                         return `Bắt đầu (${planned} từ)`;
                       })()}
