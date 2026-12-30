@@ -168,44 +168,293 @@ export function ensureCompleteForms(params: {
   }
 
   // 4. GENERAL VERB GUARANTEES (FOR ALL JAPANESE VERBS)
-  const isVerb = wordType.includes('Động từ') || 
-    result.some(f => f.name.includes('ます') || f.name.includes('て') || f.name.includes('ない') || f.name.includes('た') || f.name.includes('Động từ'));
+  const isExplicitNonVerb =
+    wordType.includes('Tính từ') ||
+    wordType === 'Danh từ' ||
+    wordType === 'Trạng từ' ||
+    wordType === 'Ngữ pháp';
+
+  const isVerb =
+    !isExplicitNonVerb &&
+    (wordType.includes('Động từ') ||
+      result.some(
+        f =>
+          f.name.includes('ます') ||
+          f.name.includes('ました') ||
+          f.name.includes('Động từ') ||
+          f.name.includes('Thể từ điển') ||
+          (f.value && (f.value.endsWith('ます') || f.value.endsWith('ました') || f.value.endsWith('ません')))
+      ));
 
   if (isVerb) {
-    // Find the standard negative form (Thể phủ định ngắn: ends in ない, but not ~たくない or ~れない unless only option)
-    const plainNeg = result.find(f => 
-      f.value && f.value.endsWith('ない') && 
-      !f.name.includes('khả năng') && 
-      !f.name.includes('muốn') && 
-      !f.name.includes('tai') &&
-      !f.value.endsWith('たくない')
+    const isDerivedNonBase = (f: WordFormItem) => {
+      const n = (f.name || '').toLowerCase();
+      const v = f.value || '';
+      return (
+        n.includes('khả năng') ||
+        n.includes('potential') ||
+        n.includes('bị động') ||
+        n.includes('sai khiến') ||
+        n.includes('muốn') ||
+        n.includes('tai') ||
+        n.includes('shimau') ||
+        v.endsWith('たくなかった') ||
+        v.endsWith('たくない') ||
+        v.endsWith('たかった')
+      );
+    };
+
+    const makeId = () =>
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : String(Math.random());
+
+    // Find base forms already present (excluding potential/passive/causative/tai)
+    const dictForm = result.find(
+      f =>
+        f.value &&
+        !isDerivedNonBase(f) &&
+        (f.name.toLowerCase().includes('từ điển') || f.name.toLowerCase().includes('nguyên thể'))
+    );
+    const politeForm = result.find(
+      f =>
+        f.value &&
+        f.value.endsWith('ます') &&
+        !isDerivedNonBase(f)
+    );
+    const politePastForm = result.find(
+      f =>
+        f.value &&
+        f.value.endsWith('ました') &&
+        !f.value.endsWith('ませんでした') &&
+        !isDerivedNonBase(f)
+    );
+    const politeNeg = result.find(
+      f =>
+        f.value &&
+        f.value.endsWith('ません') &&
+        !f.value.endsWith('ませんでした') &&
+        !isDerivedNonBase(f)
+    );
+    const politePastNeg = result.find(
+      f =>
+        f.value &&
+        f.value.endsWith('ませんでした') &&
+        !isDerivedNonBase(f)
+    );
+    const politeVolitional = result.find(
+      f =>
+        f.value &&
+        f.value.endsWith('ましょう') &&
+        !isDerivedNonBase(f)
+    );
+    const plainNeg = result.find(
+      f =>
+        f.value &&
+        f.value.endsWith('ない') &&
+        !isDerivedNonBase(f) &&
+        !f.value.endsWith('たくない')
+    );
+    const potNeg = result.find(
+      f =>
+        f.value &&
+        (f.value.endsWith('れない') || f.value.endsWith('られない') || f.value.endsWith('できない')) &&
+        (f.name.toLowerCase().includes('khả năng') || f.name.toLowerCase().includes('potential'))
     );
 
-    // Find the polite negative form (ends in ません)
-    const politeNeg = result.find(f => 
-      f.value && f.value.endsWith('ません') && 
-      !f.name.includes('khả năng') &&
-      !f.value.endsWith('ませんでした')
-    );
+    // Base root meaning without tense/polarity prefixes
+    const rootAction =
+      cleanMeaning
+        .replace(/^(đã không thể|đã không|không thể|đã|không|chưa|có thể|muốn)\s+/i, '')
+        .replace(/\s*\([^)]*\)$/, '')
+        .trim() || cleanWord;
 
-    // Find the potential negative form (ends in れない or られない or できない)
-    const potNeg = result.find(f => 
-      f.value && (f.value.endsWith('れない') || f.value.endsWith('られない') || f.value.endsWith('できない')) &&
-      (f.name.includes('khả năng') || f.name.includes('potential'))
-    );
+    // Resolve polite ます stem (e.g. 忘れ for 忘れる)
+    let masuStem: { value: string; reading: string; romaji: string } | null = null;
+    if (politeForm) {
+      masuStem = {
+        value: politeForm.value.replace(/ます$/, ''),
+        reading: politeForm.reading ? politeForm.reading.replace(/ます$/, '') : '',
+        romaji: politeForm.romaji ? politeForm.romaji.replace(/masu$/i, '') : ''
+      };
+    } else if (politePastForm) {
+      masuStem = {
+        value: politePastForm.value.replace(/ました$/, ''),
+        reading: politePastForm.reading ? politePastForm.reading.replace(/ました$/, '') : '',
+        romaji: politePastForm.romaji ? politePastForm.romaji.replace(/mashita$/i, '') : ''
+      };
+    } else if (politeNeg) {
+      masuStem = {
+        value: politeNeg.value.replace(/ません$/, ''),
+        reading: politeNeg.reading ? politeNeg.reading.replace(/ません$/, '') : '',
+        romaji: politeNeg.romaji ? politeNeg.romaji.replace(/masen$/i, '') : ''
+      };
+    } else if (politePastNeg) {
+      masuStem = {
+        value: politePastNeg.value.replace(/ませんでした$/, ''),
+        reading: politePastNeg.reading ? politePastNeg.reading.replace(/ませんでした$/, '') : '',
+        romaji: politePastNeg.romaji ? politePastNeg.romaji.replace(/masendeshita$/i, '') : ''
+      };
+    } else if (politeVolitional) {
+      masuStem = {
+        value: politeVolitional.value.replace(/ましょう$/, ''),
+        reading: politeVolitional.reading ? politeVolitional.reading.replace(/ましょう$/, '') : '',
+        romaji: politeVolitional.romaji ? politeVolitional.romaji.replace(/mashou$/i, '') : ''
+      };
+    } else {
+      const sourceKanji = dictForm?.value || cleanWord;
+      const sourceReading = dictForm?.reading || cleanReading;
+      const sourceRomaji = dictForm?.romaji || cleanRomaji;
+      masuStem = deriveMasuStem(sourceKanji, sourceReading, sourceRomaji, wordType);
+    }
 
-    // Base root meaning without prefixes
-    const rootAction = cleanMeaning.replace(/^(đã|không|chưa|có thể|muốn)\s+/i, '').replace(/\s*\([^)]*\)$/, '').trim() || cleanWord;
+    // Also compute extra fallback forms (plain te/ta/nai) if AI completely omitted them
+    const dictSourceKanji = dictForm?.value || cleanWord;
+    const dictSourceReading = dictForm?.reading || cleanReading;
+    const dictSourceRomaji = dictForm?.romaji || cleanRomaji;
+    const plainExtras = derivePlainTeTaNai(dictSourceKanji, dictSourceReading, dictSourceRomaji, wordType);
+
+    const insertAfter = (predicate: (f: WordFormItem) => boolean, item: WordFormItem) => {
+      const idx = result.findIndex(predicate);
+      if (idx !== -1) {
+        result.splice(idx + 1, 0, item);
+      } else {
+        result.push(item);
+      }
+    };
+
+    // A1. GUARANTEE: Thể lịch sự (ます)
+    if (!politeForm && masuStem?.value) {
+      const val = `${masuStem.value}ます`;
+      if (!hasValue(val)) {
+        insertAfter(
+          f => f.name.toLowerCase().includes('từ điển'),
+          {
+            id: makeId(),
+            name: 'Thể lịch sự (ます)',
+            value: val,
+            reading: masuStem.reading ? `${masuStem.reading}ます` : '',
+            romaji: masuStem.romaji ? `${masuStem.romaji}masu` : '',
+            meaning: `${rootAction} (lịch sự)`
+          }
+        );
+      }
+    }
+
+    // A2. GUARANTEE: Thể て
+    const hasTe = result.some(
+      f =>
+        !isDerivedNonBase(f) &&
+        f.value &&
+        (f.value.endsWith('て') || f.value.endsWith('で')) &&
+        f.name.toLowerCase().includes('て')
+    );
+    if (!hasTe && plainExtras?.te?.value && !hasValue(plainExtras.te.value)) {
+      insertAfter(
+        f => f.name.includes('ます') && !isDerivedNonBase(f),
+        {
+          id: makeId(),
+          name: 'Thể て',
+          value: plainExtras.te.value,
+          reading: plainExtras.te.reading,
+          romaji: plainExtras.te.romaji,
+          meaning: `${rootAction} (thể nối)`
+        }
+      );
+    }
+
+    // A3. GUARANTEE: Thể quá khứ khẳng định ngắn (た)
+    const hasTa = result.some(
+      f =>
+        !isDerivedNonBase(f) &&
+        f.value &&
+        (f.value.endsWith('た') || f.value.endsWith('だ')) &&
+        !f.value.endsWith('なかった') &&
+        !f.value.endsWith('ました') &&
+        !f.value.endsWith('ませんでした') &&
+        !f.value.endsWith('たかった')
+    );
+    if (!hasTa && plainExtras?.ta?.value && !hasValue(plainExtras.ta.value)) {
+      insertAfter(
+        f => f.name.toLowerCase().includes('thể て') && !isDerivedNonBase(f),
+        {
+          id: makeId(),
+          name: 'Thể quá khứ khẳng định ngắn (た)',
+          value: plainExtras.ta.value,
+          reading: plainExtras.ta.reading,
+          romaji: plainExtras.ta.romaji,
+          meaning: `đã ${rootAction}`
+        }
+      );
+    }
+
+    // A4. GUARANTEE: Thể quá khứ khẳng định lịch sự (ました) — e.g. 忘れる -> 忘れました
+    if (!politePastForm && masuStem?.value) {
+      const val = `${masuStem.value}ました`;
+      if (!hasValue(val)) {
+        insertAfter(
+          f =>
+            !isDerivedNonBase(f) &&
+            (f.name.toLowerCase().includes('quá khứ khẳng định ngắn') ||
+              f.name.toLowerCase().includes('thể た') ||
+              f.name.includes('(た)')),
+          {
+            id: makeId(),
+            name: 'Thể quá khứ khẳng định lịch sự (ました)',
+            value: val,
+            reading: masuStem.reading ? `${masuStem.reading}ました` : '',
+            romaji: masuStem.romaji ? `${masuStem.romaji}mashita` : '',
+            meaning: `đã ${rootAction} (lịch sự)`
+          }
+        );
+      }
+    }
+
+    // A5. GUARANTEE: Thể phủ định hiện tại ngắn (ない)
+    if (!plainNeg && plainExtras?.nai?.value && !hasValue(plainExtras.nai.value)) {
+      insertAfter(
+        f => f.value?.endsWith('ました') && !isDerivedNonBase(f),
+        {
+          id: makeId(),
+          name: 'Thể phủ định hiện tại ngắn (ない)',
+          value: plainExtras.nai.value,
+          reading: plainExtras.nai.reading,
+          romaji: plainExtras.nai.romaji,
+          meaning: `không ${rootAction}`
+        }
+      );
+    }
+
+    // A6. GUARANTEE: Thể phủ định hiện tại lịch sự (ません)
+    if (!politeNeg && masuStem?.value) {
+      const val = `${masuStem.value}ません`;
+      if (!hasValue(val)) {
+        insertAfter(
+          f =>
+            !isDerivedNonBase(f) &&
+            (f.value?.endsWith('ない') || f.name.toLowerCase().includes('phủ định')),
+          {
+            id: makeId(),
+            name: 'Thể phủ định hiện tại lịch sự (ません)',
+            value: val,
+            reading: masuStem.reading ? `${masuStem.reading}ません` : '',
+            romaji: masuStem.romaji ? `${masuStem.romaji}masen` : '',
+            meaning: `không ${rootAction} (lịch sự)`
+          }
+        );
+      }
+    }
 
     // A. GUARANTEE: Thể quá khứ phủ định ngắn (thể なかった)
-    const hasNakatta = result.some(f => 
-      f.value && f.value.endsWith('なかった') && 
-      !f.name.includes('khả năng') && 
-      !f.name.includes('muốn') &&
-      !f.value.endsWith('たくなかった') &&
-      !f.value.endsWith('れなかった') &&
-      !f.value.endsWith('られなかった') &&
-      !f.value.endsWith('できなかった')
+    const hasNakatta = result.some(
+      f =>
+        f.value &&
+        f.value.endsWith('なかった') &&
+        !isDerivedNonBase(f) &&
+        !f.value.endsWith('たくなかった') &&
+        !f.value.endsWith('れなかった') &&
+        !f.value.endsWith('られなかった') &&
+        !f.value.endsWith('できなかった')
     );
 
     if (!hasNakatta) {
@@ -213,13 +462,22 @@ export function ensureCompleteForms(params: {
       let nakattaReading = '';
       let nakattaRomaji = '';
 
-      if (plainNeg) {
-        nakattaValue = plainNeg.value.replace(/ない$/, 'なかった');
-        nakattaReading = plainNeg.reading ? plainNeg.reading.replace(/ない$/, 'なかった') : '';
-        nakattaRomaji = plainNeg.romaji ? plainNeg.romaji.replace(/nai$/i, 'nakatta') : '';
+      const effectivePlainNeg =
+        plainNeg ||
+        result.find(
+          f =>
+            f.value &&
+            f.value.endsWith('ない') &&
+            !isDerivedNonBase(f) &&
+            !f.value.endsWith('たくない')
+        );
+
+      if (effectivePlainNeg) {
+        nakattaValue = effectivePlainNeg.value.replace(/ない$/, 'なかった');
+        nakattaReading = effectivePlainNeg.reading ? effectivePlainNeg.reading.replace(/ない$/, 'なかった') : '';
+        nakattaRomaji = effectivePlainNeg.romaji ? effectivePlainNeg.romaji.replace(/nai$/i, 'nakatta') : '';
       } else {
-        // Derive from verb root
-        const inflected = deriveNegativePast(cleanWord, cleanReading, cleanRomaji, wordType);
+        const inflected = deriveNegativePast(dictSourceKanji, dictSourceReading, dictSourceRomaji, wordType);
         if (inflected) {
           nakattaValue = inflected.value;
           nakattaReading = inflected.reading;
@@ -228,18 +486,23 @@ export function ensureCompleteForms(params: {
       }
 
       if (nakattaValue && !hasValue(nakattaValue)) {
-        const insertIdx = result.findIndex(f => f.name.includes('phủ định') || f.name.includes('quá khứ'));
+        const idx = (() => {
+          const masenIdx = result.findIndex(f => !isDerivedNonBase(f) && f.value?.endsWith('ません'));
+          if (masenIdx !== -1) return masenIdx;
+          const naiIdx = result.findIndex(f => !isDerivedNonBase(f) && f.value?.endsWith('ない'));
+          if (naiIdx !== -1) return naiIdx;
+          return result.findIndex(f => !isDerivedNonBase(f) && f.name.toLowerCase().includes('phủ định'));
+        })();
         const newForm: WordFormItem = {
-          id: (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Math.random())),
+          id: makeId(),
           name: 'Thể quá khứ phủ định ngắn (thể なかった)',
           value: nakattaValue,
           reading: nakattaReading,
           romaji: nakattaRomaji,
           meaning: `đã không ${rootAction}`
         };
-
-        if (insertIdx !== -1) {
-          result.splice(insertIdx + 1, 0, newForm);
+        if (idx !== -1) {
+          result.splice(idx + 1, 0, newForm);
         } else {
           result.push(newForm);
         }
@@ -247,48 +510,57 @@ export function ensureCompleteForms(params: {
     }
 
     // B. GUARANTEE: Thể quá khứ phủ định lịch sự (thể ませんでした)
-    const hasMasendeshita = result.some(f => f.value && f.value.endsWith('ませんでした') && !f.name.includes('khả năng'));
-    if (!hasMasendeshita) {
-      let masendeshitaValue = '';
-      let masendeshitaReading = '';
-      let masendeshitaRomaji = '';
-
-      if (politeNeg) {
-        masendeshitaValue = politeNeg.value.replace(/ません$/, 'ませんでした');
-        masendeshitaReading = politeNeg.reading ? politeNeg.reading.replace(/ません$/, 'ませんでした') : '';
-        masendeshitaRomaji = politeNeg.romaji ? politeNeg.romaji.replace(/masen$/i, 'masendeshita') : '';
-      } else {
-        const politeForm = result.find(f => f.value && f.value.endsWith('ます'));
-        if (politeForm) {
-          masendeshitaValue = politeForm.value.replace(/ます$/, 'ませんでした');
-          masendeshitaReading = politeForm.reading ? politeForm.reading.replace(/ます$/, 'ませんでした') : '';
-          masendeshitaRomaji = politeForm.romaji ? politeForm.romaji.replace(/masu$/i, 'masendeshita') : '';
-        }
+    if (!politePastNeg && masuStem?.value) {
+      const masendeshitaValue = `${masuStem.value}ませんでした`;
+      if (!hasValue(masendeshitaValue)) {
+        insertAfter(
+          f => !isDerivedNonBase(f) && f.value?.endsWith('なかった'),
+          {
+            id: makeId(),
+            name: 'Thể quá khứ phủ định lịch sự (thể ませんでした)',
+            value: masendeshitaValue,
+            reading: masuStem.reading ? `${masuStem.reading}ませんでした` : '',
+            romaji: masuStem.romaji ? `${masuStem.romaji}masendeshita` : '',
+            meaning: `đã không ${rootAction} (lịch sự)`
+          }
+        );
       }
+    }
 
-      if (masendeshitaValue && !hasValue(masendeshitaValue)) {
-        result.push({
-          id: (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Math.random())),
-          name: 'Thể quá khứ phủ định lịch sự (thể ませんでした)',
-          value: masendeshitaValue,
-          reading: masendeshitaReading,
-          romaji: masendeshitaRomaji,
-          meaning: `đã không ${rootAction} (lịch sự)`
-        });
+    // B2. GUARANTEE: Thể ý chí lịch sự (ましょう)
+    if (!politeVolitional && masuStem?.value) {
+      const val = `${masuStem.value}ましょう`;
+      if (!hasValue(val)) {
+        insertAfter(
+          f => !isDerivedNonBase(f) && f.name.toLowerCase().includes('ý chí'),
+          {
+            id: makeId(),
+            name: 'Thể ý chí lịch sự (ましょう)',
+            value: val,
+            reading: masuStem.reading ? `${masuStem.reading}ましょう` : '',
+            romaji: masuStem.romaji ? `${masuStem.romaji}mashou` : '',
+            meaning: `hãy cùng ${rootAction} (lịch sự)`
+          }
+        );
       }
     }
 
     // C. GUARANTEE: Thể khả năng (quá khứ phủ định) if potential forms exist
-    const hasPotPastNeg = result.some(f => 
-      f.name.includes('khả năng') && 
-      (f.name.includes('quá khứ phủ định') || (f.value && (f.value.endsWith('れなかった') || f.value.endsWith('られなかった') || f.value.endsWith('できなかった'))))
+    const hasPotPastNeg = result.some(
+      f =>
+        f.name.toLowerCase().includes('khả năng') &&
+        (f.name.toLowerCase().includes('quá khứ phủ định') ||
+          (f.value &&
+            (f.value.endsWith('れなかった') ||
+              f.value.endsWith('られなかった') ||
+              f.value.endsWith('できなかった'))))
     );
 
     if (!hasPotPastNeg && potNeg) {
       const potPastVal = potNeg.value.replace(/ない$/, 'なかった');
       if (!hasValue(potPastVal)) {
         result.push({
-          id: (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Math.random())),
+          id: makeId(),
           name: 'Thể khả năng (quá khứ phủ định)',
           value: potPastVal,
           reading: potNeg.reading ? potNeg.reading.replace(/ない$/, 'なかった') : '',
@@ -300,6 +572,185 @@ export function ensureCompleteForms(params: {
   }
 
   return result;
+}
+
+const GODAN_IRU_ERU_EXCEPTIONS = new Set([
+  '帰る', 'かえる', '切る', 'きる', '知る', 'しる', '走る', 'はしる',
+  '入る', 'はいる', '減る', 'へる', '散る', 'ちる', '滑る', 'すべる',
+  '蹴る', 'ける', '要る', '限る', 'かぎる', '握る', 'にぎる',
+  '焦る', 'あせる', 'しゃべる', '喋る', '練る', '参る', 'まいる',
+  '照る', 'てる', '湿る', 'しめる', '茂る', 'しげる', '遮る', 'さえぎる'
+]);
+
+function isIchidanVerb(k: string, r: string, wordType: string): boolean {
+  const isExplicitGroup1 =
+    /nhóm\s*(I|1)(?![I])/i.test(wordType) && !/nhóm\s*(II|III|2|3)/i.test(wordType);
+  if (isExplicitGroup1) return false;
+
+  const isExplicitGroup2 =
+    /nhóm\s*(II|2)(?![I])/i.test(wordType) && !/nhóm\s*(III|3)/i.test(wordType);
+  if (isExplicitGroup2) return k.endsWith('る');
+
+  if (!k.endsWith('る')) return false;
+  if (GODAN_IRU_ERU_EXCEPTIONS.has(k) || (r && GODAN_IRU_ERU_EXCEPTIONS.has(r))) return false;
+
+  return (
+    /[いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ]る$/.test(k) ||
+    /[いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ]る$/.test(r) ||
+    k.endsWith('いる') ||
+    k.endsWith('える') ||
+    k.endsWith('ねる') ||
+    k.endsWith('れる')
+  );
+}
+
+/**
+ * Derives the ます stem (連用形) from a dictionary-form Japanese verb.
+ */
+function deriveMasuStem(
+  kanji: string,
+  reading: string,
+  romaji: string,
+  wordType: string
+): { value: string; reading: string; romaji: string } | null {
+  const k = kanji.trim();
+  const r = reading.trim();
+  const rom = romaji.trim();
+  if (!k) return null;
+
+  if (k.endsWith('する')) {
+    return {
+      value: `${k.slice(0, -2)}し`,
+      reading: r ? `${r.slice(0, -2)}し` : '',
+      romaji: rom ? rom.replace(/suru$/i, 'shi') : ''
+    };
+  }
+  if (k === '来る' || k === 'くる') {
+    return { value: '来', reading: 'き', romaji: 'ki' };
+  }
+  if (isIchidanVerb(k, r, wordType)) {
+    return {
+      value: k.slice(0, -1),
+      reading: r ? r.slice(0, -1) : '',
+      romaji: rom ? rom.replace(/ru$/i, '') : ''
+    };
+  }
+
+  const godanMasuMap: Record<string, { kana: string; romFrom: RegExp; romTo: string }> = {
+    'う': { kana: 'い', romFrom: /u$/i, romTo: 'i' },
+    'く': { kana: 'き', romFrom: /ku$/i, romTo: 'ki' },
+    'ぐ': { kana: 'ぎ', romFrom: /gu$/i, romTo: 'gi' },
+    'す': { kana: 'し', romFrom: /su$/i, romTo: 'shi' },
+    'つ': { kana: 'ち', romFrom: /tsu$/i, romTo: 'chi' },
+    'ぬ': { kana: 'に', romFrom: /nu$/i, romTo: 'ni' },
+    'ぶ': { kana: 'び', romFrom: /bu$/i, romTo: 'bi' },
+    'む': { kana: 'み', romFrom: /mu$/i, romTo: 'mi' },
+    'る': { kana: 'り', romFrom: /ru$/i, romTo: 'ri' }
+  };
+
+  const last = k.slice(-1);
+  const entry = godanMasuMap[last];
+  if (!entry) return null;
+
+  return {
+    value: `${k.slice(0, -1)}${entry.kana}`,
+    reading: r ? `${r.slice(0, -1)}${entry.kana}` : '',
+    romaji: rom ? rom.replace(entry.romFrom, entry.romTo) : ''
+  };
+}
+
+/**
+ * Derives basic plain て / た / ない forms from a dictionary-form Japanese verb.
+ */
+function derivePlainTeTaNai(
+  kanji: string,
+  reading: string,
+  romaji: string,
+  wordType: string
+): {
+  te: { value: string; reading: string; romaji: string };
+  ta: { value: string; reading: string; romaji: string };
+  nai: { value: string; reading: string; romaji: string };
+} | null {
+  const k = kanji.trim();
+  const r = reading.trim();
+  const rom = romaji.trim();
+  if (!k) return null;
+
+  const negPast = deriveNegativePast(k, r, rom, wordType);
+  const nai = negPast
+    ? {
+        value: negPast.value.replace(/なかった$/, 'ない'),
+        reading: negPast.reading ? negPast.reading.replace(/なかった$/, 'ない') : '',
+        romaji: negPast.romaji ? negPast.romaji.replace(/nakatta$/i, 'nai') : ''
+      }
+    : null;
+  if (!nai) return null;
+
+  if (k.endsWith('する')) {
+    const sk = k.slice(0, -2);
+    const sr = r ? r.slice(0, -2) : '';
+    const srom = rom ? rom.replace(/suru$/i, '') : '';
+    return {
+      te: { value: `${sk}して`, reading: sr ? `${sr}して` : '', romaji: srom ? `${srom}shite` : '' },
+      ta: { value: `${sk}した`, reading: sr ? `${sr}した` : '', romaji: srom ? `${srom}shita` : '' },
+      nai
+    };
+  }
+  if (k === '来る' || k === 'くる') {
+    return {
+      te: { value: '来て', reading: 'きて', romaji: 'kite' },
+      ta: { value: '来た', reading: 'きた', romaji: 'kita' },
+      nai
+    };
+  }
+  if (k === '行く' || k === 'いく') {
+    return {
+      te: { value: `${k.slice(0, -1)}って`, reading: 'いって', romaji: 'itte' },
+      ta: { value: `${k.slice(0, -1)}った`, reading: 'いった', romaji: 'itta' },
+      nai
+    };
+  }
+  if (isIchidanVerb(k, r, wordType)) {
+    const sk = k.slice(0, -1);
+    const sr = r ? r.slice(0, -1) : '';
+    const srom = rom ? rom.replace(/ru$/i, '') : '';
+    return {
+      te: { value: `${sk}て`, reading: sr ? `${sr}て` : '', romaji: srom ? `${srom}te` : '' },
+      ta: { value: `${sk}た`, reading: sr ? `${sr}た` : '', romaji: srom ? `${srom}ta` : '' },
+      nai
+    };
+  }
+
+  const last = k.slice(-1);
+  const godanTeTaMap: Record<string, { te: string; ta: string; romFrom: RegExp; teRom: string; taRom: string }> = {
+    'う': { te: 'って', ta: 'った', romFrom: /u$/i, teRom: 'tte', taRom: 'tta' },
+    'つ': { te: 'って', ta: 'った', romFrom: /tsu$/i, teRom: 'tte', taRom: 'tta' },
+    'る': { te: 'って', ta: 'った', romFrom: /ru$/i, teRom: 'tte', taRom: 'tta' },
+    'ぬ': { te: 'んで', ta: 'んだ', romFrom: /nu$/i, teRom: 'nde', taRom: 'nda' },
+    'ぶ': { te: 'んで', ta: 'んだ', romFrom: /bu$/i, teRom: 'nde', taRom: 'nda' },
+    'む': { te: 'んで', ta: 'んだ', romFrom: /mu$/i, teRom: 'nde', taRom: 'nda' },
+    'く': { te: 'いて', ta: 'いた', romFrom: /ku$/i, teRom: 'ite', taRom: 'ita' },
+    'ぐ': { te: 'いで', ta: 'いだ', romFrom: /gu$/i, teRom: 'ide', taRom: 'ida' },
+    'す': { te: 'して', ta: 'した', romFrom: /su$/i, teRom: 'shite', taRom: 'shita' }
+  };
+
+  const entry = godanTeTaMap[last];
+  if (!entry) return null;
+
+  return {
+    te: {
+      value: `${k.slice(0, -1)}${entry.te}`,
+      reading: r ? `${r.slice(0, -1)}${entry.te}` : '',
+      romaji: rom ? rom.replace(entry.romFrom, entry.teRom) : ''
+    },
+    ta: {
+      value: `${k.slice(0, -1)}${entry.ta}`,
+      reading: r ? `${r.slice(0, -1)}${entry.ta}` : '',
+      romaji: rom ? rom.replace(entry.romFrom, entry.taRom) : ''
+    },
+    nai
+  };
 }
 
 /**
@@ -332,22 +783,7 @@ function deriveNegativePast(kanji: string, reading: string, romaji: string, word
   }
 
   // Ichidan (Group 2) verbs - e.g. 入れる, 寝る, 食べる, 起きる, 忘れる
-  const isGroup2 = wordType.includes('nhóm II') || wordType.includes('nhóm 2') || (
-    k.endsWith('る') && (
-      /[いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ]る$/.test(k) ||
-      /[いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ]る$/.test(r) ||
-      r.endsWith('いる') || r.endsWith('える') || r.endsWith('ねる') || r.endsWith('れる') ||
-      k.endsWith('いる') || k.endsWith('える') || k.endsWith('ねる') || k.endsWith('れる') ||
-      k.endsWith('寝る') || k.endsWith('食べる') || k.endsWith('起きる') || k.endsWith('見る') || k.endsWith('入れる')
-    ) && !(
-      // Godan (Group 1) exceptions that end in -iru / -eru
-      k === '帰る' || k === 'かえる' || k === '切る' || k === 'きる' || k === '知る' || k === 'しる' ||
-      k === '走る' || k === 'はしる' || k === '入る' || k === 'はいる' || k === '減る' || k === 'へる' ||
-      k === '散る' || k === 'ちる' || k === '滑る' || k === 'すべる' || k === '蹴る' || k === 'ける'
-    )
-  );
-
-  if (isGroup2 && k.endsWith('る')) {
+  if (isIchidanVerb(k, r, wordType)) {
     const stemK = k.slice(0, -1);
     const stemR = r ? r.slice(0, -1) : '';
     const stemRom = rom ? rom.replace(/ru$/i, '') : '';

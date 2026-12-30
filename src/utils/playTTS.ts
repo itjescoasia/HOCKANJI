@@ -127,6 +127,16 @@ export const fetchServerTtsAudio = async (
   return null;
 };
 
+export const stopActiveAudio = () => {
+  if (currentActiveAudio) {
+    try {
+      currentActiveAudio.pause();
+      currentActiveAudio.currentTime = 0;
+    } catch {}
+    currentActiveAudio = null;
+  }
+};
+
 /**
  * Play Japanese pronunciation using the server-side Gemini AI TTS voice (/api/tts/gemini).
  * Caches generated WAV audio locally in IndexedDB for instant 0ms replay.
@@ -134,12 +144,13 @@ export const fetchServerTtsAudio = async (
  */
 export const playGeminiTTS = async (
   text: string,
-  options?: { waitForEnd?: boolean; voice?: string }
+  options?: { waitForEnd?: boolean; voice?: string; playbackRate?: number }
 ): Promise<{ ok: boolean; error?: string }> => {
   const cleanText = (text || '').trim();
   if (!cleanText) return { ok: false, error: 'Không có văn bản để phát âm.' };
 
   const voice = options?.voice || 'Kore';
+  const rate = options?.playbackRate && options.playbackRate > 0 ? options.playbackRate : 1;
   const cacheKey = `gemini_ja_v1:${voice}:${cleanText}`;
 
   const playDataUrl = (dataUrl: string): Promise<{ ok: boolean; error?: string }> => {
@@ -151,6 +162,7 @@ export const playGeminiTTS = async (
         } catch {}
       }
       const audio = new Audio(dataUrl);
+      audio.playbackRate = rate;
       currentActiveAudio = audio;
 
       try {

@@ -67,6 +67,7 @@ interface DashboardProps {
   onNavigateToWord?: (word: string, isIntensive: boolean, id: string) => void;
   onNavigateToQuiz?: () => void;
   onNavigateToN4Vocab?: () => void;
+  onNavigateToListening?: () => void;
 }
 
 const DAILY_GOAL_OPTIONS = [20, 40, 60, 80];
@@ -97,6 +98,7 @@ export default function Dashboard({
   onNavigateToWord,
   onNavigateToQuiz,
   onNavigateToN4Vocab,
+  onNavigateToListening,
 }: DashboardProps) {
   const [furiganaMode, setFuriganaMode] = usePersistentState<FuriganaMode>('app_furigana_mode', 'always');
   const [dailyGoalTarget, setDailyGoalTarget] = usePersistentState<number>('app_daily_goal', 40);
@@ -1168,11 +1170,20 @@ export default function Dashboard({
                 </span>
               </button>
             )}
-            {onStartSentenceReview && (
+            {onNavigateToListening ? (
+              <button
+                type="button"
+                onClick={onNavigateToListening}
+                className="flex items-center gap-2.5 px-4 min-h-[44px] sm:min-h-0 py-2.5 rounded-xl bg-theme-base-alt/70 hover:bg-theme-hover text-xs font-medium text-theme-primary transition-colors cursor-pointer"
+              >
+                <Headphones className="w-3.5 h-3.5 text-theme-accent shrink-0" />
+                <span className="truncate">Nghe &amp; Chọn nghĩa</span>
+              </button>
+            ) : onStartSentenceReview && (
               <button
                 type="button"
                 onClick={() => onStartSentenceReview("JA_TO_VI", null, false, true)}
-                className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-theme-base-alt/70 hover:bg-theme-hover text-xs font-medium text-theme-primary transition-colors cursor-pointer"
+                className="flex items-center gap-2.5 px-4 min-h-[44px] sm:min-h-0 py-2.5 rounded-xl bg-theme-base-alt/70 hover:bg-theme-hover text-xs font-medium text-theme-primary transition-colors cursor-pointer"
               >
                 <Headphones className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
                 <span className="truncate">Nghe câu (Nhật → Việt)</span>

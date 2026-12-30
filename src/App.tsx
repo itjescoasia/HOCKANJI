@@ -6,7 +6,7 @@ import { useStudyStats } from './hooks/useStudyStats';
 import { useIntensiveVocab } from './hooks/useIntensiveVocab';
 import { getLocalDateString, getEndOfTodayTimestamp } from './lib/dateUtils';
 import Login from './components/Login';
-import { BookMarked, BookOpen, Home, X, PlusCircle, LogOut, Lightbulb, MessageSquare, Settings, CheckSquare, Check, Palette, Brain, Layers, ChevronDown, LayoutGrid } from 'lucide-react';
+import { BookMarked, BookOpen, Home, X, PlusCircle, LogOut, Lightbulb, MessageSquare, Settings, CheckSquare, Check, Palette, Brain, Layers, ChevronDown, LayoutGrid, Headphones } from 'lucide-react';
 import GooeyNav, { GooeyNavItem } from './components/GooeyNav';
 import { auth, db } from './lib/firebase';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
@@ -131,6 +131,7 @@ const N4QuizView = lazyWithRetry(() => import('./components/N4QuizView'));
 const ForgottenVocabSession = lazyWithRetry(() => import('./components/ForgottenVocabSession'));
 const N4VocabReview = lazyWithRetry(() => import('./components/N4VocabReview'));
 const KanjiStudyView = lazyWithRetry(() => import('./components/KanjiStudyView'));
+const ListeningQuizView = lazyWithRetry(() => import('./components/ListeningQuizView'));
 
 const ViewLoader = () => (
   <div className="flex-1 flex items-center justify-center min-h-[45vh] py-12">
@@ -623,6 +624,7 @@ export default function App() {
     { id: 'list', label: 'Kho từ vựng', shortLabel: 'Kho từ', icon: BookMarked },
   ], []);
   const secondaryNavItems = useMemo(() => [
+    { id: 'listening_quiz', label: 'Nghe & Chọn nghĩa', shortLabel: 'Nghe chọn', icon: Headphones },
     { id: 'quiz', label: 'Trắc nghiệm N4', shortLabel: 'Trắc nghiệm', icon: CheckSquare },
     { id: 'intensive_vocab', label: 'Chuyên đề', shortLabel: 'Chuyên đề', icon: Lightbulb },
     { id: 'conversation', label: 'Hội thoại', shortLabel: 'Hội thoại', icon: MessageSquare },
@@ -1066,6 +1068,7 @@ export default function App() {
               onUpdateIntensiveWord={updateIntensiveWord}
               onNavigateToQuiz={() => handleNavigate('quiz')}
               onNavigateToN4Vocab={() => handleNavigate('n4_vocab')}
+              onNavigateToListening={() => handleNavigate('listening_quiz')}
               onNavigateToWord={(word, isIntensive, id) => {
                 if (isIntensive) {
                   setIntensiveSearchQuery(word);
@@ -1165,6 +1168,18 @@ export default function App() {
               />
             </LazyBoundary>
           </div>
+        )}
+
+        {!isSentenceReviewOpen && view === 'listening_quiz' && (
+          <LazyBoundary fallback={<ViewLoader />} onReset={() => setView('dashboard')}>
+            <ListeningQuizView
+              deck={deck}
+              intensiveDeck={intensiveDeck}
+              conversations={conversations}
+              onRecordReview={(isCorrect) => recordReview(isCorrect, false, false, isCorrect)}
+              onExit={() => handleNavigate('dashboard')}
+            />
+          </LazyBoundary>
         )}
 
         {!isSentenceReviewOpen && view === 'conversation' && (

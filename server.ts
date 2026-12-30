@@ -745,7 +745,7 @@ QUY TẮC BẮT BUỘC (chỉ dùng văn bản thuần túy, KHÔNG dùng Markdo
 5. "meaning": Nghĩa tiếng Việt ngắn gọn, chính xác.
 6. "kanjiExplanation": Nếu từ có Kanji, giải thích ngắn gọn cấu tạo bộ thủ / ý nghĩa từng chữ Hán. Nếu không có Kanji thì để trống.
 7. "wordType": CHỌN 1 GIÁ TRỊ: 'Danh từ', 'Động từ nhóm I (Tha động từ)', 'Động từ nhóm I (Tự động từ)', 'Động từ nhóm I', 'Động từ nhóm II (Tha động từ)', 'Động từ nhóm II (Tự động từ)', 'Động từ nhóm II', 'Động từ nhóm III (Tha động từ)', 'Động từ nhóm III (Tự động từ)', 'Động từ nhóm III', 'Tính từ i', 'Tính từ na', 'Trạng từ', 'Ngữ pháp', 'Khác'. Với động từ, BẮT BUỘC ghi rõ Tha động từ hoặc Tự động từ nếu xác định được.
-8. "forms": Mảng các thể chia cơ bản quan trọng (hệ thống backend sẽ bổ sung nốt các biến thể chuẩn cho Động từ/Tính từ/Danh từ, nhưng với thể đặc biệt hoặc dạng đã chia như Thể lịch sự, Thể て, Thể ない, Thể quá khứ た, Thể khả năng, Thể bị động, Thể sai khiến, ~たい, [Danh từ]だ... hãy điền đầy đủ { name, value, reading, romaji, meaning }).
+8. "forms": Mảng các thể chia đầy đủ cho Động từ/Tính từ/Danh từ (với động từ BẮT BUỘC có đủ cả thể ngắn lẫn lịch sự: Thể từ điển, Thể lịch sự ます, Thể て, Thể quá khứ ngắn た, Thể quá khứ khẳng định lịch sự ました, Thể phủ định ngắn ない, Thể phủ định lịch sự ません, Thể quá khứ phủ định ngắn なかった, Thể quá khứ phủ định lịch sự ませんでした, Thể ý chí よう/ましょう, Thể khả năng, Thể bị động, Thể sai khiến, ~たい; với danh từ có [Danh từ]だ...), điền đầy đủ { name, value, reading, romaji, meaning }.
 9. "examples": Mỗi từ tạo 5 đến 6 câu ví dụ tự nhiên, đúng ngữ pháp, xếp từ dễ đến khó, có chủ ngữ và ngữ cảnh rõ ràng. Mỗi ví dụ gồm { sentence, furigana (dạng 漢字[かんじ]), reading, romaji, translation }.
 
 Trả về JSON hợp lệ theo đúng cấu trúc:
