@@ -198,7 +198,7 @@ export default function WordDetailModal({
                   const currentMastered = isWordMastered(word);
                   onToggleStatus(word.id, currentMastered ? 'learning' : 'mastered');
                 }}
-                className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-all cursor-pointer shadow-xs select-none ${
+                className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs select-none ${
                   isWordMastered(word)
                     ? 'bg-green-500/15 text-green-600 dark:text-green-400 border-green-500/35 hover:bg-green-500/25'
                     : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/35 hover:bg-amber-500/25'
@@ -225,7 +225,7 @@ export default function WordDetailModal({
               id="word-detail-forgotten-btn"
               type="button"
               onClick={handleToggleForgotten}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer shadow-xs ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs ${
                 word.isForgotten
                   ? 'bg-rose-500/20 text-rose-500 border-rose-500/50 hover:bg-rose-500/30'
                   : 'bg-theme-hover text-theme-primary/80 hover:text-rose-500 border-theme-subtle hover:border-rose-500/40 hover:bg-rose-500/5'
@@ -242,7 +242,7 @@ export default function WordDetailModal({
 
             <button
               onClick={handleCopy}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-theme-primary/80 hover:text-theme-accent bg-theme-hover hover:bg-theme-subtle/40 border border-theme-subtle transition-all cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-theme-primary/80 hover:text-theme-accent bg-theme-hover hover:bg-theme-subtle/40 border border-theme-subtle transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer"
               title="Sao chép toàn bộ thông tin từ vựng"
             >
               {copied ? (
@@ -295,7 +295,7 @@ export default function WordDetailModal({
                       <>
                         <button
                           onClick={(e) => playAudio(e, word.word || word.reading, effectiveHeroAudio)}
-                          className={`p-2 rounded-full border border-theme-subtle shadow-sm transition-all duration-200 cursor-pointer ${
+                          className={`p-2 rounded-full border border-theme-subtle shadow-sm transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-200 cursor-pointer ${
                             activeAudioText === (word.word || word.reading)?.trim()
                               ? 'scale-110 text-theme-accent bg-theme-accent/25 ring-2 ring-theme-accent/50 animate-pulse'
                               : effectiveHeroAudio
@@ -369,7 +369,7 @@ export default function WordDetailModal({
               </div>
               <div className="w-full bg-theme-subtle h-2 rounded-full overflow-hidden mb-2">
                 <div
-                  className={`h-full transition-all duration-500 rounded-full ${
+                  className={`h-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-500 rounded-full ${
                     masteryPercent >= 80
                       ? 'bg-green-500'
                       : masteryPercent >= 40
@@ -389,7 +389,7 @@ export default function WordDetailModal({
                     const currentMastered = isWordMastered(word);
                     onToggleStatus(word.id, currentMastered ? 'learning' : 'mastered');
                   }}
-                  className={`mt-2.5 w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold border transition-all cursor-pointer shadow-xs select-none ${
+                  className={`mt-2.5 w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs select-none ${
                     isWordMastered(word)
                       ? 'bg-green-500/15 text-green-600 dark:text-green-400 border-green-500/30 hover:bg-green-500/25'
                       : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/25'
@@ -447,7 +447,7 @@ export default function WordDetailModal({
                 <Sparkles className="w-4 h-4" />
                 <span>Giải Thích Chi Tiết & Cấu Trúc Ngữ Pháp</span>
               </div>
-              <div className="text-theme-primary/95 text-sm sm:text-base leading-relaxed bg-theme-hover/40 p-5 sm:p-6 rounded-xl border border-theme-subtle border-l-4 border-l-theme-accent shadow-inner markdown-body whitespace-pre-wrap">
+              <div className="text-theme-primary/95 text-sm sm:text-base leading-relaxed bg-theme-base-alt/70 p-5 sm:p-6 rounded-xl border border-theme-subtle markdown-body whitespace-pre-wrap">
                 <Markdown>
                   {((word.category || matchedCard?.wordType) 
                     ? `**Phân loại từ**: ${matchedCard?.wordType || word.category}${verbPairInfo ? ` • **${getTransitivityBadgeLabel(verbPairInfo.transitivity)}**` : ''}\n\n` 
@@ -596,7 +596,7 @@ export default function WordDetailModal({
                   return (
                     <div
                       key={ex.id || idx}
-                      className="p-4 sm:p-5 rounded-xl bg-theme-base-alt border border-theme-subtle hover:border-theme-accent/50 transition-all space-y-2.5 shadow-sm relative group"
+                      className="p-4 sm:p-5 rounded-xl bg-theme-base-alt border border-theme-subtle hover:border-theme-accent/50 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] space-y-2.5 shadow-sm relative group"
                     >
                       {/* Example header & Japanese sentence */}
                       <div className="flex items-start justify-between gap-3">
@@ -642,7 +642,7 @@ export default function WordDetailModal({
                           )}
                           <button
                             onClick={(e) => playAudio(e, ex.sentence, ex.audioUrl)}
-                            className={`p-2 rounded-full border border-theme-subtle transition-all cursor-pointer ${
+                            className={`p-2 rounded-full border border-theme-subtle transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
                               activeAudioText === ex.sentence?.trim()
                                 ? 'scale-110 text-theme-accent bg-theme-accent/25 ring-2 ring-theme-accent/50 animate-pulse'
                                 : ex.audioUrl
@@ -661,7 +661,7 @@ export default function WordDetailModal({
                               setCopiedSentenceIdx(idx);
                               setTimeout(() => setCopiedSentenceIdx(null), 2000);
                             }}
-                            className={`p-2 rounded-full border border-theme-subtle transition-all cursor-pointer ${
+                            className={`p-2 rounded-full border border-theme-subtle transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
                               copiedSentenceIdx === idx
                                 ? 'text-emerald-500 bg-emerald-500/15 border-emerald-500/30'
                                 : 'text-theme-primary/60 hover:text-theme-accent hover:bg-theme-hover'
@@ -732,7 +732,7 @@ export default function WordDetailModal({
           </div>
           <button
             onClick={onClose}
-            className="px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider text-theme-primary/80 hover:text-theme-primary bg-theme-hover hover:bg-theme-subtle/40 border border-theme-subtle transition-all cursor-pointer"
+            className="px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider text-theme-primary/80 hover:text-theme-primary bg-theme-hover hover:bg-theme-subtle/40 border border-theme-subtle transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer"
           >
             Đóng
           </button>

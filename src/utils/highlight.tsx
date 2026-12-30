@@ -112,7 +112,7 @@ export const RelatedHighlight: React.FC<{ text: string, type: 'hiragana' | 'roma
       return (
         <Fragment>
           {before}
-          <span className="rounded transition-all duration-200 bg-theme-accent text-theme-inverted font-semibold shadow-sm relative">
+          <span className="rounded transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-200 bg-theme-accent text-theme-inverted font-semibold shadow-sm relative">
             {match}
           </span>
           {after}
@@ -720,7 +720,7 @@ const VocabularyDetailWindow: React.FC<VocabularyDetailWindowProps> = ({
                   id="word-detail-save-btn"
                   type="button"
                   onClick={handleSaveEdit}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted transition-all cursor-pointer shadow-xs"
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>Lưu thay đổi</span>
@@ -740,7 +740,7 @@ const VocabularyDetailWindow: React.FC<VocabularyDetailWindowProps> = ({
                     });
                     setIsEditing(true);
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-theme-subtle bg-theme-base-alt hover:border-theme-accent hover:text-theme-accent text-theme-primary/80 transition-all cursor-pointer shadow-xs"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-theme-subtle bg-theme-base-alt hover:border-theme-accent hover:text-theme-accent text-theme-primary/80 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs"
                   title="Chỉnh sửa nội dung từ vựng này"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
@@ -752,7 +752,7 @@ const VocabularyDetailWindow: React.FC<VocabularyDetailWindowProps> = ({
                   id="word-detail-toggle-forgotten-btn"
                   type="button"
                   onClick={handleToggleForgotten}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer shadow-xs ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs ${
                     currentCard.isForgotten
                       ? 'bg-rose-500/20 text-rose-500 border-rose-500/50 hover:bg-rose-500/30'
                       : 'bg-theme-base-alt text-theme-primary/75 hover:text-rose-500 border-theme-subtle hover:border-rose-500/40 hover:bg-rose-500/5'
@@ -770,7 +770,7 @@ const VocabularyDetailWindow: React.FC<VocabularyDetailWindowProps> = ({
                 <button
                   id="word-detail-copy-btn"
                   onClick={handleCopy}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-theme-primary/80 hover:text-theme-accent bg-theme-base-alt hover:bg-theme-subtle/50 border border-theme-subtle transition-all cursor-pointer shadow-xs"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-theme-primary/80 hover:text-theme-accent bg-theme-base-alt hover:bg-theme-subtle/50 border border-theme-subtle transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs"
                   title={`Sao chép từ vựng: ${currentCard.kanji || currentCard.reading}`}
                 >
                   {copied ? (
@@ -825,7 +825,7 @@ const VocabularyDetailWindow: React.FC<VocabularyDetailWindowProps> = ({
                   type="button"
                   disabled={isGeneratingAI}
                   onClick={autoFillAI}
-                  className="px-3.5 py-2 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted rounded-lg font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-xs shrink-0 disabled:opacity-50"
+                  className="px-3.5 py-2 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted rounded-lg font-bold text-xs flex items-center gap-1.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs shrink-0 disabled:opacity-50"
                 >
                   {isGeneratingAI ? (
                     <>
@@ -1169,7 +1169,7 @@ const VocabularyDetailWindow: React.FC<VocabularyDetailWindowProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveEdit}
-                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted transition-all cursor-pointer shadow-xs"
+                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>Lưu thay đổi</span>
@@ -1215,7 +1215,7 @@ const VocabularyDetailWindow: React.FC<VocabularyDetailWindowProps> = ({
                     <button
                       id="word-detail-audio-btn"
                       onClick={(e) => handleSpeak(e, text || currentCard.kanji || currentCard.reading, effectiveMainAudio)}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all cursor-pointer shadow-xs ${
+                      className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs ${
                         isPlayingAudio
                           ? 'bg-theme-accent text-theme-inverted ring-2 ring-theme-accent/50 scale-105'
                           : effectiveMainAudio
@@ -1231,7 +1231,7 @@ const VocabularyDetailWindow: React.FC<VocabularyDetailWindowProps> = ({
                     {/* Direct MP3 Upload Button */}
                     <label
                       id="word-detail-upload-mp3-btn"
-                      className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer shadow-xs border ${
+                      className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-bold text-xs transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs border ${
                         uploadingMainAudio
                           ? 'opacity-70 pointer-events-none bg-theme-base-alt border-theme-subtle text-theme-primary'
                           : effectiveMainAudio
@@ -1382,7 +1382,7 @@ const VocabularyDetailWindow: React.FC<VocabularyDetailWindowProps> = ({
                   return (
                     <div
                       key={form.id || form.name || fIdx}
-                      className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 transition-all ${
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] ${
                         currentMatchedForm?.name === form.name
                           ? 'border-theme-accent bg-theme-accent/15 shadow-xs'
                           : 'border-theme-subtle bg-theme-base-alt/50 hover:border-theme-accent/40'
@@ -1713,7 +1713,7 @@ const InteractiveWord: React.FC<{ text: string, status: 'good' | 'bad' | 'target
       onMouseLeave={() => setHoveredCard(null)}
     >
       <span 
-        className={`${colorClass} font-bold cursor-pointer hover:underline border-b border-dashed border-current/60 hover:border-current hover:bg-theme-accent/10 rounded-xs px-0.5 transition-all`}
+        className={`${colorClass} font-bold cursor-pointer hover:underline border-b border-dashed border-current/60 hover:border-current hover:bg-theme-accent/10 rounded-xs px-0.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]`}
         onClick={(e) => {
            e.stopPropagation();
            setIsOpen(true);

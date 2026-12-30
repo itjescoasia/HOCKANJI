@@ -648,7 +648,7 @@ export default function CardShuffleDeck({
               type="button"
               onClick={goPrev}
               disabled={total <= 1}
-              className="min-h-[42px] px-4 py-2 rounded-full bg-theme-panel hover:bg-theme-hover border border-theme-subtle text-theme-primary disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1 transition-all duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[42px] px-4 py-2 rounded-full bg-theme-panel hover:bg-theme-hover border border-theme-subtle text-theme-primary disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0"
               title="Thẻ trước (Phím mũi tên trái)"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -659,7 +659,7 @@ export default function CardShuffleDeck({
               type="button"
               onClick={() => goNext(false)}
               disabled={total <= 1}
-              className="min-h-[42px] px-5 py-2 rounded-full bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1 transition-all duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+              className="min-h-[42px] px-5 py-2 rounded-full bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
               title="Xào sang thẻ kế tiếp (Phím mũi tên phải hoặc kéo thẻ)"
             >
               <span>Tiếp</span>
@@ -672,7 +672,7 @@ export default function CardShuffleDeck({
               type="button"
               onClick={isShuffled ? onResetOrder : onShuffleOrder}
               disabled={total <= 1}
-              className={`min-h-[40px] px-3.5 py-2 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] px-3.5 py-2 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 ${
                 isShuffled
                   ? 'bg-theme-accent/12 text-theme-accent border-theme-accent/35 font-semibold'
                   : 'bg-transparent hover:bg-theme-hover text-theme-muted hover:text-theme-primary border-transparent hover:border-theme-subtle'
@@ -687,7 +687,7 @@ export default function CardShuffleDeck({
               type="button"
               onClick={() => setIsAutoPlay((prev) => !prev)}
               disabled={total <= 1}
-              className={`min-h-[40px] px-3.5 py-2 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] px-3.5 py-2 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-150 active:scale-[0.96] cursor-pointer whitespace-nowrap shrink-0 ${
                 isAutoPlay
                   ? 'bg-theme-accent text-theme-inverted border-theme-accent'
                   : 'bg-transparent hover:bg-theme-hover text-theme-muted hover:text-theme-primary border-transparent hover:border-theme-subtle'
@@ -704,7 +704,7 @@ export default function CardShuffleDeck({
         <div className="space-y-1.5 px-1">
           <div className="w-full h-1 bg-theme-subtle/70 rounded-full overflow-hidden">
             <div
-              className="h-full bg-theme-accent/80 rounded-full transition-all duration-300"
+              className="h-full bg-theme-accent/80 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300"
               style={{ width: `${total > 0 ? Math.round(((safeIndex + 1) / total) * 100) : 0}%` }}
             />
           </div>

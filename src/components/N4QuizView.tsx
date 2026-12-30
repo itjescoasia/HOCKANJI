@@ -291,7 +291,7 @@ export const N4QuizView: React.FC<N4QuizViewProps> = ({
           <div className="bg-theme-panel border border-theme-subtle rounded-lg p-0.5 flex items-center">
             <button
               onClick={() => setViewMode('scroll')}
-              className={`px-3 py-1.5 text-xs font-medium rounded transition-all flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 text-xs font-medium rounded transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex items-center gap-1.5 ${
                 viewMode === 'scroll'
                   ? 'bg-theme-accent text-theme-inverted shadow font-semibold'
                   : 'text-theme-primary/70 hover:text-theme-accent'
@@ -303,7 +303,7 @@ export const N4QuizView: React.FC<N4QuizViewProps> = ({
             </button>
             <button
               onClick={() => setViewMode('step')}
-              className={`px-3 py-1.5 text-xs font-medium rounded transition-all flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 text-xs font-medium rounded transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex items-center gap-1.5 ${
                 viewMode === 'step'
                   ? 'bg-theme-accent text-theme-inverted shadow font-semibold'
                   : 'text-theme-primary/70 hover:text-theme-accent'
@@ -454,12 +454,12 @@ export const N4QuizView: React.FC<N4QuizViewProps> = ({
         {/* Progress Bar */}
         <div className="w-full bg-theme-base-alt h-2 rounded-full mt-3 overflow-hidden border border-theme-subtle/50 flex">
           <div 
-            className="bg-emerald-500 h-full transition-all duration-300"
+            className="bg-emerald-500 h-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300"
             style={{ width: `${stats.total > 0 ? (stats.correctCount / stats.total) * 100 : 0}%` }}
             title={`Đúng: ${stats.correctCount} câu`}
           />
           <div 
-            className="bg-red-500 h-full transition-all duration-300"
+            className="bg-red-500 h-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300"
             style={{ width: `${stats.total > 0 ? (stats.incorrectCount / stats.total) * 100 : 0}%` }}
             title={`Sai: ${stats.incorrectCount} câu`}
           />
@@ -594,7 +594,7 @@ export const N4QuizView: React.FC<N4QuizViewProps> = ({
                   handleGenerateNewInfiniteBatch(infiniteBatchSize);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="px-6 py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-sm sm:text-base rounded-xl shadow-lg hover:shadow-xl transition-all inline-flex items-center gap-2 cursor-pointer transform hover:-translate-y-0.5"
+                className="px-6 py-3 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-bold text-sm sm:text-base rounded-xl shadow-xs hover:shadow-sm transition-[color,background-color,box-shadow,transform] inline-flex items-center gap-2 cursor-pointer transform hover:-translate-y-0.5"
               >
                 <RefreshCw className="w-5 h-5 animate-spin-reverse" />
                 Tiếp tục tạo thêm {infiniteBatchSize} câu N4 mới (Vô tận)
@@ -672,7 +672,7 @@ const QuizCardItem: React.FC<QuizCardItemProps> = ({
 }) => {
   return (
     <div 
-      className="bg-theme-panel border border-theme-subtle rounded-xl p-4 sm:p-6 shadow-sm transition-all duration-300"
+      className="bg-theme-panel border border-theme-subtle rounded-xl p-4 sm:p-6 shadow-sm transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300"
       id={`quiz-card-${question.id}`}
     >
       {/* Question Title Header */}
@@ -744,7 +744,7 @@ const QuizCardItem: React.FC<QuizCardItemProps> = ({
               key={optIdx}
               onClick={() => onSelectOption(optIdx)}
               disabled={isAnswered}
-              className={`p-3 sm:p-3.5 px-4 rounded-lg border text-left text-sm sm:text-base transition-all duration-200 flex items-center justify-between ${btnStyle} ${
+              className={`p-3 sm:p-3.5 px-4 rounded-lg border text-left text-sm sm:text-base transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-200 flex items-center justify-between ${btnStyle} ${
                 !isAnswered ? 'cursor-pointer active:scale-[0.99]' : 'cursor-default'
               }`}
             >
@@ -764,7 +764,7 @@ const QuizCardItem: React.FC<QuizCardItemProps> = ({
       {isAnswered && (
         <div className="mt-4 pt-4 border-t-2 border-dashed border-theme-subtle animate-fadeIn space-y-4">
           {/* Full Sentence Callout */}
-          <div className="bg-emerald-500/10 border-l-4 border-emerald-600 dark:border-emerald-500 rounded-r-lg p-3 sm:p-4 flex items-start justify-between gap-2.5 sm:gap-3">
+          <div className="bg-emerald-500/[0.08] border border-emerald-600/25 dark:border-emerald-400/25 rounded-xl p-3 sm:p-4 flex items-start justify-between gap-2.5 sm:gap-3">
             <div className="flex-1 min-w-0">
               <div className="text-xs uppercase tracking-wider text-emerald-800 dark:text-emerald-300 font-bold mb-1">
                 Câu hoàn chỉnh:

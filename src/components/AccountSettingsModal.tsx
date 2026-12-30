@@ -324,7 +324,7 @@ export default function AccountSettingsModal({
         <div className="flex overflow-x-auto no-scrollbar border-b border-theme-subtle px-3 sm:px-5 pt-2 gap-2 bg-theme-panel shrink-0">
           <button
             onClick={() => setActiveTab('profile')}
-            className={`flex items-center gap-2 px-3 sm:px-4 py-2.5 text-xs font-semibold tracking-wider uppercase border-b-2 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex items-center gap-2 px-3 sm:px-4 py-2.5 text-xs font-semibold tracking-wider uppercase border-b-2 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'profile'
                 ? 'border-theme-accent text-theme-accent bg-theme-accent/5'
                 : 'border-transparent text-theme-primary/60 hover:text-theme-primary'
@@ -337,7 +337,7 @@ export default function AccountSettingsModal({
           {isAdmin && (
             <button
               onClick={() => setActiveTab('admin_users')}
-              className={`flex items-center gap-2 px-3 sm:px-4 py-2.5 text-xs font-semibold tracking-wider uppercase border-b-2 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`flex items-center gap-2 px-3 sm:px-4 py-2.5 text-xs font-semibold tracking-wider uppercase border-b-2 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'admin_users'
                   ? 'border-theme-accent text-theme-accent bg-theme-accent/5'
                   : 'border-transparent text-theme-primary/60 hover:text-theme-primary'
@@ -481,7 +481,7 @@ export default function AccountSettingsModal({
                   <button
                     type="submit"
                     disabled={savingProfile}
-                    className="inline-flex items-center gap-2 px-6 py-2.5 bg-theme-accent text-theme-inverted hover:opacity-90 font-semibold text-xs uppercase tracking-wider rounded-lg transition-all shadow-md disabled:opacity-50"
+                    className="inline-flex items-center gap-2 px-6 py-2.5 bg-theme-accent text-theme-inverted hover:opacity-90 font-semibold text-xs uppercase tracking-wider rounded-lg transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] shadow-md disabled:opacity-50"
                   >
                     {savingProfile ? (
                       <>
@@ -557,7 +557,7 @@ export default function AccountSettingsModal({
                     return (
                       <div 
                         key={u.uid}
-                        className={`p-3.5 rounded-lg border transition-all flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+                        className={`p-3.5 rounded-lg border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex flex-col md:flex-row md:items-center justify-between gap-3 ${
                           isMe 
                             ? 'bg-theme-accent/5 border-theme-accent/30 shadow-sm' 
                             : 'bg-theme-panel border-theme-subtle hover:border-theme-primary/20'
@@ -631,7 +631,7 @@ export default function AccountSettingsModal({
                           <button
                             disabled={isUpdating || u.role === 'admin'}
                             onClick={() => handleRoleChange(u, 'admin')}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold uppercase tracking-wider transition-all ${
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold uppercase tracking-wider transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] ${
                               u.role === 'admin'
                                 ? 'bg-amber-700 text-white shadow-sm cursor-default'
                                 : 'bg-theme-base hover:bg-amber-500/10 text-theme-primary/70 hover:text-amber-700 dark:hover:text-amber-300 border border-theme-subtle'
@@ -645,7 +645,7 @@ export default function AccountSettingsModal({
                           <button
                             disabled={isUpdating || u.role === 'user'}
                             onClick={() => handleRoleChange(u, 'user')}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold uppercase tracking-wider transition-all ${
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold uppercase tracking-wider transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] ${
                               u.role === 'user'
                                 ? 'bg-theme-primary text-theme-inverted shadow-sm cursor-default'
                                 : 'bg-theme-base hover:bg-theme-hover text-theme-primary/60 hover:text-theme-primary border border-theme-subtle'

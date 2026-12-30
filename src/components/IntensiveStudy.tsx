@@ -372,7 +372,7 @@ function SortableWordItem({
       <div 
         {...attributes}
         {...listeners}
-        className={`absolute top-2 left-2 p-2 text-theme-primary/20 hover:text-theme-accent opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-grab active:cursor-grabbing z-20 ${isDragDisabled ? 'hidden' : ''}`}
+        className={`absolute top-2 left-2 p-2 text-theme-primary/20 hover:text-theme-accent opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-grab active:cursor-grabbing z-20 ${isDragDisabled ? 'hidden' : ''}`}
         onClick={(e) => e.stopPropagation()}
         title="Kéo thả để sắp xếp"
       >
@@ -393,7 +393,7 @@ function SortableWordItem({
             notify.success('Đã xóa chuyên đề.');
           }
         }}
-        className="absolute top-2 right-2 p-2 text-theme-primary/20 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all rounded hover:bg-theme-panel z-20 cursor-pointer"
+        className="absolute top-2 right-2 p-2 text-theme-primary/20 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] rounded hover:bg-theme-panel z-20 cursor-pointer"
         title="Xoá chuyên đề"
       >
         <Trash2 className="w-4 h-4" />
@@ -436,7 +436,7 @@ function SortableWordItem({
                       Thành thạo
                     </div>
                     <div className="w-32 h-2 bg-theme-subtle rounded-full overflow-hidden relative">
-                      <div className={`absolute top-0 left-0 h-full rounded-full transition-all duration-500 ${colorClass.split(' ')[1]}`} style={{ width: `${percent}%` }} />
+                      <div className={`absolute top-0 left-0 h-full rounded-full transition-[width] duration-500 ${colorClass.split(' ')[1]}`} style={{ width: `${percent}%` }} />
                     </div>
                     <span className={`text-xs font-bold ${colorClass.split(' ')[0]}`}>{percent}%</span>
                   </div>
@@ -461,7 +461,7 @@ function SortableWordItem({
               title={`${word.examples.filter((ex) => ex.jaToViMastered || ex.viToJaMastered || ex.mastered).length} / ${word.examples.length} câu đã nhớ`}
             >
               <div
-                className="bg-green-500 h-full transition-all duration-500"
+                className="bg-green-500 h-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-500"
                 style={{
                   width: `${(word.examples.filter((ex) => ex.jaToViMastered || ex.viToJaMastered || ex.mastered).length / word.examples.length) * 100}%`,
                 }}
@@ -742,7 +742,7 @@ export function LiquidPipeConnector({
             type="button"
             onClick={onPlaySequential}
             disabled={isPlaying}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold text-white shadow-sm cursor-pointer transition-all active:scale-95"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold text-white shadow-sm cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] active:scale-95"
             style={{ backgroundColor: theme.pipeColor }}
             title="Tự động phát âm thanh Câu 1 rồi phát tiếp Câu 2"
           >
@@ -890,7 +890,7 @@ export function LinkSentenceModal({
                     onReorderPairAdjacent(sourceExample.id, companionExample.id);
                     onClose();
                   }}
-                  className="flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-white font-bold text-xs shadow-md cursor-pointer transition-all"
+                  className="flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-white font-bold text-xs shadow-md cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]"
                   style={{ backgroundColor: currentPairTheme ? currentPairTheme.pipeColor : '#06b6d4' }}
                 >
                   <Zap className="w-4 h-4 fill-current" />
@@ -923,7 +923,7 @@ export function LinkSentenceModal({
               return (
                 <div
                   key={item.id}
-                  className="p-3 rounded-xl border transition-all flex items-center justify-between gap-3 bg-theme-panel hover:bg-theme-hover border-theme-subtle"
+                  className="p-3 rounded-xl border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex items-center justify-between gap-3 bg-theme-panel hover:bg-theme-hover border-theme-subtle"
                   style={itemPairTheme ? { borderColor: `${itemPairTheme.pipeColor}50` } : {}}
                 >
                   <div className="flex-1 min-w-0">
@@ -964,7 +964,7 @@ export function LinkSentenceModal({
                       onLink(sourceExample.id, item.id);
                       onClose();
                     }}
-                    className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all shrink-0 cursor-pointer text-white"
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] shrink-0 cursor-pointer text-white"
                     style={{
                       backgroundColor: isCurrentlyLinked
                         ? (currentPairTheme ? currentPairTheme.pipeColor : '#06b6d4')
@@ -1372,7 +1372,7 @@ export default function IntensiveStudy({
                 <button
                   type="button"
                   onClick={() => setStatusFilter('all')}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex items-center gap-1.5 cursor-pointer shrink-0 ${
                     statusFilter === 'all'
                       ? 'bg-theme-accent text-theme-inverted shadow-xs'
                       : 'text-theme-primary/70 hover:text-theme-primary hover:bg-theme-hover'
@@ -1388,7 +1388,7 @@ export default function IntensiveStudy({
                 <button
                   type="button"
                   onClick={() => setStatusFilter('learning')}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex items-center gap-1.5 cursor-pointer shrink-0 ${
                     statusFilter === 'learning'
                       ? 'bg-amber-700 text-white shadow-xs'
                       : 'text-amber-700 dark:text-amber-300 hover:bg-amber-500/10'
@@ -1405,7 +1405,7 @@ export default function IntensiveStudy({
                 <button
                   type="button"
                   onClick={() => setStatusFilter('mastered')}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex items-center gap-1.5 cursor-pointer shrink-0 ${
                     statusFilter === 'mastered'
                       ? 'bg-green-700 text-white shadow-xs'
                       : 'text-green-700 dark:text-green-300 hover:bg-green-500/10'
@@ -1503,7 +1503,7 @@ export default function IntensiveStudy({
                                   initial={{ opacity: 0, y: 15 }}
                                   animate={{ opacity: 1, y: 0 }}
                                   exit={{ opacity: 0, scale: 0.9 }}
-                                  className={`group bg-theme-panel border ${snapshot.isDragging ? 'border-theme-accent shadow-2xl ring-2 ring-theme-accent/20 scale-105' : 'border-theme-subtle hover:border-theme-accent hover:shadow-xl hover:-translate-y-1 hover:shadow-theme-accent/10'} p-6 transition-all duration-300 ease-out cursor-pointer relative h-full flex flex-col overflow-hidden`}
+                                  className={`group bg-theme-panel border ${snapshot.isDragging ? 'border-theme-accent shadow-2xl ring-2 ring-theme-accent/20 scale-105' : 'border-theme-subtle hover:border-theme-accent hover:shadow-xl hover:-translate-y-1 hover:shadow-theme-accent/10'} p-6 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 ease-out cursor-pointer relative h-full flex flex-col overflow-hidden`}
                                   onClick={() => {
                                     setSelectedWordId(word.id);
                                     setViewState("study");
@@ -1541,7 +1541,7 @@ export default function IntensiveStudy({
                                           statusUpdatedAt: Date.now(),
                                         });
                                       }}
-                                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border transition-all cursor-pointer shadow-xs select-none ${
+                                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs select-none ${
                                         isWordMastered(word)
                                           ? 'bg-green-500/15 text-green-700 dark:text-green-400 border-green-500/35 hover:bg-green-500/25'
                                           : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/35 hover:bg-amber-500/25'
@@ -1662,7 +1662,7 @@ export default function IntensiveStudy({
                                             <span className={colorClass.split(' ')[0]}>{percent}%</span>
                                           </div>
                                           <div className="w-full h-1.5 bg-theme-subtle rounded-full overflow-hidden">
-                                            <div className={`h-full rounded-full transition-all duration-500 ${colorClass.split(' ')[1]}`} style={{ width: `${percent}%` }} />
+                                            <div className={`h-full rounded-full transition-[width] duration-500 ${colorClass.split(' ')[1]}`} style={{ width: `${percent}%` }} />
                                           </div>
                                         </div>
                                       );
@@ -1675,7 +1675,7 @@ export default function IntensiveStudy({
                                         e.stopPropagation();
                                         setDetailModalWord(word);
                                       }}
-                                      className="px-2.5 py-1 text-xs font-semibold text-theme-accent hover:text-theme-inverted hover:bg-theme-accent bg-theme-accent/10 border border-theme-accent/25 rounded-md transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                                      className="px-2.5 py-1 text-xs font-semibold text-theme-accent hover:text-theme-inverted hover:bg-theme-accent bg-theme-accent/10 border border-theme-accent/25 rounded-md transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex items-center gap-1.5 cursor-pointer shadow-xs"
                                       title="Xem toàn bộ chi tiết từ vựng"
                                     >
                                       <BookOpen className="w-3.5 h-3.5" />
@@ -2565,7 +2565,7 @@ function StudyView({
                 <button
                   type="submit"
                   disabled={!String(editWordData.word || "").trim()}
-                  className="bg-theme-accent hover:bg-theme-accent-hover disabled:bg-theme-active disabled:text-theme-primary/40 text-theme-inverted font-bold py-2 px-6 rounded uppercase tracking-widest text-sm transition-all"
+                  className="bg-theme-accent hover:bg-theme-accent-hover disabled:bg-theme-active disabled:text-theme-primary/40 text-theme-inverted font-bold py-2 px-6 rounded uppercase tracking-widest text-sm transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]"
                 >
                   Lưu Thay Đổi
                 </button>
@@ -2593,7 +2593,7 @@ function StudyView({
             {/* Edit Button */}
             <button
               onClick={() => setIsEditing(true)}
-              className="absolute top-0 right-0 p-2 bg-theme-hover/80 text-theme-primary/50 hover:text-theme-accent opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all rounded z-20 cursor-pointer"
+              className="absolute top-0 right-0 p-2 bg-theme-hover/80 text-theme-primary/50 hover:text-theme-accent opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] rounded z-20 cursor-pointer"
               title="Chỉnh sửa chuyên đề"
             >
               <Edit2 className="w-5 h-5" />
@@ -2620,7 +2620,7 @@ function StudyView({
                       onStartTopicVocabReview(prioritizedCards, word.word, allTopicCards);
                     }
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-700 hover:bg-amber-600 text-white rounded-md text-xs font-bold uppercase tracking-wider transition-all shadow-sm cursor-pointer active:scale-95"
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-700 hover:bg-amber-600 text-white rounded-md text-xs font-bold uppercase tracking-wider transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] shadow-sm cursor-pointer active:scale-95"
                   title="Ôn tập các từ vựng xuất hiện trong các ví dụ của chuyên đề này"
                 >
                   <Brain className="w-3.5 h-3.5" />
@@ -2640,14 +2640,14 @@ function StudyView({
                   id={`btn-detail-modal-${word.id}`}
                   type="button"
                   onClick={() => setShowDetailModal(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-theme-accent/15 border border-theme-accent/30 text-theme-accent hover:bg-theme-accent hover:text-theme-inverted rounded-md text-xs font-bold uppercase tracking-wider transition-all shadow-sm cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-theme-accent/15 border border-theme-accent/30 text-theme-accent hover:bg-theme-accent hover:text-theme-inverted rounded-md text-xs font-bold uppercase tracking-wider transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] shadow-sm cursor-pointer"
                   title="Xem toàn bộ chi tiết từ vựng này"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
                   <span>Chi tiết</span>
                 </button>
               </div>
-              <div className="absolute -right-2 -bottom-2 flex flex-col items-center gap-0.5 opacity-90 sm:opacity-0 group-hover/speaker:opacity-100 transition-all">
+              <div className="absolute -right-2 -bottom-2 flex flex-col items-center gap-0.5 opacity-90 sm:opacity-0 group-hover/speaker:opacity-100 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]">
               <button
                 onClick={(e) => playAudio(e, word.word || word.reading, word.audioUrl)}
                 className={`p-2 border border-theme-subtle rounded-full shadow-md transition-colors ${word.audioUrl ? 'text-theme-accent bg-theme-accent/10 hover:bg-theme-accent/20' : 'bg-theme-panel text-theme-primary/50 hover:text-theme-accent hover:bg-theme-panel'}`}
@@ -2682,7 +2682,7 @@ function StudyView({
                       statusUpdatedAt: Date.now(),
                     });
                   }}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border transition-all cursor-pointer shadow-xs select-none ${
+                  className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs select-none ${
                     isWordMastered(word)
                       ? 'bg-green-500/15 text-green-700 dark:text-green-400 border-green-500/35 hover:bg-green-500/25'
                       : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/35 hover:bg-amber-500/25'
@@ -2703,7 +2703,7 @@ function StudyView({
                 </button>
                 <button
                   onClick={() => setShowDetailModal(true)}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-theme-accent hover:text-theme-inverted hover:bg-theme-accent bg-theme-accent/10 rounded-md border border-theme-accent/30 transition-all cursor-pointer shadow-xs"
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-theme-accent hover:text-theme-inverted hover:bg-theme-accent bg-theme-accent/10 rounded-md border border-theme-accent/30 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs"
                   title="Xem toàn bộ chi tiết từ vựng"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
@@ -2711,7 +2711,7 @@ function StudyView({
                 </button>
               </div>
               { (word.explanation || word.category || matchedCard?.sinoVietnamese || matchedCard?.kanjiExplanation) && (
-                <div className="relative group/expl bg-theme-panel/90 dark:bg-theme-panel/75 backdrop-blur-xs p-4 sm:p-5 rounded-xl border border-theme-subtle/80 border-l-4 border-l-theme-accent mt-3 shadow-xs transition-all hover:border-theme-subtle">
+                <div className="relative group/expl bg-theme-panel p-4 sm:p-5 rounded-xl border border-theme-subtle mt-3 shadow-xs transition-colors hover:border-theme-strong/40">
                   {/* Header bar: Title, Category Badge, Hán Việt Badge, and Action buttons */}
                   <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-theme-subtle/60 flex-wrap">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -2735,7 +2735,7 @@ function StudyView({
                       <button
                         type="button"
                         onClick={handleCopyExplanation}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-theme-primary/70 hover:text-theme-accent hover:bg-theme-hover rounded-md border border-theme-subtle transition-all cursor-pointer shadow-2xs"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-theme-primary/70 hover:text-theme-accent hover:bg-theme-hover rounded-md border border-theme-subtle transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-2xs"
                         title="Sao chép toàn bộ nội dung giải thích"
                       >
                         {copiedExplanation ? (
@@ -2863,7 +2863,7 @@ function StudyView({
             placeholder="Tìm kiếm câu ví dụ (Tiếng Nhật, Romaji, Tiếng Việt...)"
           />
         </div>
-        <div className="sticky top-16 z-20 bg-theme-panel/95 backdrop-blur-md py-3 px-3.5 -mx-2 sm:-mx-3 rounded-xl border border-theme-subtle shadow-md flex items-center justify-between gap-4 mb-3 transition-all">
+        <div className="sticky top-16 z-20 bg-theme-panel/95 backdrop-blur-md py-3 px-3.5 -mx-2 sm:-mx-3 rounded-xl border border-theme-subtle shadow-md flex items-center justify-between gap-4 mb-3 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]">
           <h3 className="text-sm sm:text-base font-serif text-theme-primary tracking-widest uppercase">
             Các Câu Ví Dụ ({filteredExamples.length}{exampleSearchQuery.trim() ? ` / ${word.examples.length}` : ""})
           </h3>
@@ -2873,7 +2873,7 @@ function StudyView({
               <button
                 type="button"
                 onClick={() => setFilterMode(filterMode === 'duplicates' ? 'all' : 'duplicates')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] sm:text-xs uppercase tracking-wider font-bold transition-all border rounded-lg cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] sm:text-xs uppercase tracking-wider font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] border rounded-lg cursor-pointer ${
                   filterMode === 'duplicates'
                     ? "bg-amber-600 text-white border-amber-600 shadow-md ring-2 ring-amber-400 animate-pulse"
                     : "bg-amber-500/15 border-2 border-amber-500/60 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25"
@@ -2888,7 +2888,7 @@ function StudyView({
               <button
                 type="button"
                 onClick={() => setFilterMode(filterMode === 'different_verbs' ? 'all' : 'different_verbs')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] sm:text-xs uppercase tracking-wider font-bold transition-all border rounded-lg cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] sm:text-xs uppercase tracking-wider font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] border rounded-lg cursor-pointer ${
                   filterMode === 'different_verbs'
                     ? "bg-indigo-600 text-white border-indigo-600 shadow-md ring-2 ring-indigo-400"
                     : "bg-indigo-500/15 border-2 border-indigo-500/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/25"
@@ -2912,7 +2912,7 @@ function StudyView({
                     setDeleteEnabled(!deleteEnabled);
                     setConfirmingDeleteId(null);
                   }}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 text-[10px] uppercase tracking-wider font-bold transition-all border rounded cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-2.5 py-1 text-[10px] uppercase tracking-wider font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] border rounded cursor-pointer ${
                     deleteEnabled 
                       ? "bg-red-500/10 text-red-500 border-red-500/30 hover:bg-red-500/20 hover:border-red-500" 
                       : "bg-theme-base text-theme-primary/40 border-theme-subtle hover:text-theme-primary hover:border-theme-primary/40"
@@ -3030,7 +3030,7 @@ function StudyView({
                 <button
                   type="submit"
                   disabled={!String(newSentence || "").trim()}
-                  className="bg-theme-accent hover:bg-theme-accent-hover disabled:bg-theme-active disabled:text-theme-primary/40 text-theme-inverted font-bold py-2 px-6 rounded uppercase tracking-widest text-sm transition-all"
+                  className="bg-theme-accent hover:bg-theme-accent-hover disabled:bg-theme-active disabled:text-theme-primary/40 text-theme-inverted font-bold py-2 px-6 rounded uppercase tracking-widest text-sm transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]"
                 >
                   Lưu Ví Dụ
                 </button>
@@ -3078,16 +3078,16 @@ function StudyView({
                         {...provided.draggableProps}
                         className={`relative ${
                           ex.linkedExampleId && filteredExamples[index + 1]?.id === ex.linkedExampleId ? "overflow-visible" : "overflow-hidden"
-                        } rounded-lg border transition-all duration-300 ease-out ${
+                        } rounded-lg border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 ease-out ${
                           duplicateExampleMap.has(ex.id)
-                            ? "border-amber-500/90 border-l-[10px] border-l-amber-500 bg-amber-500/[0.06] ring-2 ring-amber-500/50 shadow-lg shadow-amber-500/10"
+                            ? "border-amber-500/80 bg-amber-500/[0.05] ring-2 ring-amber-500/40 shadow-sm"
                             : differentVerbExampleMap.has(ex.id)
-                              ? "border-indigo-400/50 border-l-4 border-l-indigo-500 bg-indigo-500/[0.02]"
+                              ? "border-indigo-400/60 bg-indigo-500/[0.03] ring-1 ring-indigo-400/35"
                               : pairTheme
                                 ? `${pairTheme.cardBorder} ${pairTheme.leftStripe} ${pairTheme.cardBg} ${pairTheme.ring} shadow-md`
                                 : snapshot.isDragging
-                                  ? "border-theme-accent shadow-2xl z-50 scale-[1.02]"
-                                  : "border-theme-subtle hover:-translate-y-1 hover:shadow-xl hover:border-theme-accent/50 hover:shadow-theme-accent/10 hover:z-40 focus-within:z-40"
+                                  ? "border-theme-accent shadow-xl z-50 scale-[1.02]"
+                                  : "border-theme-subtle hover:-translate-y-0.5 hover:shadow-md hover:border-theme-accent/45 hover:z-40 focus-within:z-40"
                         } ${highlightedExampleId === ex.id ? "ring-2 ring-red-500 shadow-lg shadow-red-500/20" : ""} ${
                           isPlayingSequentialId === ex.id && pairTheme ? `ring-4 shadow-lg scale-[1.01]` : ""
                         } bg-theme-panel group mb-4`}
@@ -3154,7 +3154,7 @@ function StudyView({
                                     type="button"
                                     onClick={handleGenerateAIEditFurigana}
                                     disabled={isGeneratingFurigana || !editExampleData.sentence.trim()}
-                                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-theme-accent hover:text-theme-inverted hover:bg-theme-accent bg-theme-accent/10 border border-theme-accent/25 rounded transition-all disabled:opacity-50 cursor-pointer"
+                                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-theme-accent hover:text-theme-inverted hover:bg-theme-accent bg-theme-accent/10 border border-theme-accent/25 rounded transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] disabled:opacity-50 cursor-pointer"
                                     title="Dùng Gemini AI để tạo Furigana tự động theo ngữ cảnh"
                                   >
                                     <Sparkles className={`w-3.5 h-3.5 ${isGeneratingFurigana ? 'animate-spin' : ''}`} />
@@ -3264,7 +3264,7 @@ function StudyView({
                                 <button
                                   type="submit"
                                   disabled={!String(editExampleData.sentence || "").trim()}
-                                  className="bg-theme-accent hover:bg-theme-accent-hover disabled:bg-theme-active disabled:text-theme-primary/40 text-theme-inverted font-bold py-2 px-6 rounded uppercase tracking-widest text-sm transition-all"
+                                  className="bg-theme-accent hover:bg-theme-accent-hover disabled:bg-theme-active disabled:text-theme-primary/40 text-theme-inverted font-bold py-2 px-6 rounded uppercase tracking-widest text-sm transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]"
                                 >
                                   Lưu
                                 </button>
@@ -3286,7 +3286,7 @@ function StudyView({
                                       e.stopPropagation();
                                       toggleNote(ex.id);
                                     }}
-                                    className={`p-2 transition-all rounded shadow-sm ${
+                                    className={`p-2 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] rounded shadow-sm ${
                                       expandedNoteIds.includes(ex.id)
                                         ? "bg-theme-accent text-theme-base"
                                         : "bg-theme-accent/10 text-theme-accent border border-theme-accent/20 hover:bg-theme-accent/20 hover:border-theme-accent/40"
@@ -3296,7 +3296,7 @@ function StudyView({
                                     <Lightbulb className="w-4 h-4" />
                                   </button>
                                 )}
-                                <div className="flex gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all">
+                                <div className="flex gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]">
                                   <button
                                     type="button"
                                     onClick={(e) => {
@@ -3352,7 +3352,7 @@ function StudyView({
                                       e.stopPropagation();
                                       setLinkingExample(ex);
                                     }}
-                                    className={`p-2 rounded transition-all cursor-pointer ${
+                                    className={`p-2 rounded transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
                                       pairTheme
                                         ? "shadow-xs"
                                         : "text-theme-primary/40 hover:text-theme-primary rounded hover:bg-theme-panel"
@@ -3371,7 +3371,7 @@ function StudyView({
                                       <div className="flex flex-col sm:flex-row gap-1 bg-red-500/10 p-1 rounded border border-red-500/20">
                                         <button
                                           onClick={() => handleRemoveExample(ex.id)}
-                                          className="p-1 text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-200 bg-red-500/20 hover:bg-red-500/30 rounded transition-all"
+                                          className="p-1 text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-200 bg-red-500/20 hover:bg-red-500/30 rounded transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]"
                                           title="Xác nhận xóa"
                                         >
                                           <Trash2 className="w-4 h-4" />
@@ -3454,7 +3454,7 @@ function StudyView({
                                             e.stopPropagation();
                                             handleReorderPairAdjacent(ex.id, companionEx.id);
                                           }}
-                                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white font-bold text-xs shadow-xs cursor-pointer transition-all active:scale-95"
+                                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white font-bold text-xs shadow-xs cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] active:scale-95"
                                           style={{ backgroundColor: pairTheme.pipeColor }}
                                           title="Sắp xếp 2 câu kề nhau để nối ống trực quan"
                                         >
@@ -3470,7 +3470,7 @@ function StudyView({
                                           handlePlaySequentialPair(ex, companionEx);
                                         }}
                                         disabled={isPlayingThisOrCompanion}
-                                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white font-bold text-xs cursor-pointer transition-all shadow-xs active:scale-95"
+                                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white font-bold text-xs cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] shadow-xs active:scale-95"
                                         style={{ backgroundColor: pairTheme.pipeColor }}
                                         title="Tự động phát câu này rồi nghe tiếp câu liên kết"
                                       >
@@ -3489,7 +3489,7 @@ function StudyView({
                                             setTimeout(() => setHighlightedExampleId(null), 3000);
                                           }
                                         }}
-                                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-theme-base-alt hover:bg-theme-accent hover:text-theme-inverted text-theme-primary font-medium text-xs border border-theme-subtle cursor-pointer transition-all"
+                                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-theme-base-alt hover:bg-theme-accent hover:text-theme-inverted text-theme-primary font-medium text-xs border border-theme-subtle cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]"
                                         title={`Cuộn xem Câu #${companionIndex + 1}`}
                                       >
                                         <ArrowDown className="w-3.5 h-3.5" />
@@ -3549,7 +3549,7 @@ function StudyView({
                                               e.stopPropagation();
                                               await handleTransferAudio(ex.id, rel.otherId, 'copy');
                                             }}
-                                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs cursor-pointer transition-all hover:scale-105 active:scale-95 shadow-xs"
+                                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:scale-105 active:scale-95 shadow-xs"
                                             title={`Sao chép file MP3 này sang Câu #${rel.otherIndex}`}
                                           >
                                             <ArrowRightLeft className="w-3.5 h-3.5" />
@@ -3564,7 +3564,7 @@ function StudyView({
                                               e.stopPropagation();
                                               await handleTransferAudio(rel.otherId, ex.id, 'copy');
                                             }}
-                                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer transition-all hover:scale-105 active:scale-95 shadow-xs"
+                                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:scale-105 active:scale-95 shadow-xs"
                                             title={`Lấy file MP3 từ Câu #${rel.otherIndex}`}
                                           >
                                             <Volume2 className="w-3.5 h-3.5" />
@@ -3583,7 +3583,7 @@ function StudyView({
                                               setTimeout(() => setHighlightedExampleId(null), 3000);
                                             }
                                           }}
-                                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/60 text-amber-900 dark:text-amber-100 font-bold text-xs cursor-pointer transition-all hover:scale-105 active:scale-95 shadow-xs"
+                                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/60 text-amber-900 dark:text-amber-100 font-bold text-xs cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:scale-105 active:scale-95 shadow-xs"
                                           title={`Bấm để cuộn và xem câu #${rel.otherIndex}`}
                                         >
                                           <Eye className="w-3.5 h-3.5 text-amber-600" />
@@ -3595,7 +3595,7 @@ function StudyView({
                                             e.stopPropagation();
                                             handleRemoveExample(ex.id);
                                           }}
-                                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer transition-all hover:scale-105 active:scale-95 shadow-xs"
+                                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:scale-105 active:scale-95 shadow-xs"
                                           title="Xóa câu trùng lặp này khỏi chuyên đề"
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
@@ -3717,7 +3717,7 @@ function StudyView({
                                         exit={{ height: 0, opacity: 0 }}
                                         className="overflow-hidden pointer-events-auto"
                                       >
-                                        <div className="mt-4 p-5 bg-theme-accent/5 border-l-4 border-theme-accent rounded-r-lg relative">
+                                        <div className="mt-4 p-5 bg-theme-accent/[0.04] border border-theme-accent/20 rounded-xl relative">
                                           <div className="absolute top-0 right-0 p-4 opacity-10">
                                             <Lightbulb className="w-12 h-12 text-theme-accent" />
                                           </div>
@@ -3800,7 +3800,7 @@ function StudyView({
                       setShowCopySuccess(true);
                       setTimeout(() => setShowCopySuccess(false), 2000);
                     }}
-                    className="w-full text-left p-3.5 sm:p-4 rounded-lg bg-theme-hover hover:bg-theme-active border border-theme-subtle hover:border-theme-accent/50 transition-all group flex items-center justify-between gap-2 cursor-pointer"
+                    className="w-full text-left p-3.5 sm:p-4 rounded-lg bg-theme-hover hover:bg-theme-active border border-theme-subtle hover:border-theme-accent/50 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] group flex items-center justify-between gap-2 cursor-pointer"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="text-theme-primary font-serif text-lg break-words">
@@ -3880,7 +3880,7 @@ function StudyView({
               }
             }, 80);
           }}
-          className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-8 right-4 sm:right-8 z-20 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted shadow-2xl rounded-full px-5 py-3.5 flex items-center gap-2.5 font-bold tracking-wider text-xs uppercase cursor-pointer transition-all hover:scale-105 active:scale-95 border-2 border-white/20 animate-in fade-in slide-in-from-bottom-4 duration-200"
+          className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-8 right-4 sm:right-8 z-20 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted shadow-2xl rounded-full px-5 py-3.5 flex items-center gap-2.5 font-bold tracking-wider text-xs uppercase cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:scale-105 active:scale-95 border-2 border-white/20 animate-in fade-in slide-in-from-bottom-4 duration-200"
           title="Thêm câu ví dụ mới (Nút nổi luôn đi theo màn hình khi cuộn)"
         >
           <Plus className="w-5 h-5 stroke-[2.5]" />
@@ -4055,7 +4055,7 @@ function IntensiveExampleAudio({
                 e.stopPropagation();
                 await onTransferAudio(counterpart.id, example.id, 'copy');
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded text-[11px] font-bold transition-all cursor-pointer shadow-xs hover:scale-105 active:scale-95 border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded text-[11px] font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs hover:scale-105 active:scale-95 border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
               title={`Lấy trực tiếp file MP3 từ câu trùng #${duplicateInfo?.otherIndex}`}
             >
               <Volume2 className="w-3.5 h-3.5 text-emerald-500" />
@@ -4072,7 +4072,7 @@ function IntensiveExampleAudio({
                 setSelectedSourceId(otherExamplesWithAudio[0]?.id || '');
                 setShowReceiveModal(true);
               }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 rounded text-[11px] font-bold transition-all cursor-pointer shadow-xs"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 rounded text-[11px] font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs"
               title="Lấy âm thanh từ một câu khác trong danh sách"
             >
               <ArrowRightLeft className="w-3 h-3" />
@@ -4109,7 +4109,7 @@ function IntensiveExampleAudio({
                     e.stopPropagation();
                     await onTransferAudio(example.id, counterpart.id, 'copy');
                   }}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded text-[11px] font-bold transition-all cursor-pointer shadow-xs hover:scale-105 active:scale-95 border bg-blue-500/15 hover:bg-blue-500/25 border-blue-500/40 text-blue-700 dark:text-blue-300"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded text-[11px] font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs hover:scale-105 active:scale-95 border bg-blue-500/15 hover:bg-blue-500/25 border-blue-500/40 text-blue-700 dark:text-blue-300"
                   title={`Sao chép file MP3 này sang Câu #${duplicateInfo?.otherIndex} (giữ lại ở câu này)`}
                 >
                   <Copy className="w-3 h-3" />
@@ -4129,7 +4129,7 @@ function IntensiveExampleAudio({
                       await onTransferAudio(example.id, counterpart.id, 'move');
                     }
                   }}
-                  className="flex items-center gap-1 px-2.5 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded text-[11px] font-bold transition-all cursor-pointer shadow-xs hover:scale-105 active:scale-95"
+                  className="flex items-center gap-1 px-2.5 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded text-[11px] font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs hover:scale-105 active:scale-95"
                   title={`Chuyển hẳn file MP3 này sang Câu #${duplicateInfo?.otherIndex} (gỡ khỏi câu này)`}
                 >
                   <ArrowRightLeft className="w-3 h-3" />
@@ -4147,7 +4147,7 @@ function IntensiveExampleAudio({
                   setSelectedTargetId((isTrueDuplicate && duplicateInfo?.otherId) || allExamples.find(e => e.id !== example.id)?.id || '');
                   setShowTransferModal(true);
                 }}
-                className="flex items-center gap-1 px-2.5 py-1.5 bg-theme-primary/10 hover:bg-theme-accent hover:text-theme-inverted text-theme-primary/70 rounded text-[11px] font-bold transition-all cursor-pointer shadow-xs"
+                className="flex items-center gap-1 px-2.5 py-1.5 bg-theme-primary/10 hover:bg-theme-accent hover:text-theme-inverted text-theme-primary/70 rounded text-[11px] font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs"
                 title="Chuyển hoặc sao chép âm thanh sang một câu khác trong chuyên đề"
               >
                 <ArrowRightLeft className="w-3.5 h-3.5" />
@@ -4261,7 +4261,7 @@ function IntensiveExampleAudio({
                   Hình thức chuyển:
                 </label>
                 <div className="grid grid-cols-2 gap-3">
-                  <label className={`flex items-start gap-2 p-3 rounded-lg border cursor-pointer transition-all ${transferMode === 'copy' ? 'bg-theme-accent/10 border-theme-accent text-theme-primary' : 'bg-theme-base border-theme-subtle text-theme-primary/60'}`}>
+                  <label className={`flex items-start gap-2 p-3 rounded-lg border cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] ${transferMode === 'copy' ? 'bg-theme-accent/10 border-theme-accent text-theme-primary' : 'bg-theme-base border-theme-subtle text-theme-primary/60'}`}>
                     <input 
                       type="radio" 
                       name="transferMode" 
@@ -4275,7 +4275,7 @@ function IntensiveExampleAudio({
                       <span className="text-[10px] opacity-75">Giữ âm thanh ở câu này và gán thêm cho câu mới</span>
                     </div>
                   </label>
-                  <label className={`flex items-start gap-2 p-3 rounded-lg border cursor-pointer transition-all ${transferMode === 'move' ? 'bg-theme-accent/10 border-theme-accent text-theme-primary' : 'bg-theme-base border-theme-subtle text-theme-primary/60'}`}>
+                  <label className={`flex items-start gap-2 p-3 rounded-lg border cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] ${transferMode === 'move' ? 'bg-theme-accent/10 border-theme-accent text-theme-primary' : 'bg-theme-base border-theme-subtle text-theme-primary/60'}`}>
                     <input 
                       type="radio" 
                       name="transferMode" 
@@ -4337,7 +4337,7 @@ function IntensiveExampleAudio({
                       setIsTransferring(false);
                     }
                   }}
-                  className="px-5 py-2 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted text-xs uppercase font-bold tracking-wider rounded-lg transition-all disabled:opacity-50 cursor-pointer shadow-sm"
+                  className="px-5 py-2 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted text-xs uppercase font-bold tracking-wider rounded-lg transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] disabled:opacity-50 cursor-pointer shadow-sm"
                 >
                   {isTransferring ? 'Đang chuyển...' : 'Xác nhận chuyển'}
                 </button>
@@ -4424,7 +4424,7 @@ function IntensiveExampleAudio({
                       setIsTransferring(false);
                     }
                   }}
-                  className="px-5 py-2 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted text-xs uppercase font-bold tracking-wider rounded-lg transition-all disabled:opacity-50 cursor-pointer shadow-sm"
+                  className="px-5 py-2 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted text-xs uppercase font-bold tracking-wider rounded-lg transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] disabled:opacity-50 cursor-pointer shadow-sm"
                 >
                   {isTransferring ? 'Đang lấy...' : 'Lấy âm thanh ngay'}
                 </button>

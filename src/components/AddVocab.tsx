@@ -575,7 +575,7 @@ export default function AddVocab({ deck = [], onNavigateToWord, onAdd }: AddVoca
         <button 
           type="submit"
           disabled={!kanji.trim() || !meaning.trim()}
-          className="mt-4 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted disabled:bg-theme-base-alt disabled:text-theme-primary/40 disabled:border-theme-subtle border border-theme-accent py-4 rounded-xl uppercase tracking-[0.2em] text-xs font-bold transition-all cursor-pointer disabled:cursor-not-allowed"
+          className="mt-4 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted disabled:bg-theme-base-alt disabled:text-theme-primary/40 disabled:border-theme-subtle border border-theme-accent py-4 rounded-xl uppercase tracking-[0.2em] text-xs font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer disabled:cursor-not-allowed"
         >
           Thêm vào danh sách
         </button>

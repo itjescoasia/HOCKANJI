@@ -777,7 +777,7 @@ export default function Dashboard({
                 <button
                   type="button"
                   onClick={onStartReview}
-                  className="inline-flex items-center gap-2.5 px-6 py-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm shadow-md shadow-theme-accent/20 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
+                  className="inline-flex items-center gap-2.5 px-6 py-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm shadow-md shadow-theme-accent/20 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current shrink-0" />
                   <span>Bắt đầu ôn ngay</span>
@@ -789,7 +789,7 @@ export default function Dashboard({
                 <button
                   type="button"
                   onClick={onNavigateToN4Vocab}
-                  className="inline-flex items-center gap-2.5 px-6 py-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm shadow-md transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
+                  className="inline-flex items-center gap-2.5 px-6 py-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm shadow-md transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4 shrink-0" />
                   <span>Luyện từ vựng N4</span>
@@ -800,7 +800,7 @@ export default function Dashboard({
                   <button
                     type="button"
                     onClick={onNavigateAdd}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm shadow-md transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm shadow-md transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
                   >
                     <Plus className="w-4 h-4 shrink-0" />
                     <span>Thêm từ vựng mới</span>
@@ -950,7 +950,7 @@ export default function Dashboard({
           <div>
             <div className="h-2 w-full bg-theme-base-alt rounded-full overflow-hidden">
               <div
-                className="h-full rounded-full transition-all duration-500 ease-out"
+                className="h-full rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-500 ease-out"
                 style={{
                   width: `${goalPercent}%`,
                   backgroundColor: goalCompleted ? 'var(--text-success)' : 'var(--accent)',
@@ -1045,7 +1045,7 @@ export default function Dashboard({
           <button
             type="button"
             onClick={onStartReview}
-            className="text-left bg-theme-panel border border-theme-subtle hover:border-theme-accent/60 rounded-2xl p-5 transition-all hover:-translate-y-0.5 shadow-2xs hover:shadow-md cursor-pointer group flex flex-col justify-between gap-4"
+            className="text-left bg-theme-panel border border-theme-subtle hover:border-theme-accent/60 rounded-2xl p-5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 shadow-2xs hover:shadow-md cursor-pointer group flex flex-col justify-between gap-4"
           >
             <div>
               <div className="w-10 h-10 rounded-xl bg-theme-accent/10 text-theme-accent flex items-center justify-center mb-3.5">
@@ -1069,7 +1069,7 @@ export default function Dashboard({
             <button
               type="button"
               onClick={onNavigateToN4Vocab}
-              className="text-left bg-theme-panel border border-theme-subtle hover:border-theme-accent/60 rounded-2xl p-5 transition-all hover:-translate-y-0.5 shadow-2xs hover:shadow-md cursor-pointer group flex flex-col justify-between gap-4"
+              className="text-left bg-theme-panel border border-theme-subtle hover:border-theme-accent/60 rounded-2xl p-5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 shadow-2xs hover:shadow-md cursor-pointer group flex flex-col justify-between gap-4"
             >
               <div>
                 <div className="w-10 h-10 rounded-xl bg-amber-500/12 text-amber-700 dark:text-amber-300 flex items-center justify-center mb-3.5">
@@ -1094,7 +1094,7 @@ export default function Dashboard({
             <button
               type="button"
               onClick={() => onStartSentenceReview("VI_TO_JA", null, false, true)}
-              className="text-left bg-theme-panel border border-theme-subtle hover:border-theme-accent/60 rounded-2xl p-5 transition-all hover:-translate-y-0.5 shadow-2xs hover:shadow-md cursor-pointer group flex flex-col justify-between gap-4"
+              className="text-left bg-theme-panel border border-theme-subtle hover:border-theme-accent/60 rounded-2xl p-5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 shadow-2xs hover:shadow-md cursor-pointer group flex flex-col justify-between gap-4"
             >
               <div>
                 <div className="w-10 h-10 rounded-xl bg-sky-500/12 text-sky-700 dark:text-sky-300 flex items-center justify-center mb-3.5">
@@ -1119,7 +1119,7 @@ export default function Dashboard({
             <button
               type="button"
               onClick={onNavigateToQuiz}
-              className="text-left bg-theme-panel border border-theme-subtle hover:border-theme-accent/60 rounded-2xl p-5 transition-all hover:-translate-y-0.5 shadow-2xs hover:shadow-md cursor-pointer group flex flex-col justify-between gap-4"
+              className="text-left bg-theme-panel border border-theme-subtle hover:border-theme-accent/60 rounded-2xl p-5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 shadow-2xs hover:shadow-md cursor-pointer group flex flex-col justify-between gap-4"
             >
               <div>
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mb-3.5">
@@ -1391,7 +1391,7 @@ export default function Dashboard({
                       backgroundColor: seg.color,
                     }}
                     title={`${seg.label}: ${seg.count} từ (${seg.pct}%)`}
-                    className="h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full"
+                    className="h-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-500 first:rounded-l-full last:rounded-r-full"
                   />
                 ) : null
               )
@@ -1446,7 +1446,7 @@ export default function Dashboard({
                   key={badge.id}
                   type="button"
                   onClick={() => setSelectedBadgeId(isSelected ? null : badge.id)}
-                  className={`flex flex-col items-center text-center p-3 rounded-xl transition-all cursor-pointer ${
+                  className={`flex flex-col items-center text-center p-3 rounded-xl transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
                     badge.unlocked
                       ? 'bg-theme-base-alt/90 hover:bg-theme-hover text-theme-primary'
                       : 'bg-theme-base/70 text-theme-muted opacity-65 hover:opacity-90'

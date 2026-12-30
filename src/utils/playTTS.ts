@@ -100,14 +100,9 @@ const isClientInworldAvailable = () => Date.now() > clientInworldQuotaExhaustedU
  * 2. If running on external static hosts or server fails, attempts direct Inworld AI call.
  * 3. If Inworld credits are exhausted, falls back to direct Google TTS.
  */
-export const callInworldTtsApi = async (cleanText: string): Promise<string | null> => {
-  const isStaticExternalHost = typeof window !== 'undefined' && 
-    (window.location.hostname.includes('workers.dev') || 
-     window.location.hostname.includes('pages.dev') || 
-     window.location.hostname.includes('netlify.app') || 
-     window.location.hostname.includes('vercel.app'));
-
-  // 1. Server API route (when fullstack backend is running)
+export const fetchServerTtsAudio = async (
+  cleanText: string
+): Promise<{ audioContent: string; mimeType: string; provider?: string } | null> => {
   try {
     const apiUrl = getApiEndpoint('/api/tts');
     const res = await fetch(apiUrl, {
@@ -118,12 +113,137 @@ export const callInworldTtsApi = async (cleanText: string): Promise<string | nul
 
     const parsed = await safeFetchJson(res);
     if (parsed.ok && parsed.data?.audioContent) {
-      return parsed.data.audioContent;
+      return {
+        audioContent: parsed.data.audioContent,
+        mimeType: parsed.data.mimeType || 'audio/mp3',
+        provider: parsed.data.provider,
+      };
     } else {
       console.warn('[TTS] Backend /api/tts returned non-ok or non-JSON status:', res.status);
     }
   } catch (backendErr) {
     console.warn('[TTS] Backend /api/tts call failed:', backendErr);
+  }
+  return null;
+};
+
+/**
+ * Play Japanese pronunciation using the server-side Gemini AI TTS voice (/api/tts/gemini).
+ * Caches generated WAV audio locally in IndexedDB for instant 0ms replay.
+ * Never falls back to robotic Google Translate TTS.
+ */
+export const playGeminiTTS = async (
+  text: string,
+  options?: { waitForEnd?: boolean; voice?: string }
+): Promise<{ ok: boolean; error?: string }> => {
+  const cleanText = (text || '').trim();
+  if (!cleanText) return { ok: false, error: 'Không có văn bản để phát âm.' };
+
+  const voice = options?.voice || 'Kore';
+  const cacheKey = `gemini_ja_v1:${voice}:${cleanText}`;
+
+  const playDataUrl = (dataUrl: string): Promise<{ ok: boolean; error?: string }> => {
+    return new Promise((resolve) => {
+      if (currentActiveAudio) {
+        try {
+          currentActiveAudio.pause();
+          currentActiveAudio.currentTime = 0;
+        } catch {}
+      }
+      const audio = new Audio(dataUrl);
+      currentActiveAudio = audio;
+
+      try {
+        recordAudioListen();
+      } catch {}
+
+      window.dispatchEvent(new CustomEvent('app-audio-started', { detail: { audio, url: 'gemini-tts' } }));
+
+      if (options?.waitForEnd) {
+        let settled = false;
+        const finish = (result: { ok: boolean; error?: string }) => {
+          if (settled) return;
+          settled = true;
+          resolve(result);
+        };
+        audio.onended = () => finish({ ok: true });
+        audio.onerror = () => finish({ ok: false, error: 'Không thể phát âm thanh AI.' });
+        audio.play().catch((err) => {
+          if (err?.name === 'AbortError') {
+            finish({ ok: true });
+          } else {
+            finish({ ok: false, error: 'Trình duyệt đang chặn tự động phát âm thanh.' });
+          }
+        });
+      } else {
+        audio.play()
+          .then(() => resolve({ ok: true }))
+          .catch((err) => {
+            if (err?.name === 'AbortError') {
+              resolve({ ok: true });
+            } else {
+              resolve({ ok: false, error: 'Trình duyệt đang chặn phát âm thanh. Hãy chạm lại nút loa.' });
+            }
+          });
+      }
+    });
+  };
+
+  // 1. Check local IndexedDB cache first
+  try {
+    const cached = await ttsCache.getItem<string>(cacheKey);
+    if (cached) {
+      const dataUrl = cached.startsWith('data:') ? cached : `data:audio/wav;base64,${cached}`;
+      return await playDataUrl(dataUrl);
+    }
+  } catch (cacheErr) {
+    console.warn('[TTS] Gemini cache read error:', cacheErr);
+  }
+
+  // 2. Request server-side Gemini AI TTS
+  try {
+    const apiUrl = getApiEndpoint('/api/tts/gemini');
+    const res = await fetch(apiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: cleanText, voice }),
+    });
+    const parsed = await safeFetchJson(res);
+    if (parsed.ok && parsed.data?.audioContent) {
+      const mimeType = parsed.data.mimeType || 'audio/wav';
+      const dataUrl = parsed.data.audioContent.startsWith('data:')
+        ? parsed.data.audioContent
+        : `data:${mimeType};base64,${parsed.data.audioContent}`;
+      try {
+        await ttsCache.setItem(cacheKey, dataUrl);
+      } catch (writeErr) {
+        console.warn('[TTS] Gemini cache write error:', writeErr);
+      }
+      return await playDataUrl(dataUrl);
+    }
+    return {
+      ok: false,
+      error: parsed.data?.error || 'Không thể tạo giọng đọc AI vào lúc này.',
+    };
+  } catch (err) {
+    console.warn('[TTS] Gemini TTS request failed:', err);
+    return { ok: false, error: 'Không kết nối được giọng đọc AI trên máy chủ.' };
+  }
+};
+
+export const callInworldTtsApi = async (cleanText: string): Promise<string | null> => {
+  const isStaticExternalHost = typeof window !== 'undefined' && 
+    (window.location.hostname.includes('workers.dev') || 
+     window.location.hostname.includes('pages.dev') || 
+     window.location.hostname.includes('netlify.app') || 
+     window.location.hostname.includes('vercel.app'));
+
+  // 1. Server API route (prefers Gemini AI TTS on server)
+  const serverAudio = await fetchServerTtsAudio(cleanText);
+  if (serverAudio) {
+    return serverAudio.audioContent.startsWith('data:')
+      ? serverAudio.audioContent
+      : `data:${serverAudio.mimeType};base64,${serverAudio.audioContent}`;
   }
 
   // Get Inworld API key
@@ -191,17 +311,20 @@ export const base64ToBlob = (base64Data: string, mimeType = 'audio/mp3'): Blob =
  * Returns a permanent, accessible Cloud URL
  */
 export const uploadAudioToCloud = async (base64Data: string, identifier?: string): Promise<string> => {
+  const mimeMatch = base64Data.match(/^data:(audio\/[^;]+);base64,/);
+  const detectedMime = mimeMatch?.[1] || 'audio/mp3';
+  const ext = detectedMime.includes('wav') ? 'wav' : 'mp3';
   const cleanBase64 = base64Data.replace(/^data:audio\/[^;]+;base64,/, '');
   const safeId = (identifier || Date.now().toString()).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 50);
 
-  // Strategy 1: Firebase Storage (preferred for MP3 files)
+  // Strategy 1: Firebase Storage
   try {
-    const blob = base64ToBlob(cleanBase64, 'audio/mp3');
-    const storagePath = `audio/inworld_${Date.now()}_${safeId}.mp3`;
+    const blob = base64ToBlob(cleanBase64, detectedMime);
+    const storagePath = `audio/ai_${Date.now()}_${safeId}.${ext}`;
     const storageRef = ref(storage, storagePath);
 
     await Promise.race([
-      uploadBytes(storageRef, blob, { contentType: 'audio/mp3' }),
+      uploadBytes(storageRef, blob, { contentType: detectedMime }),
       new Promise((_, reject) => setTimeout(() => reject(new Error('Storage upload timeout')), 10000))
     ]);
 
@@ -217,7 +340,7 @@ export const uploadAudioToCloud = async (base64Data: string, identifier?: string
     const audioDocId = `tts_${Date.now()}_${safeId}`;
     const audioDocRef = doc(db, 'global_audio', audioDocId);
     await setDoc(audioDocRef, {
-      data: `data:audio/mp3;base64,${cleanBase64}`,
+      data: `data:${detectedMime};base64,${cleanBase64}`,
       createdAt: Date.now(),
       identifier: safeId
     });
@@ -228,7 +351,7 @@ export const uploadAudioToCloud = async (base64Data: string, identifier?: string
   }
 
   // Strategy 3: Inline data URL if cloud upload fails
-  return `data:audio/mp3;base64,${cleanBase64}`;
+  return `data:${detectedMime};base64,${cleanBase64}`;
 };
 
 /**
@@ -297,7 +420,8 @@ export const playTTS = async (text: string) => {
         currentActiveAudio.pause();
         currentActiveAudio.currentTime = 0;
       }
-      const audio = new Audio(`data:audio/mp3;base64,${cachedAudio}`);
+      const cachedSrc = cachedAudio.startsWith('data:') ? cachedAudio : `data:audio/mp3;base64,${cachedAudio}`;
+      const audio = new Audio(cachedSrc);
       currentActiveAudio = audio;
       audio.play().catch(e => {
         if (e.name !== 'AbortError') {
@@ -311,7 +435,7 @@ export const playTTS = async (text: string) => {
     console.warn('[TTS] Cache read error:', cacheErr);
   }
 
-  // 2. Synthesize using Inworld AI (via direct or backend API)
+  // 2. Synthesize using Server AI TTS (Gemini preferred)
   try {
     const audioContent = await callInworldTtsApi(cleanText);
     if (audioContent) {
@@ -323,7 +447,8 @@ export const playTTS = async (text: string) => {
         currentActiveAudio.pause();
         currentActiveAudio.currentTime = 0;
       }
-      const audio = new Audio(`data:audio/mp3;base64,${audioContent}`);
+      const audioSrc = audioContent.startsWith('data:') ? audioContent : `data:audio/mp3;base64,${audioContent}`;
+      const audio = new Audio(audioSrc);
       currentActiveAudio = audio;
       audio.play().catch(e => {
         if (e.name !== 'AbortError') {

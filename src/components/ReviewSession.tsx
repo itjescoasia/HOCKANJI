@@ -581,14 +581,14 @@ export default function ReviewSession({
                 setCurrentIndex(0);
                 setFlippedState({});
               }}
-              className="flex-1 py-3.5 px-4 rounded-2xl border border-theme-subtle hover:bg-theme-hover text-theme-primary text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-2"
+              className="flex-1 py-3.5 px-4 rounded-2xl border border-theme-subtle hover:bg-theme-hover text-theme-primary text-xs font-bold uppercase tracking-wider transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer flex items-center justify-center gap-2"
             >
               <RotateCcw className="w-4 h-4" />
               <span>Ôn lại từ đầu</span>
             </button>
             <button 
               onClick={onClose}
-              className="flex-1 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-bold py-3.5 px-4 rounded-2xl uppercase tracking-wider text-xs transition-all shadow-md cursor-pointer flex items-center justify-center gap-2"
+              className="flex-1 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-bold py-3.5 px-4 rounded-2xl uppercase tracking-wider text-xs transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] shadow-md cursor-pointer flex items-center justify-center gap-2"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>{isTopicReview ? 'Quay lại Chuyên đề' : 'Trở về Trang Chủ'}</span>
@@ -878,7 +878,7 @@ export default function ReviewSession({
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button 
             onClick={onClose}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-theme-subtle hover:bg-theme-hover text-theme-primary/70 hover:text-theme-primary transition-all text-xs font-medium cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-theme-subtle hover:bg-theme-hover text-theme-primary/70 hover:text-theme-primary transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] text-xs font-medium cursor-pointer"
             title="Thoát phiên học (Esc)"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -908,7 +908,7 @@ export default function ReviewSession({
           
           <div className="w-full h-2 bg-theme-base-alt rounded-full overflow-hidden border border-theme-subtle/50">
             <div 
-              className={`h-full rounded-full transition-all duration-300 ${isDifficultReview ? 'bg-red-500' : isFreeStudy ? 'bg-blue-500' : 'bg-theme-accent'}`}
+              className={`h-full rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 ${isDifficultReview ? 'bg-red-500' : isFreeStudy ? 'bg-blue-500' : 'bg-theme-accent'}`}
               style={{ width: `${Math.max(5, progressPercent)}%` }}
             />
           </div>
@@ -922,7 +922,7 @@ export default function ReviewSession({
             <button
               type="button"
               onClick={(e) => handleSpeak(e, currentCard.kanji || currentCard.reading, currentCard.audioUrl)}
-              className={`p-2 rounded-xl border border-theme-subtle hover:bg-theme-hover transition-all cursor-pointer ${
+              className={`p-2 rounded-xl border border-theme-subtle hover:bg-theme-hover transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
                 isPlayingAudio ? 'bg-theme-accent/15 border-theme-accent/40 text-theme-accent' : 'text-theme-primary/70 hover:text-theme-accent'
               }`}
               title="Phát âm từ vựng"
@@ -936,7 +936,7 @@ export default function ReviewSession({
             <button
               type="button"
               onClick={startEdit}
-              className="hidden sm:flex p-2 rounded-xl border border-theme-subtle hover:bg-theme-hover text-theme-primary/70 hover:text-theme-primary transition-all cursor-pointer"
+              className="hidden sm:flex p-2 rounded-xl border border-theme-subtle hover:bg-theme-hover text-theme-primary/70 hover:text-theme-primary transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer"
               title="Chỉnh sửa từ vựng"
             >
               <Edit3 className="w-4 h-4" />
@@ -948,7 +948,7 @@ export default function ReviewSession({
             <button
               type="button"
               onClick={() => setShowMoreMenu(prev => !prev)}
-              className={`p-2 rounded-xl border transition-all cursor-pointer ${
+              className={`p-2 rounded-xl border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
                 showMoreMenu 
                   ? 'bg-theme-accent/15 border-theme-accent text-theme-accent' 
                   : 'border-theme-subtle text-theme-primary/70 hover:bg-theme-hover hover:text-theme-primary'
@@ -1195,7 +1195,7 @@ export default function ReviewSession({
                             <button
                               type="button"
                               onClick={handleCopyCurrentWord}
-                              className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs ${
+                              className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer flex items-center gap-1.5 shadow-2xs ${
                                 copiedWord
                                   ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/40'
                                   : 'bg-theme-base-alt hover:bg-theme-hover text-theme-primary/80 hover:text-theme-accent border-theme-subtle'
@@ -1268,7 +1268,7 @@ export default function ReviewSession({
                                   <button
                                     type="button"
                                     onClick={(e) => handleSpeak(e, currentCard.kanji || currentCard.reading, currentCard.audioUrl)}
-                                    className="w-12 h-12 rounded-2xl flex items-center justify-center transition-all duration-200 cursor-pointer shadow-md bg-theme-accent text-theme-inverted hover:scale-105 shadow-theme-accent/20"
+                                    className="w-12 h-12 rounded-2xl flex items-center justify-center transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-200 cursor-pointer shadow-md bg-theme-accent text-theme-inverted hover:scale-105 shadow-theme-accent/20"
                                     title="Nghe phát âm chuẩn MP3"
                                   >
                                     <Volume2 className="w-6 h-6" />
@@ -1347,7 +1347,7 @@ export default function ReviewSession({
                             <button
                               type="button"
                               onClick={() => setShowAnswer(false)}
-                              className="p-1.5 px-2.5 rounded-lg text-xs font-semibold border border-theme-subtle bg-theme-base-alt hover:bg-theme-hover text-theme-primary/80 hover:text-theme-accent transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                              className="p-1.5 px-2.5 rounded-lg text-xs font-semibold border border-theme-subtle bg-theme-base-alt hover:bg-theme-hover text-theme-primary/80 hover:text-theme-accent transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer flex items-center gap-1.5 shadow-2xs"
                               title="Lật lại mặt trước"
                             >
                               <Repeat className="w-3.5 h-3.5" />
@@ -1357,7 +1357,7 @@ export default function ReviewSession({
                             <button
                               type="button"
                               onClick={handleCopyCurrentWord}
-                              className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs ${
+                              className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer flex items-center gap-1.5 shadow-2xs ${
                                 copiedWord
                                   ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/40'
                                   : 'bg-theme-base-alt hover:bg-theme-hover text-theme-primary/80 hover:text-theme-accent border-theme-subtle'
@@ -1444,7 +1444,7 @@ export default function ReviewSession({
                                 <button
                                   type="button"
                                   onClick={(e) => handleSpeak(e, currentCard.kanji || currentCard.reading, currentCard.audioUrl)}
-                                  className="p-2.5 rounded-xl transition-all cursor-pointer bg-theme-accent/15 text-theme-accent hover:bg-theme-accent/25"
+                                  className="p-2.5 rounded-xl transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer bg-theme-accent/15 text-theme-accent hover:bg-theme-accent/25"
                                   title="Phát âm file MP3 chuẩn"
                                 >
                                   <Volume2 className="w-5 h-5" />
@@ -1461,7 +1461,7 @@ export default function ReviewSession({
                                     </div>
                                     <div className="w-full h-1.5 bg-theme-panel rounded-full overflow-hidden border border-theme-subtle/50">
                                       <div 
-                                        className="h-full bg-gradient-to-r from-theme-accent to-emerald-500 rounded-full transition-all duration-300 ease-out"
+                                        className="h-full bg-gradient-to-r from-theme-accent to-emerald-500 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 ease-out"
                                         style={{ width: `${Math.max(6, uploadProgress)}%` }}
                                       />
                                     </div>
@@ -1495,7 +1495,7 @@ export default function ReviewSession({
                                   </div>
                                   <div className="w-full h-2 bg-theme-panel rounded-full overflow-hidden border border-theme-subtle/60">
                                     <div 
-                                      className="h-full bg-gradient-to-r from-theme-accent via-amber-400 to-emerald-500 rounded-full transition-all duration-300 ease-out"
+                                      className="h-full bg-gradient-to-r from-theme-accent via-amber-400 to-emerald-500 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 ease-out"
                                       style={{ width: `${Math.max(6, uploadProgress)}%` }}
                                     />
                                   </div>
@@ -1503,7 +1503,7 @@ export default function ReviewSession({
                               ) : (
                                 <label
                                   onClick={(e) => e.stopPropagation()}
-                                  className="px-3.5 py-2 rounded-xl transition-all cursor-pointer bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/30 flex items-center gap-1.5 text-xs font-bold hover:scale-[1.02] active:scale-[0.98] shadow-xs"
+                                  className="px-3.5 py-2 rounded-xl transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 border border-amber-500/30 flex items-center gap-1.5 text-xs font-bold hover:scale-[1.02] active:scale-[0.98] shadow-xs"
                                   title="Từ vựng này chưa có MP3. Bấm để tải lên file MP3 chuẩn"
                                 >
                                   <Upload className="w-4 h-4" />
@@ -1702,7 +1702,7 @@ export default function ReviewSession({
                                                     <button
                                                       type="button"
                                                       onClick={(e) => handleSpeak(e, ex.sentence, ex.audioUrl)}
-                                                      className="px-2.5 py-2 sm:p-2 rounded-xl transition-all cursor-pointer bg-theme-accent/15 text-theme-accent hover:bg-theme-accent/25 flex items-center gap-1.5 sm:gap-1 shadow-xs"
+                                                      className="px-2.5 py-2 sm:p-2 rounded-xl transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer bg-theme-accent/15 text-theme-accent hover:bg-theme-accent/25 flex items-center gap-1.5 sm:gap-1 shadow-xs"
                                                       title="Nghe file MP3 chuẩn câu ví dụ"
                                                     >
                                                       <Volume2 className="w-4 h-4" />
@@ -1713,7 +1713,7 @@ export default function ReviewSession({
                                                         <Loader2 className="w-3 h-3 animate-spin text-theme-accent shrink-0" />
                                                         <div className="w-14 h-1.5 bg-theme-base-alt rounded-full overflow-hidden">
                                                           <div 
-                                                            className="h-full bg-gradient-to-r from-theme-accent to-emerald-500 rounded-full transition-all duration-300 ease-out" 
+                                                            className="h-full bg-gradient-to-r from-theme-accent to-emerald-500 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 ease-out" 
                                                             style={{ width: `${Math.max(8, exampleUploadProgress)}%` }} 
                                                           />
                                                         </div>
@@ -1742,7 +1742,7 @@ export default function ReviewSession({
                                                       <Loader2 className="w-3 h-3 animate-spin text-theme-accent shrink-0" />
                                                       <div className="w-16 h-1.5 bg-theme-panel rounded-full overflow-hidden">
                                                         <div 
-                                                          className="h-full bg-gradient-to-r from-theme-accent to-emerald-500 rounded-full transition-all duration-300 ease-out" 
+                                                          className="h-full bg-gradient-to-r from-theme-accent to-emerald-500 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 ease-out" 
                                                           style={{ width: `${Math.max(8, exampleUploadProgress)}%` }} 
                                                         />
                                                       </div>
@@ -1751,7 +1751,7 @@ export default function ReviewSession({
                                                   ) : (
                                                     <label
                                                       onClick={(e) => e.stopPropagation()}
-                                                      className="px-3 py-1.5 sm:px-2.5 sm:py-1.5 rounded-xl transition-all cursor-pointer bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 border border-amber-500/30 flex items-center gap-1.5 text-xs font-bold shadow-xs hover:scale-[1.02] active:scale-[0.98]"
+                                                      className="px-3 py-1.5 sm:px-2.5 sm:py-1.5 rounded-xl transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 border border-amber-500/30 flex items-center gap-1.5 text-xs font-bold shadow-xs hover:scale-[1.02] active:scale-[0.98]"
                                                       title="Câu ví dụ này chưa có file MP3. Bấm để tải lên file MP3 chuẩn"
                                                     >
                                                       <Upload className="w-3.5 h-3.5" />
@@ -1789,7 +1789,7 @@ export default function ReviewSession({
                                                 <button
                                                   type="button"
                                                   onClick={(e) => handleCopySentence(e, ex.sentence, ex.id)}
-                                                  className={`p-2 rounded-xl transition-all cursor-pointer ${
+                                                  className={`p-2 rounded-xl transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
                                                     copiedExampleId === ex.id
                                                       ? 'bg-emerald-500/15 text-emerald-500 font-bold'
                                                       : 'text-theme-muted hover:text-theme-accent hover:bg-theme-hover'
@@ -1858,7 +1858,7 @@ export default function ReviewSession({
                                         <button
                                           type="button"
                                           onClick={(e) => handleCopySentence(e, currentCard.example!, 'legacy')}
-                                          className={`p-2 rounded-xl transition-all cursor-pointer ${
+                                          className={`p-2 rounded-xl transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
                                             copiedExampleId === 'legacy'
                                               ? 'bg-emerald-500/15 text-emerald-500 font-bold'
                                               : 'text-theme-primary/50 sm:text-theme-primary/40 hover:text-theme-accent hover:bg-theme-hover'
@@ -1938,7 +1938,7 @@ export default function ReviewSession({
                             key={i}
                             type="button"
                             onClick={() => handleMcqSelect(opt)}
-                            className={`p-3 sm:p-3.5 rounded-2xl border transition-all text-left flex items-center gap-3 cursor-pointer ${
+                            className={`p-3 sm:p-3.5 rounded-2xl border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] text-left flex items-center gap-3 cursor-pointer ${
                               isWrong 
                                 ? 'border-red-600 dark:border-red-500 bg-red-500/15 text-red-700 dark:text-red-300' 
                                 : 'border-theme-subtle bg-theme-panel hover:border-theme-accent/60 hover:bg-theme-hover text-theme-primary'
@@ -1965,7 +1965,7 @@ export default function ReviewSession({
                     resetCardTilt();
                     setShowAnswer(true);
                   }}
-                  className="w-full py-3.5 sm:py-4 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-bold text-sm sm:text-base uppercase tracking-wider rounded-2xl shadow-lg shadow-theme-accent/20 hover:scale-[1.01] active:scale-[0.99] transition-all flex items-center justify-center gap-3 cursor-pointer border border-theme-strong/30"
+                  className="w-full py-3.5 sm:py-4 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-bold text-sm sm:text-base uppercase tracking-wider rounded-2xl shadow-lg shadow-theme-accent/20 hover:scale-[1.01] active:scale-[0.99] transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex items-center justify-center gap-3 cursor-pointer border border-theme-strong/30"
                 >
                   <span>Lật thẻ xem đáp án</span>
                   <span className="hidden sm:inline-block text-xs font-mono bg-black/20 text-theme-inverted px-2.5 py-0.5 rounded-xl font-bold">
@@ -1980,7 +1980,7 @@ export default function ReviewSession({
                   <button 
                     type="button"
                     onClick={() => handleGrade('forgot')}
-                    className="py-3 px-2.5 rounded-2xl border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer group shadow-xs active:scale-95"
+                    className="py-3 px-2.5 rounded-2xl border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 flex flex-col items-center justify-center gap-0.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer group shadow-xs active:scale-95"
                   >
                     <div className="flex items-center gap-1.5 font-bold text-xs sm:text-sm">
                       <RotateCcw className="w-3.5 h-3.5 group-hover:-rotate-45 transition-transform" />
@@ -1993,7 +1993,7 @@ export default function ReviewSession({
                   <button 
                     type="button"
                     onClick={() => handleGrade('hard')}
-                    className="py-3 px-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer group shadow-xs active:scale-95"
+                    className="py-3 px-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 flex flex-col items-center justify-center gap-0.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer group shadow-xs active:scale-95"
                   >
                     <div className="flex items-center gap-1.5 font-bold text-xs sm:text-sm">
                       <Flame className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
@@ -2006,7 +2006,7 @@ export default function ReviewSession({
                   <button 
                     type="button"
                     onClick={() => handleGrade('good')}
-                    className="py-3 px-2.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer group shadow-xs active:scale-95"
+                    className="py-3 px-2.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 flex flex-col items-center justify-center gap-0.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer group shadow-xs active:scale-95"
                   >
                     <div className="flex items-center gap-1.5 font-bold text-xs sm:text-sm">
                       <CheckCircle2 className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
@@ -2019,7 +2019,7 @@ export default function ReviewSession({
                   <button 
                     type="button"
                     onClick={() => handleGrade('easy')}
-                    className="py-3 px-2.5 rounded-2xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 text-sky-800 dark:text-sky-300 flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer group shadow-xs active:scale-95"
+                    className="py-3 px-2.5 rounded-2xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 text-sky-800 dark:text-sky-300 flex flex-col items-center justify-center gap-0.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer group shadow-xs active:scale-95"
                   >
                     <div className="flex items-center gap-1.5 font-bold text-xs sm:text-sm">
                       <Sparkles className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />

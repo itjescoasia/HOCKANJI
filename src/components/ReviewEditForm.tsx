@@ -135,7 +135,7 @@ export default function ReviewEditForm({ editForm, setEditForm, onSave, onCancel
               type="button"
               onClick={autoFillAI}
               disabled={isGeneratingAI || !editForm.kanji?.trim()}
-              className="px-3.5 py-2.5 bg-theme-accent text-theme-inverted font-bold text-[10px] tracking-wider rounded-xl disabled:opacity-50 hover:brightness-110 transition-all whitespace-nowrap cursor-pointer shadow-xs min-h-[42px]"
+              className="px-3.5 py-2.5 bg-theme-accent text-theme-inverted font-bold text-[10px] tracking-wider rounded-xl disabled:opacity-50 hover:brightness-110 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] whitespace-nowrap cursor-pointer shadow-xs min-h-[42px]"
             >
               {isGeneratingAI ? 'ĐANG TẠO...' : 'AI TỰ ĐỘNG ĐIỀN'}
             </button>
@@ -287,7 +287,7 @@ export default function ReviewEditForm({ editForm, setEditForm, onSave, onCancel
         <button 
           onClick={onSave}
           disabled={!editForm.kanji || !editForm.meaning}
-          className="w-full bg-theme-accent text-theme-inverted py-3.5 rounded-xl uppercase tracking-wider text-xs font-bold hover:brightness-110 transition-all disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer shadow-md"
+          className="w-full bg-theme-accent text-theme-inverted py-3.5 rounded-xl uppercase tracking-wider text-xs font-bold hover:brightness-110 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer shadow-md"
         >
           <Check className="w-4 h-4" />
           <span>Lưu thay đổi</span>

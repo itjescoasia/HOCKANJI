@@ -110,7 +110,7 @@ export const FuriganaSentence: React.FC<FuriganaSentenceProps> = ({
         return (
           <ruby
             key={i}
-            className="mx-[0.5px] cursor-help transition-all"
+            className="mx-[0.5px] cursor-help transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]"
             title={`${token.text} (${token.ruby})`}
           >
             {token.text}
@@ -183,7 +183,7 @@ export const FuriganaToggle: React.FC<FuriganaToggleProps> = ({
     <button
       type="button"
       onClick={cycleMode}
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border transition-all cursor-pointer shadow-xs ${
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs ${
         mode === 'off'
           ? 'bg-theme-panel border-theme-subtle text-theme-primary/50 hover:text-theme-primary hover:border-theme-accent/40'
           : 'bg-theme-accent/10 border-theme-accent/30 text-theme-accent hover:bg-theme-accent/20'

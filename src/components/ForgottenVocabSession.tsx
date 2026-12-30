@@ -325,7 +325,7 @@ export default function ForgottenVocabSession({
             </div>
             <div className="w-28 h-2 bg-theme-base-alt rounded-full overflow-hidden border border-theme-subtle">
               <div
-                className="h-full bg-gradient-to-r from-rose-500 to-amber-500 rounded-full transition-all duration-300"
+                className="h-full bg-gradient-to-r from-rose-500 to-amber-500 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -350,7 +350,7 @@ export default function ForgottenVocabSession({
           <button
             type="button"
             onClick={() => setStudyMode('flashcard')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs whitespace-nowrap shrink-0 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
               studyMode === 'flashcard'
                 ? 'bg-rose-500 text-white shadow-xs'
                 : 'text-theme-primary/70 hover:text-theme-primary hover:bg-theme-hover'
@@ -363,7 +363,7 @@ export default function ForgottenVocabSession({
           <button
             type="button"
             onClick={() => setStudyMode('mcq')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs whitespace-nowrap shrink-0 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
               studyMode === 'mcq'
                 ? 'bg-rose-500 text-white shadow-xs'
                 : 'text-theme-primary/70 hover:text-theme-primary hover:bg-theme-hover'
@@ -376,7 +376,7 @@ export default function ForgottenVocabSession({
           <button
             type="button"
             onClick={() => setStudyMode('audio_first')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs whitespace-nowrap shrink-0 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
               studyMode === 'audio_first'
                 ? 'bg-rose-500 text-white shadow-xs'
                 : 'text-theme-primary/70 hover:text-theme-primary hover:bg-theme-hover'
@@ -468,14 +468,14 @@ export default function ForgottenVocabSession({
                   setCurrentIndex(0);
                   setIsFlipped(false);
                 }}
-                className="flex-1 sm:flex-none px-6 py-3 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow flex items-center justify-center gap-2"
+                className="flex-1 sm:flex-none px-6 py-3 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow flex items-center justify-center gap-2"
               >
                 <RefreshCw className="w-4 h-4" />
                 <span>Ôn lại phiên này</span>
               </button>
               <button
                 onClick={onClose}
-                className="flex-1 sm:flex-none px-6 py-3 bg-theme-base-alt hover:bg-theme-subtle text-theme-primary font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer border border-theme-subtle"
+                className="flex-1 sm:flex-none px-6 py-3 bg-theme-base-alt hover:bg-theme-subtle text-theme-primary font-bold text-xs uppercase tracking-wider rounded-xl transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer border border-theme-subtle"
               >
                 Về trang chủ
               </button>
@@ -496,7 +496,7 @@ export default function ForgottenVocabSession({
                 {[1, 2, 3].map((step) => (
                   <span
                     key={step}
-                    className={`w-2.5 h-2.5 rounded-full transition-all ${
+                    className={`w-2.5 h-2.5 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] ${
                       currentStreak >= step
                         ? 'bg-emerald-500 scale-110 shadow-xs'
                         : 'bg-theme-subtle/60'
@@ -523,7 +523,7 @@ export default function ForgottenVocabSession({
                   setIsFlipped(true);
                 }
               }}
-              className={`w-full min-h-[300px] sm:min-h-[420px] bg-theme-panel border border-theme-subtle rounded-3xl shadow-xl flex flex-col justify-between overflow-hidden relative transition-all duration-300 ${
+              className={`w-full min-h-[300px] sm:min-h-[420px] bg-theme-panel border border-theme-subtle rounded-3xl shadow-xl flex flex-col justify-between overflow-hidden relative transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 ${
                 studyMode === 'flashcard' && !isFlipped ? 'cursor-pointer hover:border-rose-500/50' : ''
               }`}
             >
@@ -548,7 +548,7 @@ export default function ForgottenVocabSession({
                   <button
                     type="button"
                     onClick={handleCopyWord}
-                    className={`p-2 rounded-xl transition-all cursor-pointer shadow-xs flex items-center gap-1.5 border ${
+                    className={`p-2 rounded-xl transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs flex items-center gap-1.5 border ${
                       copiedKey === 'card-word'
                         ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/40 font-bold'
                         : 'bg-theme-hover/60 hover:bg-theme-hover text-theme-primary/70 hover:text-theme-accent border-theme-subtle'
@@ -566,7 +566,7 @@ export default function ForgottenVocabSession({
                         e.stopPropagation();
                         playAudioUrl(currentCard.audioUrl, currentCard.kanji || currentCard.reading);
                       }}
-                      className="p-2 rounded-xl bg-theme-accent/10 hover:bg-theme-accent text-theme-accent hover:text-theme-inverted transition-all cursor-pointer shadow-xs flex items-center gap-1.5"
+                      className="p-2 rounded-xl bg-theme-accent/10 hover:bg-theme-accent text-theme-accent hover:text-theme-inverted transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shadow-xs flex items-center gap-1.5"
                       title="Nghe phát âm chuẩn MP3 (Phím R)"
                     >
                       <Volume2 className="w-4 h-4" />
@@ -587,7 +587,7 @@ export default function ForgottenVocabSession({
                         e.stopPropagation();
                         playAudioUrl(currentCard.audioUrl, currentCard.kanji || currentCard.reading);
                       }}
-                      className="w-20 h-20 rounded-full bg-rose-500/15 border-2 border-rose-500/40 text-rose-500 hover:scale-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer shadow-lg group"
+                      className="w-20 h-20 rounded-full bg-rose-500/15 border-2 border-rose-500/40 text-rose-500 hover:scale-105 active:scale-95 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex items-center justify-center cursor-pointer shadow-lg group"
                     >
                       <Volume2 className="w-9 h-9 group-hover:animate-pulse" />
                     </button>
@@ -734,7 +734,7 @@ export default function ForgottenVocabSession({
                                 setTimeout(() => handleResponse(false), 2000);
                               }
                             }}
-                            className={`p-3.5 rounded-2xl border transition-all text-left flex items-center gap-3 cursor-pointer shadow-xs ${btnStyle}`}
+                            className={`p-3.5 rounded-2xl border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] text-left flex items-center gap-3 cursor-pointer shadow-xs ${btnStyle}`}
                           >
                             <span className="w-6 h-6 rounded-full bg-theme-panel border border-theme-subtle flex items-center justify-center text-xs font-mono font-bold shrink-0">
                               {String.fromCharCode(65 + i)}
@@ -786,10 +786,10 @@ export default function ForgottenVocabSession({
               <button
                 type="button"
                 onClick={() => setIsFlipped(true)}
-                className="w-full py-3.5 sm:py-4 px-4 bg-gradient-to-r from-rose-500 via-amber-500 to-rose-500 hover:brightness-110 text-white font-bold text-sm sm:text-base uppercase tracking-wider rounded-2xl shadow-xl shadow-rose-500/20 hover:scale-[1.01] active:scale-[0.99] transition-all flex items-center justify-center gap-3 cursor-pointer border border-white/20"
+                className="w-full py-3.5 sm:py-4 px-4 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-bold text-sm sm:text-base tracking-wide rounded-2xl shadow-sm active:scale-[0.99] transition-[color,background-color,box-shadow,transform] flex items-center justify-center gap-3 cursor-pointer"
               >
                 <span>Lật thẻ xem đáp án &amp; giải thích</span>
-                <span className="hidden sm:inline-block text-xs font-mono bg-black/20 text-white px-2.5 py-1 rounded-xl font-bold">
+                <span className="hidden sm:inline-block text-xs font-mono bg-black/15 text-theme-inverted px-2.5 py-1 rounded-lg font-semibold">
                   Phím Space
                 </span>
               </button>
@@ -799,7 +799,7 @@ export default function ForgottenVocabSession({
                 <button
                   type="button"
                   onClick={() => handleResponse(false)}
-                  className="min-h-[52px] py-3 px-3 sm:px-4 rounded-2xl border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 flex flex-col items-center justify-center gap-0.5 sm:gap-1 transition-all cursor-pointer group shadow-xs hover:scale-[1.01] active:scale-[0.99]"
+                  className="min-h-[52px] py-3 px-3 sm:px-4 rounded-2xl border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 flex flex-col items-center justify-center gap-0.5 sm:gap-1 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer group shadow-xs hover:scale-[1.01] active:scale-[0.99]"
                 >
                   <div className="flex items-center gap-1.5 sm:gap-2 font-bold text-xs sm:text-sm">
                     <RotateCcw className="w-4 h-4 shrink-0 group-hover:-rotate-45 transition-transform" />
@@ -813,7 +813,7 @@ export default function ForgottenVocabSession({
                 <button
                   type="button"
                   onClick={() => handleResponse(true)}
-                  className="min-h-[52px] py-3 px-3 sm:px-4 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex flex-col items-center justify-center gap-0.5 sm:gap-1 transition-all cursor-pointer group shadow-xs hover:scale-[1.01] active:scale-[0.99]"
+                  className="min-h-[52px] py-3 px-3 sm:px-4 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex flex-col items-center justify-center gap-0.5 sm:gap-1 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer group shadow-xs hover:scale-[1.01] active:scale-[0.99]"
                 >
                   <div className="flex items-center gap-1.5 sm:gap-2 font-bold text-xs sm:text-sm">
                     <CheckCircle2 className="w-4 h-4 shrink-0 group-hover:scale-110 transition-transform" />
@@ -827,7 +827,7 @@ export default function ForgottenVocabSession({
                 <button
                   type="button"
                   onClick={handleGraduateWord}
-                  className="col-span-2 sm:col-span-1 min-h-[48px] py-3 px-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex flex-col items-center justify-center gap-0.5 sm:gap-1 transition-all cursor-pointer group shadow-xs hover:scale-[1.01] active:scale-[0.99]"
+                  className="col-span-2 sm:col-span-1 min-h-[48px] py-3 px-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex flex-col items-center justify-center gap-0.5 sm:gap-1 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer group shadow-xs hover:scale-[1.01] active:scale-[0.99]"
                 >
                   <div className="flex items-center gap-2 font-bold text-xs sm:text-sm">
                     <Award className="w-4 h-4 shrink-0 group-hover:scale-110 transition-transform" />

@@ -260,7 +260,7 @@ export default function ConversationView({
                 <button
                   type="submit"
                   disabled={!String(newTitle || "").trim()}
-                  className="mt-4 bg-theme-accent hover:bg-theme-accent-hover disabled:bg-theme-active disabled:text-theme-primary/40 text-theme-inverted font-bold py-3 px-6 uppercase tracking-widest text-sm transition-all text-center"
+                  className="mt-4 bg-theme-accent hover:bg-theme-accent-hover disabled:bg-theme-active disabled:text-theme-primary/40 text-theme-inverted font-bold py-3 px-6 uppercase tracking-widest text-sm transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] text-center"
                 >
                   Tạo chủ đề
                 </button>
@@ -365,7 +365,7 @@ export default function ConversationView({
                   {searchResults.map((result, idx) => (
                     <div 
                       key={idx}
-                      className="bg-theme-panel border border-theme-subtle hover:border-theme-accent hover:shadow-lg p-4 transition-all duration-300 ease-out cursor-pointer group flex flex-col gap-2"
+                      className="bg-theme-panel border border-theme-subtle hover:border-theme-accent hover:shadow-lg p-4 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 ease-out cursor-pointer group flex flex-col gap-2"
                       onClick={() => {
                         setSelectedConvId(result.conversation.id);
                         setViewState("detail");
@@ -447,7 +447,7 @@ export default function ConversationView({
                                   initial={{ opacity: 0, y: 15 }}
                                   animate={{ opacity: 1, y: 0 }}
                                   exit={{ opacity: 0, scale: 0.9 }}
-                                  className="group bg-theme-panel border border-theme-subtle hover:border-theme-accent hover:shadow-xl hover:-translate-y-1 hover:shadow-theme-accent/10 p-6 transition-all duration-300 ease-out cursor-pointer relative flex flex-col h-full overflow-hidden"
+                                  className="group bg-theme-panel border border-theme-subtle hover:border-theme-accent hover:shadow-xl hover:-translate-y-1 hover:shadow-theme-accent/10 p-6 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 ease-out cursor-pointer relative flex flex-col h-full overflow-hidden"
                                   onClick={() => {
                                     setSelectedConvId(conv.id);
                                     setViewState("detail");
@@ -1121,7 +1121,7 @@ function ConversationDetail({
 
             <button
               onClick={() => setConfirmingConvert(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] uppercase tracking-wider font-bold transition-all border rounded shrink-0 bg-theme-base text-theme-primary/60 border-theme-subtle hover:text-theme-primary hover:border-theme-primary/60"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] uppercase tracking-wider font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] border rounded shrink-0 bg-theme-base text-theme-primary/60 border-theme-subtle hover:text-theme-primary hover:border-theme-primary/60"
               title="Chuyển thành Chuyên đề"
             >
               <Brain className="w-3.5 h-3.5" />
@@ -1129,7 +1129,7 @@ function ConversationDetail({
             </button>
             <button
               onClick={handleExportWord}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] uppercase tracking-wider font-bold transition-all border rounded shrink-0 bg-theme-base text-theme-primary/60 border-theme-subtle hover:text-theme-primary hover:border-theme-primary/60"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] uppercase tracking-wider font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] border rounded shrink-0 bg-theme-base text-theme-primary/60 border-theme-subtle hover:text-theme-primary hover:border-theme-primary/60"
               title="Xuất ra file Word"
             >
               <Download className="w-3.5 h-3.5" />
@@ -1138,7 +1138,7 @@ function ConversationDetail({
 
             <button
               onClick={handleCopyAllJapanese}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] uppercase tracking-wider font-bold transition-all border rounded shrink-0 ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] uppercase tracking-wider font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] border rounded shrink-0 ${
                 isCopied
                   ? "bg-theme-accent/10 text-theme-accent border-theme-accent/30"
                   : "bg-theme-base text-theme-primary/60 border-theme-subtle hover:text-theme-primary hover:border-theme-primary/60"
@@ -1155,7 +1155,7 @@ function ConversationDetail({
                   setDeleteEnabled(!deleteEnabled);
                   setConfirmingDeleteId(null);
                 }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] uppercase tracking-wider font-bold transition-all border rounded shrink-0 ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] uppercase tracking-wider font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] border rounded shrink-0 ${
                   deleteEnabled 
                     ? "bg-red-500/10 text-red-500 border-red-500/30 hover:bg-red-500/20 hover:border-red-500" 
                     : "bg-theme-base text-theme-primary/60 border-theme-subtle hover:text-theme-primary hover:border-theme-primary/60"
@@ -1253,7 +1253,7 @@ function ConversationDetail({
                                 <textarea value={editExplanation} onChange={(e) => setEditExplanation(e.target.value)} className="w-full bg-theme-base border border-theme-subtle px-4 py-2 text-theme-primary placeholder-theme-primary/40 focus:outline-none focus:border-theme-accent transition-colors h-24 resize-none" placeholder="Giải thích chi tiết ngữ pháp, từ vựng..." />
                               </div>
                               <div className="flex gap-3 pt-2">
-                                <button type="submit" disabled={!String(editJp || "").trim()} className="bg-theme-accent hover:bg-theme-accent-hover disabled:bg-theme-active disabled:text-theme-primary/40 text-theme-inverted font-bold py-2 px-6 uppercase tracking-widest text-xs transition-all flex-1 flex items-center justify-center gap-2">
+                                <button type="submit" disabled={!String(editJp || "").trim()} className="bg-theme-accent hover:bg-theme-accent-hover disabled:bg-theme-active disabled:text-theme-primary/40 text-theme-inverted font-bold py-2 px-6 uppercase tracking-widest text-xs transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex-1 flex items-center justify-center gap-2">
                                   <Check className="w-4 h-4" /> Lưu
                                 </button>
                                 <button type="button" onClick={() => setEditingId(null)} className="text-theme-primary/60 hover:text-theme-primary px-4 py-2 uppercase tracking-wider text-xs transition-colors flex-1 border border-theme-subtle hover:border-theme-primary/30 flex items-center justify-center gap-2">
@@ -1313,11 +1313,11 @@ function ConversationDetail({
                                   )}
                                   <SentenceAudio conversationId={conversation.id} dialogue={dialogue} onUpdateDialogue={handleUpdateDialogueField} />
                                 </div></HighlightProvider>
-                                <div className="flex flex-col gap-1 sm:gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all self-start relative z-20 shrink-0">
+                                <div className="flex flex-col gap-1 sm:gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] self-start relative z-20 shrink-0">
                                   
                                   <button
                                     onClick={() => setMovingDialogueId(movingDialogueId === dialogue.id ? null : dialogue.id)}
-                                    className={`p-2 transition-all ${movingDialogueId === dialogue.id ? 'text-theme-accent' : 'text-theme-primary/40 hover:text-theme-accent'}`}
+                                    className={`p-2 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] ${movingDialogueId === dialogue.id ? 'text-theme-accent' : 'text-theme-primary/40 hover:text-theme-accent'}`}
                                     title="Chuyển sang chủ đề khác"
                                   >
                                     <ArrowRightLeft className="w-4 h-4" />
@@ -1325,7 +1325,7 @@ function ConversationDetail({
 
                                   <button
                                     onClick={() => startEditing(dialogue)}
-                                    className="p-2 text-theme-primary/40 hover:text-theme-accent transition-all"
+                                    className="p-2 text-theme-primary/40 hover:text-theme-accent transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]"
                                     title="Sửa câu"
                                   >
                                     <Edit2 className="w-4 h-4" />
@@ -1333,7 +1333,7 @@ function ConversationDetail({
                                   {dialogue.explanation && (
                                     <button
                                       onClick={() => setExpandedExplanationId(expandedExplanationId === dialogue.id ? null : dialogue.id)}
-                                      className={`p-2 transition-all ${expandedExplanationId === dialogue.id ? 'text-theme-accent' : 'text-theme-primary/40 hover:text-theme-accent'}`}
+                                      className={`p-2 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] ${expandedExplanationId === dialogue.id ? 'text-theme-accent' : 'text-theme-primary/40 hover:text-theme-accent'}`}
                                       title="Giải thích chi tiết"
                                     >
                                       <Info className="w-4 h-4" />
@@ -1344,14 +1344,14 @@ function ConversationDetail({
                                       <div className="flex flex-col gap-2 bg-red-500/10 p-1 rounded">
                                         <button
                                           onClick={() => handleRemoveDialogue(dialogue.id)}
-                                          className="p-1.5 text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-200 bg-red-500/20 rounded transition-all"
+                                          className="p-1.5 text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-200 bg-red-500/20 rounded transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]"
                                           title="Xác nhận xóa"
                                         >
                                           <Check className="w-4 h-4" />
                                         </button>
                                         <button
                                           onClick={() => setConfirmingDeleteId(null)}
-                                          className="p-1.5 text-theme-primary/60 hover:text-theme-primary bg-theme-primary/10 rounded transition-all"
+                                          className="p-1.5 text-theme-primary/60 hover:text-theme-primary bg-theme-primary/10 rounded transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]"
                                           title="Hủy"
                                         >
                                           <X className="w-4 h-4" />
@@ -1360,7 +1360,7 @@ function ConversationDetail({
                                     ) : (
                                       <button
                                         onClick={() => setConfirmingDeleteId(dialogue.id)}
-                                        className="p-2 text-theme-primary/40 hover:text-red-500 transition-all"
+                                        className="p-2 text-theme-primary/40 hover:text-red-500 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]"
                                         title="Xóa câu"
                                       >
                                         <Trash2 className="w-4 h-4" />
@@ -1382,7 +1382,7 @@ function ConversationDetail({
                                     exit={{ height: 0, opacity: 0 }}
                                     className="overflow-hidden"
                                   >
-                                    <div className="mt-4 p-5 bg-theme-accent/5 border-l-4 border-theme-accent rounded-r-lg relative">
+                                    <div className="mt-4 p-5 bg-theme-accent/[0.04] border border-theme-accent/20 rounded-xl relative">
                                       <div className="absolute top-0 right-0 p-4 opacity-10">
                                         <Lightbulb className="w-12 h-12 text-theme-accent" />
                                       </div>
@@ -1453,7 +1453,7 @@ function ConversationDetail({
               
               {conversation.dialogues[currentSlideIndex].explanation && (
                 <div className="mt-12 max-w-2xl mx-auto w-full">
-                  <div className="p-6 bg-theme-accent/5 border-l-4 border-theme-accent rounded-r-lg relative text-left">
+                  <div className="p-6 bg-theme-accent/[0.04] border border-theme-accent/20 rounded-xl relative text-left">
                     <div className="absolute top-0 right-0 p-4 opacity-10">
                       <Lightbulb className="w-16 h-16 text-theme-accent" />
                     </div>
@@ -1474,7 +1474,7 @@ function ConversationDetail({
                 <button
                   onClick={() => setCurrentSlideIndex(Math.max(0, currentSlideIndex - 1))}
                   disabled={currentSlideIndex === 0}
-                  className="p-2 sm:p-3 bg-theme-panel border border-theme-subtle rounded-full text-theme-primary shadow-lg hover:text-theme-accent hover:border-theme-accent transition-all disabled:opacity-30 disabled:hover:text-theme-primary disabled:hover:border-theme-subtle cursor-pointer"
+                  className="p-2 sm:p-3 bg-theme-panel border border-theme-subtle rounded-full text-theme-primary shadow-lg hover:text-theme-accent hover:border-theme-accent transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] disabled:opacity-30 disabled:hover:text-theme-primary disabled:hover:border-theme-subtle cursor-pointer"
                 >
                   <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6" />
                 </button>
@@ -1483,7 +1483,7 @@ function ConversationDetail({
                 <button
                   onClick={() => setCurrentSlideIndex(Math.min(conversation.dialogues.length - 1, currentSlideIndex + 1))}
                   disabled={currentSlideIndex === conversation.dialogues.length - 1}
-                  className="p-2 sm:p-3 bg-theme-panel border border-theme-subtle rounded-full text-theme-primary shadow-lg hover:text-theme-accent hover:border-theme-accent transition-all disabled:opacity-30 disabled:hover:text-theme-primary disabled:hover:border-theme-subtle cursor-pointer"
+                  className="p-2 sm:p-3 bg-theme-panel border border-theme-subtle rounded-full text-theme-primary shadow-lg hover:text-theme-accent hover:border-theme-accent transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] disabled:opacity-30 disabled:hover:text-theme-primary disabled:hover:border-theme-subtle cursor-pointer"
                 >
                   <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6" />
                 </button>
@@ -1588,7 +1588,7 @@ function ConversationDetail({
               <button
                 type="submit"
                 disabled={!String(newJp || "").trim()}
-                className="bg-theme-accent hover:bg-theme-accent-hover disabled:bg-theme-active disabled:text-theme-primary/40 text-theme-inverted font-bold py-2 px-6 uppercase tracking-widest text-xs transition-all flex-1"
+                className="bg-theme-accent hover:bg-theme-accent-hover disabled:bg-theme-active disabled:text-theme-primary/40 text-theme-inverted font-bold py-2 px-6 uppercase tracking-widest text-xs transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex-1"
               >
                 Thêm
               </button>
@@ -1679,7 +1679,7 @@ function ConversationDetail({
                       handleMoveDialogue(dialogueToMove, targetConv.id);
                     }
                   }}
-                  className="w-full text-left px-4 py-3 text-base text-theme-primary/80 hover:text-theme-accent hover:bg-theme-accent/10 rounded-lg border border-theme-subtle hover:border-theme-accent/30 transition-all flex items-center justify-between group"
+                  className="w-full text-left px-4 py-3 text-base text-theme-primary/80 hover:text-theme-accent hover:bg-theme-accent/10 rounded-lg border border-theme-subtle hover:border-theme-accent/30 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex items-center justify-between group"
                 >
                   <span className="truncate pr-4 font-medium">{targetConv.title}</span>
                   <ArrowRight className="w-4 h-4 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0" />
@@ -1721,7 +1721,7 @@ function ConversationDetail({
                     setMovingDialogueId(null);
                   }
                 }}
-                className="w-full text-left px-4 py-3 text-base text-theme-accent hover:bg-theme-accent/10 rounded-lg border border-theme-accent/30 transition-all flex items-center justify-between group"
+                className="w-full text-left px-4 py-3 text-base text-theme-accent hover:bg-theme-accent/10 rounded-lg border border-theme-accent/30 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex items-center justify-between group"
               >
                 <span className="truncate pr-4 font-medium italic">Tạo thành Chuyên đề mới</span>
                 <Brain className="w-4 h-4 opacity-70 group-hover:opacity-100 transition-opacity" />
@@ -1735,7 +1735,7 @@ function ConversationDetail({
         <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-8 z-20 w-full mt-4 flex justify-center pointer-events-none">
           <button
             onClick={() => setIsAdding(true)}
-            className="flex items-center gap-2 text-theme-inverted bg-theme-accent hover:bg-theme-accent-light uppercase tracking-widest text-xs font-bold transition-all py-3 px-6 sm:px-8 justify-center rounded-full shadow-[0_8px_30px_rgb(0,0,0,0.3)] pointer-events-auto hover:scale-105 min-h-[44px]"
+            className="flex items-center gap-2 text-theme-inverted bg-theme-accent hover:bg-theme-accent-light uppercase tracking-widest text-xs font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] py-3 px-6 sm:px-8 justify-center rounded-full shadow-[0_8px_30px_rgb(0,0,0,0.3)] pointer-events-auto hover:scale-105 min-h-[44px]"
           >
             <Plus className="w-4 h-4" />
             Thêm câu mới
@@ -1921,7 +1921,7 @@ function ConversationVocabReview({
             setCurrentIndex(0);
             setIsFlipped(false);
           }}
-          className="bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-bold py-3 px-8 uppercase tracking-widest text-xs transition-all rounded shadow-md hover:shadow-lg"
+          className="bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-bold py-3 px-8 uppercase tracking-widest text-xs transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] rounded shadow-md hover:shadow-lg"
         >
           Học lại
         </button>
@@ -2024,7 +2024,7 @@ function ConversationVocabReview({
                   e.stopPropagation();
                   handleScore(-1);
                 }}
-                className="flex-1 bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/30 font-bold py-3 px-6 uppercase tracking-widest text-sm transition-all rounded-xl hover:scale-105 active:scale-95 shadow-sm"
+                className="flex-1 bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/30 font-bold py-3 px-6 uppercase tracking-widest text-sm transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] rounded-xl hover:scale-105 active:scale-95 shadow-sm"
               >
                 Quên
               </button>
@@ -2033,7 +2033,7 @@ function ConversationVocabReview({
                   e.stopPropagation();
                   handleScore(1);
                 }}
-                className="flex-1 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-bold py-3 px-6 uppercase tracking-widest text-sm transition-all rounded-xl hover:scale-105 active:scale-95 shadow-md"
+                className="flex-1 bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-bold py-3 px-6 uppercase tracking-widest text-sm transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] rounded-xl hover:scale-105 active:scale-95 shadow-md"
               >
                 Nhớ
               </button>

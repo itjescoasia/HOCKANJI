@@ -119,7 +119,7 @@ function ShortStudyCard({ currentWord, onForgot, onRemember }: ShortStudyCardPro
                 <button
                   type="button"
                   onClick={handleCopyWord}
-                  className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1 shadow-xs ${
+                  className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer flex items-center gap-1 shadow-xs ${
                     copied
                       ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
                       : 'bg-theme-base hover:bg-theme-hover text-theme-primary/70 hover:text-theme-accent border-theme-subtle'
@@ -162,7 +162,7 @@ function ShortStudyCard({ currentWord, onForgot, onRemember }: ShortStudyCardPro
                  <button
                    type="button"
                    onClick={handleCopyWord}
-                   className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1 shadow-xs ${
+                   className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer flex items-center gap-1 shadow-xs ${
                      copied
                        ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
                        : 'bg-theme-base hover:bg-theme-hover text-theme-primary/70 hover:text-theme-accent border-theme-subtle'
@@ -230,7 +230,7 @@ function ShortStudyCard({ currentWord, onForgot, onRemember }: ShortStudyCardPro
         <div className="flex justify-center mb-6">
            <button
              onClick={handleFlip}
-             className="w-full sm:w-auto bg-theme-active border border-theme-strong hover:bg-theme-active-alt hover:border-theme-accent text-theme-primary px-8 py-4 rounded-xl font-bold uppercase tracking-widest transition-all shadow-lg cursor-pointer"
+             className="w-full sm:w-auto bg-theme-active border border-theme-strong hover:bg-theme-active-alt hover:border-theme-accent text-theme-primary px-8 py-4 rounded-xl font-bold uppercase tracking-widest transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] shadow-lg cursor-pointer"
            >
              Hiện ý nghĩa
            </button>
@@ -241,13 +241,13 @@ function ShortStudyCard({ currentWord, onForgot, onRemember }: ShortStudyCardPro
         <div className="grid grid-cols-2 sm:flex sm:flex-row justify-center gap-3 sm:gap-4">
           <button 
              onClick={onForgot}
-             className="flex-1 bg-theme-panel border border-red-500/40 text-red-700 dark:text-red-300 hover:bg-red-500/10 px-4 sm:px-6 py-4 rounded-xl font-bold uppercase tracking-wider text-xs sm:text-sm transition-all cursor-pointer"
+             className="flex-1 bg-theme-panel border border-red-500/40 text-red-700 dark:text-red-300 hover:bg-red-500/10 px-4 sm:px-6 py-4 rounded-xl font-bold uppercase tracking-wider text-xs sm:text-sm transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer"
           >
              Quên (-1)
           </button>
           <button 
              onClick={onRemember}
-             className="flex-1 bg-theme-accent border border-theme-accent hover:bg-theme-accent-hover text-theme-inverted px-4 sm:px-6 py-4 rounded-xl font-bold uppercase tracking-wider text-xs sm:text-sm transition-all shadow-lg cursor-pointer"
+             className="flex-1 bg-theme-accent border border-theme-accent hover:bg-theme-accent-hover text-theme-inverted px-4 sm:px-6 py-4 rounded-xl font-bold uppercase tracking-wider text-xs sm:text-sm transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] shadow-lg cursor-pointer"
           >
              Nhớ (+1)
           </button>
@@ -319,7 +319,7 @@ export default function ShortStudySession({ queue: initialQueue, onExit, onUpdat
         <p className="text-theme-muted mb-8 text-sm max-w-sm">Bạn đã nhớ được tất cả các từ trong danh sách học ngắn.</p>
         <button
           onClick={onExit}
-          className="bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted px-8 py-3 rounded-xl font-semibold text-sm shadow-md transition-all cursor-pointer"
+          className="bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted px-8 py-3 rounded-xl font-semibold text-sm shadow-md transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer"
         >
           Trở về trang chủ
         </button>

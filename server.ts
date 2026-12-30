@@ -50,6 +50,76 @@ async function startServer() {
     }
   }));
 
+  // Dedicated v1beta Gemini client for TTS (gemini-3.8-flash-lite-tts requires v1beta on SDK >= 3.0)
+  const audioAi = new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+  const ALLOWED_GEMINI_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']);
+
+  async function synthesizeGeminiTTS(
+    text: string,
+    voice: string = 'Kore'
+  ): Promise<{ buffer: Buffer; mimeType: string }> {
+    if (!process.env.GEMINI_API_KEY) {
+      const err: any = new Error('GEMINI_API_KEY is not configured');
+      err.status = 503;
+      throw err;
+    }
+    const cleanText = String(text || '').trim().slice(0, 500);
+    if (!cleanText) {
+      const err: any = new Error('Text is required');
+      err.status = 400;
+      throw err;
+    }
+    const safeVoice = ALLOWED_GEMINI_VOICES.has(voice) ? voice : 'Kore';
+
+    const interaction = await audioAi.interactions.create({
+      model: GEMINI_TTS_MODEL,
+      input: [
+        {
+          type: 'text',
+          text: cleanText,
+          annotations: [
+            {
+              type: 'speech_metadata',
+              style: 'Clear, natural native Japanese teacher pronunciation at a calm learning pace',
+            },
+          ],
+        },
+      ],
+      response_format: { type: 'audio' },
+      generation_config: {
+        speech_config: [
+          {
+            language: 'ja-JP',
+            voice: safeVoice,
+          },
+        ],
+      },
+      store: false,
+    });
+
+    const audio = interaction.output_audio;
+    if (!audio?.data) {
+      const err: any = new Error('Gemini TTS did not return audio data');
+      err.status = 502;
+      throw err;
+    }
+
+    return {
+      buffer: Buffer.from(audio.data, 'base64'),
+      mimeType: audio.mime_type || 'audio/wav',
+    };
+  }
+
   const GEMINI_FREE_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
   const modelCooldownMap = new Map<string, { until: number; quotaType: 'daily' | 'minute' }>();
 
@@ -982,25 +1052,156 @@ QUY TẮC BẮT BUỘC:
     return Buffer.from(arrayBuf);
   }
 
+  // Dedicated Gemini AI TTS endpoints (cached as WAV on disk, no Google Translate robotic fallback)
+  app.post('/api/tts/gemini', async (req, res) => {
+    try {
+      const { text, voice = 'Kore' } = req.body || {};
+      const cleanText = String(text || '').trim().slice(0, 500);
+      if (!cleanText) {
+        return res.status(400).json({ error: 'Thiếu nội dung văn bản để phát âm.' });
+      }
+      const safeVoice = ALLOWED_GEMINI_VOICES.has(String(voice)) ? String(voice) : 'Kore';
+      const hash = crypto.createHash('md5').update(`gemini_${GEMINI_TTS_MODEL}_${cleanText}_${safeVoice}`).digest('hex');
+      const audioFilename = `tts_gemini_${hash}.wav`;
+      const audioFilePath = path.join(AUDIO_DIR, audioFilename);
+      const audioUrl = `/api/audio/${audioFilename}`;
+
+      if (fs.existsSync(audioFilePath)) {
+        try {
+          const cachedBuf = fs.readFileSync(audioFilePath);
+          if (cachedBuf.length > 44) {
+            return res.json({
+              audioContent: cachedBuf.toString('base64'),
+              mimeType: 'audio/wav',
+              audioUrl,
+              cached: true,
+              provider: 'gemini',
+            });
+          }
+        } catch (readErr) {
+          console.warn('Could not read cached Gemini WAV, regenerating:', readErr);
+        }
+      }
+
+      const { buffer, mimeType } = await synthesizeGeminiTTS(cleanText, safeVoice);
+      try {
+        fs.writeFileSync(audioFilePath, buffer);
+      } catch (writeErr) {
+        console.warn('Failed to write Gemini TTS cache file:', writeErr);
+      }
+
+      return res.json({
+        audioContent: buffer.toString('base64'),
+        mimeType,
+        audioUrl,
+        cached: false,
+        provider: 'gemini',
+      });
+    } catch (error: any) {
+      console.error('Error in POST /api/tts/gemini:', error?.message || error);
+      const status = error?.status || error?.statusCode || 500;
+      const msg = String(error?.message || '');
+      if (status === 429 || msg.includes('RESOURCE_EXHAUSTED')) {
+        return res.status(429).json({ error: 'Giọng đọc AI tạm hết lượt trong phút này, vui lòng thử lại sau ít giây.' });
+      }
+      if (status === 403 || status === 400 && msg.includes('API_KEY') || status === 503) {
+        return res.status(status).json({ error: 'Chưa cấu hình hoặc khóa Gemini API không hợp lệ. Vui lòng kiểm tra trong Settings > Secrets.' });
+      }
+      return res.status(status >= 400 && status < 600 ? status : 500).json({
+        error: 'Không thể tạo giọng đọc AI vào lúc này.',
+      });
+    }
+  });
+
+  app.get('/api/tts/gemini', async (req, res) => {
+    try {
+      const cleanText = String(req.query.text || '').trim().slice(0, 500);
+      if (!cleanText) return res.status(400).send('Text is required');
+
+      const requestedVoice = String(req.query.voice || 'Kore');
+      const safeVoice = ALLOWED_GEMINI_VOICES.has(requestedVoice) ? requestedVoice : 'Kore';
+      const hash = crypto.createHash('md5').update(`gemini_${GEMINI_TTS_MODEL}_${cleanText}_${safeVoice}`).digest('hex');
+      const audioFilename = `tts_gemini_${hash}.wav`;
+      const audioFilePath = path.join(AUDIO_DIR, audioFilename);
+
+      if (fs.existsSync(audioFilePath)) {
+        res.setHeader('Content-Type', 'audio/wav');
+        res.setHeader('Cache-Control', 'public, max-age=2592000');
+        return fs.createReadStream(audioFilePath).pipe(res);
+      }
+
+      const { buffer, mimeType } = await synthesizeGeminiTTS(cleanText, safeVoice);
+      try {
+        fs.writeFileSync(audioFilePath, buffer);
+      } catch {}
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader('Cache-Control', 'public, max-age=2592000');
+      return res.send(buffer);
+    } catch (error: any) {
+      console.error('Error in GET /api/tts/gemini:', error?.message || error);
+      return res.status(error?.status || 500).send('Gemini TTS unavailable');
+    }
+  });
+
   app.post('/api/tts', async (req, res) => {
     try {
-      const { text, voiceId = "Hina", speakingRate = 0.85 } = req.body;
+      const { text, voiceId = "Hina", speakingRate = 0.85, geminiVoice = "Kore" } = req.body;
       if (!text || !String(text).trim()) {
         return res.status(400).json({ error: 'Text is required' });
       }
-      
-      const cleanText = String(text).trim();
+
+      const cleanText = String(text).trim().slice(0, 500);
+      const safeGeminiVoice = ALLOWED_GEMINI_VOICES.has(String(geminiVoice)) ? String(geminiVoice) : 'Kore';
+
+      // Check cached Gemini WAV first
+      const geminiHash = crypto.createHash('md5').update(`gemini_${GEMINI_TTS_MODEL}_${cleanText}_${safeGeminiVoice}`).digest('hex');
+      const geminiFilename = `tts_gemini_${geminiHash}.wav`;
+      const geminiFilePath = path.join(AUDIO_DIR, geminiFilename);
+      if (fs.existsSync(geminiFilePath)) {
+        try {
+          const cachedBuf = fs.readFileSync(geminiFilePath);
+          if (cachedBuf.length > 44) {
+            return res.json({
+              audioContent: cachedBuf.toString('base64'),
+              mimeType: 'audio/wav',
+              audioUrl: `/api/audio/${geminiFilename}`,
+              cached: true,
+              provider: 'gemini',
+            });
+          }
+        } catch {}
+      }
+
+      // 1. Prefer server-side Gemini AI TTS
+      if (process.env.GEMINI_API_KEY) {
+        try {
+          const { buffer, mimeType } = await synthesizeGeminiTTS(cleanText, safeGeminiVoice);
+          try {
+            fs.writeFileSync(geminiFilePath, buffer);
+          } catch {}
+          return res.json({
+            audioContent: buffer.toString('base64'),
+            mimeType,
+            audioUrl: `/api/audio/${geminiFilename}`,
+            provider: 'gemini',
+          });
+        } catch (geminiErr: any) {
+          console.warn('Gemini TTS failed in /api/tts, trying fallback:', geminiErr?.message || geminiErr);
+        }
+      }
+
+      // 2. Legacy cache / Inworld / Google fallback
       const hash = crypto.createHash('md5').update(`${cleanText}_${voiceId}_${speakingRate}`).digest('hex');
       const audioFilename = `tts_${hash}.mp3`;
       const audioFilePath = path.join(AUDIO_DIR, audioFilename);
       const audioUrl = `/api/audio/${audioFilename}`;
 
-      // Check server disk cache first
       if (fs.existsSync(audioFilePath)) {
         try {
           const fileBuffer = fs.readFileSync(audioFilePath);
           return res.json({ 
             audioContent: fileBuffer.toString('base64'),
+            mimeType: 'audio/mpeg',
             audioUrl,
             cached: true 
           });
@@ -1009,7 +1210,6 @@ QUY TẮC BẮT BUỘC:
         }
       }
 
-      // Try Inworld TTS only if not temporarily suspended due to credit exhaustion
       const apiKey = process.env.INWORLD_API_KEY;
       let audioBuffer: Buffer | null = null;
 
@@ -1040,7 +1240,6 @@ QUY TẮC BẮT BUỘC:
             }
           } else {
             if (response.status === 402 || response.status === 429) {
-              // Pause Inworld attempts for 10 minutes, then auto-retry
               inworldQuotaExhaustedUntil = Date.now() + 10 * 60 * 1000;
             }
           }
@@ -1049,7 +1248,6 @@ QUY TẮC BẮT BUỘC:
         }
       }
 
-      // Fallback: Google TTS
       if (!audioBuffer) {
         try {
           audioBuffer = await synthesizeGoogleTTS(cleanText);
@@ -1062,7 +1260,6 @@ QUY TẮC BẮT BUỘC:
         return res.status(500).json({ error: 'Không thể tạo âm thanh AI vào lúc này.' });
       }
 
-      // Save to disk cache
       try {
         fs.writeFileSync(audioFilePath, audioBuffer);
       } catch (writeErr) {
@@ -1071,6 +1268,7 @@ QUY TẮC BẮT BUỘC:
 
       return res.json({ 
         audioContent: audioBuffer.toString('base64'),
+        mimeType: 'audio/mpeg',
         audioUrl 
       });
     } catch (error: any) {
@@ -1082,8 +1280,34 @@ QUY TẮC BẮT BUỘC:
   // Direct audio streaming for any browser or HTML5 audio
   app.get('/api/tts', async (req, res) => {
     try {
-      const text = String(req.query.text || '').trim();
+      const text = String(req.query.text || '').trim().slice(0, 500);
       if (!text) return res.status(400).send('Text is required');
+
+      const requestedGeminiVoice = String(req.query.voice || 'Kore');
+      const safeGeminiVoice = ALLOWED_GEMINI_VOICES.has(requestedGeminiVoice) ? requestedGeminiVoice : 'Kore';
+      const geminiHash = crypto.createHash('md5').update(`gemini_${GEMINI_TTS_MODEL}_${text}_${safeGeminiVoice}`).digest('hex');
+      const geminiFilename = `tts_gemini_${geminiHash}.wav`;
+      const geminiFilePath = path.join(AUDIO_DIR, geminiFilename);
+
+      if (fs.existsSync(geminiFilePath)) {
+        res.setHeader('Content-Type', 'audio/wav');
+        res.setHeader('Cache-Control', 'public, max-age=2592000');
+        return fs.createReadStream(geminiFilePath).pipe(res);
+      }
+
+      if (process.env.GEMINI_API_KEY) {
+        try {
+          const { buffer, mimeType } = await synthesizeGeminiTTS(text, safeGeminiVoice);
+          try {
+            fs.writeFileSync(geminiFilePath, buffer);
+          } catch {}
+          res.setHeader('Content-Type', mimeType);
+          res.setHeader('Cache-Control', 'public, max-age=2592000');
+          return res.send(buffer);
+        } catch (geminiErr: any) {
+          console.warn('Gemini TTS failed in GET /api/tts, trying fallback:', geminiErr?.message || geminiErr);
+        }
+      }
       
       const voiceId = String(req.query.voiceId || 'Hina');
       const speakingRate = 0.85;
@@ -1949,6 +2173,16 @@ QUY TẮC BẮT BUỘC:
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
+    });
+    app.use((req, res, next) => {
+      // Prevent browsers from caching stale HTML or mismatched Vite dep chunks across restarts
+      if (req.method === 'GET' && !req.path.startsWith('/api/')) {
+        const accept = String(req.headers.accept || '');
+        if (accept.includes('text/html') || req.path === '/' || req.path.includes('/node_modules/.vite/')) {
+          res.setHeader('Cache-Control', 'no-store, max-age=0');
+        }
+      }
+      next();
     });
     app.use(vite.middlewares);
   } else {

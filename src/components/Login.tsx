@@ -113,7 +113,7 @@ export default function Login() {
 
   return (
     <div className="min-h-screen-ios pt-safe pb-safe bg-theme-base text-theme-primary font-sans flex items-center justify-center p-4 sm:p-6 lg:p-10">
-      <div className="w-full max-w-4xl bg-theme-panel border border-theme-subtle rounded-2xl shadow-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
+      <div className="w-full max-w-4xl bg-theme-panel border border-theme-subtle rounded-2xl shadow-sm overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
         {/* Left: Serene Japanese Study Visual */}
         <div className="hidden lg:block lg:col-span-5 relative bg-theme-base-alt overflow-hidden">
           <img

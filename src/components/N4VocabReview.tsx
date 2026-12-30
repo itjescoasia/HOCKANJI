@@ -940,7 +940,7 @@ export default function N4VocabReview({ userId, onBack, onRecordReview }: N4Voca
 
         <div className="w-full h-1.5 bg-theme-panel border border-theme-subtle rounded-full overflow-hidden">
           <div
-            className="h-full bg-emerald-500 transition-all duration-300"
+            className="h-full bg-emerald-500 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300"
             style={{ width: `${completionPct}%` }}
           />
         </div>

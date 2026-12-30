@@ -1040,7 +1040,7 @@ export default function KanjiStudyView({
                       type="button"
                       onClick={() => carouselRef.current?.focusIndex(idx)}
                       aria-label={`Chọn chữ ${entry.char}`}
-                      className={`h-2 rounded-full transition-all cursor-pointer shrink-0 ${
+                      className={`h-2 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shrink-0 ${
                         current
                           ? 'w-5 bg-theme-accent'
                           : 'w-2 bg-theme-strong/45 hover:bg-theme-primary/70'

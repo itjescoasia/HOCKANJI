@@ -1,5 +1,5 @@
 import { usePersistentState } from '../hooks/usePersistentState';
-import { playAudioUrl, getApiEndpoint } from '../utils/playTTS';
+import { playAudioUrl, playGeminiTTS, getApiEndpoint } from '../utils/playTTS';
 import { safeFetchJson } from '../utils/safeFetch';
 import { notify, confirmAction } from '../utils/feedback';
 import {
@@ -260,14 +260,20 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
     try {
       if (audioUrl) {
         await playAudioUrl(audioUrl, text);
+      } else if (clean) {
+        // Ưu tiên MP3 chính thức; nếu chưa có thì phát bằng giọng AI Gemini trên server (không dùng Google Translate TTS)
+        const result = await playGeminiTTS(clean);
+        if (!result.ok) {
+          notify.warning(result.error || 'Không thể phát giọng đọc AI lúc này. Bạn có thể thử lại hoặc tải lên file MP3 chuẩn.');
+        }
       } else {
-        // Tuyệt đối không phát bằng bộ phát âm thanh mặc định của Google nếu chưa có file mp3 hoàn chỉnh
-        notify.warning('Mục này chưa có file MP3 phát âm hoàn chỉnh. Bạn hãy tải lên file MP3 chuẩn.');
+        notify.warning('Mục này chưa có nội dung phát âm.');
       }
     } catch (err) {
       console.warn('Audio playback issue:', err);
+      notify.warning('Không thể phát âm thanh lúc này.');
     } finally {
-      setTimeout(() => setActiveAudioText(null), 1200);
+      setTimeout(() => setActiveAudioText((prev) => (prev === clean ? null : prev)), 1200);
     }
   };
 
@@ -1522,10 +1528,16 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
     const currentIdx = activeReaderIndex >= 0 ? activeReaderIndex : 0;
 
     const runStep = async () => {
-      if (currentCard?.audioUrl) {
-        setActiveAudioText((currentCard.kanji || currentCard.reading || '').trim());
+      const effectiveUrl = currentCard ? getEffectiveCardAudioUrl(currentCard) : null;
+      const textToSpeak = (currentCard?.kanji || currentCard?.reading || '').trim();
+      if (textToSpeak) {
+        setActiveAudioText(textToSpeak);
         try {
-          await playAudioUrl(currentCard.audioUrl, currentCard.kanji || currentCard.reading);
+          if (effectiveUrl) {
+            await playAudioUrl(effectiveUrl, textToSpeak);
+          } else {
+            await playGeminiTTS(textToSpeak, { waitForEnd: true });
+          }
         } catch {
           // silently continue tour
         } finally {
@@ -1542,7 +1554,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
           setExpandedMobileId(nextCard.id);
           readerItemRefs.current[nextCard.id]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         }
-      }, currentCard?.audioUrl ? 1800 : 2400);
+      }, effectiveUrl ? 1800 : 1200);
     };
 
     runStep();
@@ -1663,7 +1675,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
               <div className="flex items-center gap-2.5 max-w-sm">
                 <div className="flex-1 h-1 bg-theme-subtle/80 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-theme-accent/75 rounded-full transition-all duration-300"
+                    className="h-full bg-theme-accent/75 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300"
                     style={{ width: `${completionPct}%` }}
                   />
                 </div>
@@ -1685,7 +1697,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
               <button
                 type="button"
                 onClick={() => { setViewMode('reader'); setCurrentPage(1); }}
-                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer whitespace-nowrap shrink-0 ${
                   viewMode === 'reader'
                     ? 'bg-theme-panel text-theme-primary font-semibold shadow-xs'
                     : 'text-theme-muted hover:text-theme-primary'
@@ -1698,7 +1710,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
               <button
                 type="button"
                 onClick={() => { setViewMode('compact'); setCurrentPage(1); }}
-                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer whitespace-nowrap shrink-0 ${
                   viewMode === 'compact'
                     ? 'bg-theme-panel text-theme-primary font-semibold shadow-xs'
                     : 'text-theme-muted hover:text-theme-primary'
@@ -1715,7 +1727,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                 id="vocablist-btn-add"
                 type="button"
                 onClick={onOpenAdd}
-                className="min-h-[40px] text-xs font-semibold bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover px-4 py-2 rounded-full transition-all active:scale-[0.97] flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[40px] text-xs font-semibold bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover px-4 py-2 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] active:scale-[0.97] flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
                 title="Thêm thẻ từ vựng mới"
               >
                 <PlusCircle className="w-3.5 h-3.5 shrink-0" />
@@ -1806,7 +1818,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
               placeholder="Tìm nghĩa tiếng Việt, Hán Việt, Kanji, cách đọc..."
               value={search}
               onChange={e => { setSearch(e.target.value); setCurrentPage(1); }}
-              className="pl-11 pr-9 py-2.5 bg-theme-panel border border-theme-subtle/90 text-theme-primary w-full focus:outline-none focus:ring-2 focus:ring-theme-accent/30 focus:border-theme-accent/60 transition-all rounded-full placeholder:text-theme-muted/75 text-sm"
+              className="pl-11 pr-9 py-2.5 bg-theme-panel border border-theme-subtle/90 text-theme-primary w-full focus:outline-none focus:ring-2 focus:ring-theme-accent/30 focus:border-theme-accent/60 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] rounded-full placeholder:text-theme-muted/75 text-sm"
             />
             {search && (
               <button
@@ -1887,7 +1899,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                 setCompletenessFilter('all');
                 setCurrentPage(1);
               }}
-              className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer whitespace-nowrap shrink-0 ${
                 !onlyForgotten && audioFilter === 'all' && completenessFilter === 'all'
                   ? 'bg-theme-primary text-theme-base font-semibold'
                   : 'text-theme-muted hover:text-theme-primary hover:bg-theme-hover'
@@ -1903,7 +1915,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                   setOnlyForgotten(prev => !prev);
                   setCurrentPage(1);
                 }}
-                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer whitespace-nowrap shrink-0 ${
                   onlyForgotten
                     ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300 font-semibold'
                     : 'text-theme-muted hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/10'
@@ -1921,7 +1933,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                 setAudioFilter(prev => prev === 'has_audio' ? 'all' : 'has_audio');
                 setCurrentPage(1);
               }}
-              className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer whitespace-nowrap shrink-0 ${
                 audioFilter === 'has_audio'
                   ? 'bg-theme-accent/12 text-theme-accent font-semibold'
                   : 'text-theme-muted hover:text-theme-primary hover:bg-theme-hover'
@@ -1939,7 +1951,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                   setCompletenessFilter(prev => prev === 'incomplete' ? 'all' : 'incomplete');
                   setCurrentPage(1);
                 }}
-                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer whitespace-nowrap shrink-0 ${
                   completenessFilter === 'incomplete'
                     ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold'
                     : 'text-theme-muted hover:text-amber-700 dark:hover:text-amber-300 hover:bg-amber-500/10'
@@ -1955,7 +1967,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
               <button
                 type="button"
                 onClick={() => setHideMeanings(prev => !prev)}
-                className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer whitespace-nowrap shrink-0 ${
                   hideMeanings
                     ? 'bg-theme-accent/12 text-theme-accent font-semibold'
                     : 'text-theme-muted hover:text-theme-primary hover:bg-theme-hover'
@@ -1970,7 +1982,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                 type="button"
                 onClick={() => setIsAutoReading(prev => !prev)}
                 disabled={orderedFilteredDeck.length === 0}
-                className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-40 ${
+                className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-40 ${
                   isAutoReading
                     ? 'bg-theme-accent text-theme-inverted font-semibold'
                     : 'text-theme-muted hover:text-theme-primary hover:bg-theme-hover'
@@ -2073,7 +2085,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                             </span>
                           )}
                         </div>
-                        <p className={`text-xs truncate transition-all duration-150 ${
+                        <p className={`text-xs truncate transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-150 ${
                           hideMeanings && !isSelected
                             ? 'blur-[5px] opacity-60 select-none group-hover/item:blur-none group-hover/item:opacity-90'
                             : 'text-theme-muted'
@@ -2144,15 +2156,15 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                       <button
                         type="button"
                         onClick={(e) => playAudio(e, activeReaderCard.kanji || activeReaderCard.reading, getEffectiveCardAudioUrl(activeReaderCard))}
-                        className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                        className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
                           getEffectiveCardAudioUrl(activeReaderCard)
                             ? 'bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover shadow-xs'
-                            : 'bg-theme-base-alt text-theme-muted hover:text-theme-accent hover:bg-theme-hover'
+                            : 'bg-theme-accent/12 text-theme-accent hover:bg-theme-accent hover:text-theme-inverted'
                         }`}
-                        title={getEffectiveCardAudioUrl(activeReaderCard) ? 'Nghe phát âm' : 'Chưa có MP3'}
+                        title={getEffectiveCardAudioUrl(activeReaderCard) ? 'Nghe phát âm (MP3)' : 'Nghe giọng AI'}
                         aria-label="Nghe phát âm"
                       >
-                        <Volume2 className="w-5 h-5" />
+                        <Volume2 className={`w-5 h-5 ${activeAudioText === (activeReaderCard.kanji || activeReaderCard.reading || '').trim() ? 'animate-pulse' : ''}`} />
                       </button>
 
                       <button
@@ -2250,7 +2262,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                                     ? 'text-theme-accent hover:bg-theme-accent/12'
                                     : 'text-theme-muted/40 hover:text-theme-accent hover:bg-theme-hover'
                                 }`}
-                                title={effectiveFormAudio ? 'Nghe phát âm' : 'Chưa có MP3'}
+                                title={effectiveFormAudio ? 'Nghe phát âm (MP3)' : 'Nghe giọng AI'}
                                 aria-label="Nghe thể chia"
                               >
                                 <Volume2 className="w-3.5 h-3.5" />
@@ -2312,7 +2324,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                                       ? 'text-theme-accent hover:bg-theme-accent/12'
                                       : 'text-theme-muted/45 hover:text-theme-accent hover:bg-theme-hover'
                                   }`}
-                                  title={ex.audioUrl ? 'Nghe MP3' : 'Chưa có MP3'}
+                                  title={ex.audioUrl ? 'Nghe MP3' : 'Nghe giọng AI'}
                                   aria-label="Nghe câu ví dụ"
                                 >
                                   <Volume2 className="w-4 h-4" />
@@ -2407,7 +2419,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                             )}
                             {card.isForgotten && <Flame className="w-3.5 h-3.5 text-rose-500 fill-rose-500/20 self-center" />}
                           </div>
-                          <p className={`text-sm leading-snug truncate transition-all duration-150 ${
+                          <p className={`text-sm leading-snug truncate transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-150 ${
                             hideMeanings && !isOpen
                               ? 'blur-[5px] opacity-60 select-none'
                               : 'text-theme-muted'
@@ -2421,8 +2433,9 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                             type="button"
                             onClick={(e) => playAudio(e, card.kanji || card.reading, getEffectiveCardAudioUrl(card))}
                             className={`min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center cursor-pointer ${
-                              getEffectiveCardAudioUrl(card) ? 'text-theme-accent' : 'text-theme-muted/45'
+                              getEffectiveCardAudioUrl(card) ? 'text-theme-accent' : 'text-theme-accent/65'
                             }`}
+                            title={getEffectiveCardAudioUrl(card) ? 'Nghe MP3' : 'Nghe giọng AI'}
                             aria-label="Nghe phát âm"
                           >
                             <Volume2 className="w-4 h-4" />
@@ -2577,7 +2590,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                         {card.kanji && card.reading && card.kanji !== card.reading ? card.reading : ''}
                       </div>
 
-                      <div className={`sm:col-span-4 text-sm font-medium truncate transition-all duration-150 ${
+                      <div className={`sm:col-span-4 text-sm font-medium truncate transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-150 ${
                         hideMeanings
                           ? 'blur-[5px] opacity-60 select-none group-hover/row:blur-none group-hover/row:opacity-100 text-theme-primary'
                           : 'text-theme-primary'
@@ -2605,9 +2618,9 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                             ? 'bg-theme-accent text-theme-inverted'
                             : card.audioUrl
                               ? 'text-theme-accent hover:bg-theme-accent/12'
-                              : 'text-theme-muted/45 hover:text-theme-accent hover:bg-theme-hover'
+                              : 'text-theme-accent/65 hover:text-theme-accent hover:bg-theme-hover'
                         }`}
-                        title={card.audioUrl ? 'Nghe phát âm' : 'Chưa có MP3'}
+                        title={card.audioUrl ? 'Nghe MP3' : 'Nghe giọng AI'}
                         aria-label="Nghe phát âm"
                       >
                         <Volume2 className="w-4 h-4" />
@@ -2777,12 +2790,12 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                         <button
                           type="button"
                           onClick={(e) => playAudio(e, viewingCard.kanji || viewingCard.reading, effectiveMainAudio)}
-                          className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                          className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
                             effectiveMainAudio
                               ? 'bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover shadow-xs'
-                              : 'bg-theme-base-alt text-theme-muted hover:text-theme-accent hover:bg-theme-hover'
+                              : 'bg-theme-accent/12 text-theme-accent hover:bg-theme-accent hover:text-theme-inverted'
                           }`}
-                          title={effectiveMainAudio ? (isSharedFromDict ? "Nghe MP3 (dùng chung từ Thể từ điển)" : "Nghe MP3") : "Chưa có MP3"}
+                          title={effectiveMainAudio ? (isSharedFromDict ? "Nghe MP3 (dùng chung từ Thể từ điển)" : "Nghe MP3") : "Nghe giọng AI"}
                           aria-label="Nghe phát âm"
                         >
                           <Volume2 className="w-5 h-5" />
@@ -2869,7 +2882,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                                     ? 'text-theme-accent hover:bg-theme-accent/12'
                                     : 'text-theme-muted/45 hover:text-theme-accent hover:bg-theme-hover'
                                 }`}
-                                title={effectiveFormAudio ? (isShared ? "Nghe phát âm (chung từ từ chính)" : "Nghe MP3") : "Chưa có MP3"}
+                                title={effectiveFormAudio ? (isShared ? "Nghe phát âm (chung từ từ chính)" : "Nghe MP3") : "Nghe giọng AI"}
                                 aria-label="Nghe thể chia"
                               >
                                 <Volume2 className="w-3.5 h-3.5" />
@@ -2982,7 +2995,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                                     ? 'text-theme-accent hover:bg-theme-accent/12'
                                     : 'text-theme-muted/50 hover:text-theme-accent hover:bg-theme-hover'
                                 }`}
-                                title={ex.audioUrl ? "Nghe MP3" : "Chưa có MP3"}
+                                title={ex.audioUrl ? "Nghe MP3" : "Nghe giọng AI"}
                                 aria-label="Nghe câu ví dụ"
                               >
                                 <Volume2 className="w-4 h-4" />
@@ -3046,7 +3059,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                                 ? 'text-theme-accent hover:bg-theme-accent/12'
                                 : 'text-theme-muted/50 hover:text-theme-accent hover:bg-theme-hover'
                             }`}
-                            title={viewingCard.audioUrl ? "Nghe MP3" : "Chưa có MP3"}
+                            title={viewingCard.audioUrl ? "Nghe MP3" : "Nghe giọng AI"}
                             aria-label="Nghe câu ví dụ"
                           >
                             <Volume2 className="w-4 h-4" />
@@ -3147,7 +3160,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
               <button
                 type="button"
                 onClick={() => setEditTab('basic')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
                   editTab === 'basic'
                     ? 'bg-theme-accent text-theme-inverted shadow-xs'
                     : 'text-theme-primary/70 hover:text-theme-primary hover:bg-theme-hover'
@@ -3158,7 +3171,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
               <button
                 type="button"
                 onClick={() => setEditTab('forms')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer inline-flex items-center gap-1.5 ${
                   editTab === 'forms'
                     ? 'bg-theme-accent text-theme-inverted shadow-xs'
                     : 'text-theme-primary/70 hover:text-theme-primary hover:bg-theme-hover'
@@ -3174,7 +3187,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
               <button
                 type="button"
                 onClick={() => setEditTab('examples')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer inline-flex items-center gap-1.5 ${
                   editTab === 'examples'
                     ? 'bg-theme-accent text-theme-inverted shadow-xs'
                     : 'text-theme-primary/70 hover:text-theme-primary hover:bg-theme-hover'
@@ -3766,7 +3779,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                   <div className="space-y-2">
                     <label
                       onClick={() => setBatchScope('missing')}
-                      className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
+                      className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] ${
                         batchScope === 'missing'
                           ? 'bg-theme-accent/10 border-theme-accent/50 shadow-xs'
                           : 'bg-theme-base-alt/60 border-theme-subtle hover:border-theme-accent/30'
@@ -3794,7 +3807,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
 
                     <label
                       onClick={() => setBatchScope('few_examples')}
-                      className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
+                      className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] ${
                         batchScope === 'few_examples'
                           ? 'bg-theme-accent/10 border-theme-accent/50 shadow-xs'
                           : 'bg-theme-base-alt/60 border-theme-subtle hover:border-theme-accent/30'
@@ -3822,7 +3835,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
 
                     <label
                       onClick={() => setBatchScope('never_ai')}
-                      className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
+                      className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] ${
                         batchScope === 'never_ai'
                           ? 'bg-theme-accent/10 border-theme-accent/50 shadow-xs'
                           : 'bg-theme-base-alt/60 border-theme-subtle hover:border-theme-accent/30'
@@ -3861,7 +3874,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
                           key={String(limitOption)}
                           type="button"
                           onClick={() => setBatchLimit(limitOption)}
-                          className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                          className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer ${
                             batchLimit === limitOption
                               ? 'bg-theme-accent text-theme-inverted border-theme-accent shadow-xs'
                               : 'bg-theme-base-alt/60 border-theme-subtle text-theme-primary/75 hover:border-theme-accent/40'
@@ -3916,7 +3929,7 @@ export default function VocabList({ deck, onRemove, onUpdate, onImport, initialS
 
                   <div className="w-full h-2.5 bg-theme-base-alt border border-theme-subtle rounded-full overflow-hidden">
                     <div
-                      className={`h-full transition-all duration-300 ${batchProgress.stoppedByQuota || batchProgress.waitingSeconds ? 'bg-amber-500' : 'bg-theme-accent'}`}
+                      className={`h-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 ${batchProgress.stoppedByQuota || batchProgress.waitingSeconds ? 'bg-amber-500' : 'bg-theme-accent'}`}
                       style={{
                         width: `${batchProgress.total > 0 ? Math.min(100, Math.round((batchProgress.current / batchProgress.total) * 100)) : 0}%`
                       }}

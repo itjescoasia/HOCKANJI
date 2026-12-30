@@ -904,7 +904,7 @@ export default function App() {
                   type="button"
                   onClick={() => setIsMoreMenuOpen((prev) => !prev)}
                   aria-expanded={isMoreMenuOpen}
-                  className={`relative h-[38px] px-3.5 rounded-full text-[13px] font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border shadow-xs ${
+                  className={`relative h-[38px] px-3.5 rounded-full text-[13px] font-semibold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border shadow-xs ${
                     secondaryNavItems.some((s) => s.id === effectiveNavId)
                       ? 'bg-theme-accent text-theme-inverted border-theme-accent'
                       : isMoreMenuOpen
@@ -1537,7 +1537,7 @@ export default function App() {
                     aria-checked={isSelected}
                     onClick={() => setTheme(opt.id)}
                     onKeyDown={handleRadioKeyDown}
-                    className={`w-full min-h-[76px] text-left p-3.5 rounded-xl border transition-all flex items-start justify-between gap-3 cursor-pointer ${
+                    className={`w-full min-h-[76px] text-left p-3.5 rounded-xl border transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex items-start justify-between gap-3 cursor-pointer ${
                       isSelected
                         ? 'border-theme-accent bg-theme-accent/10 shadow-xs'
                         : 'border-theme-subtle bg-theme-base/60 hover:border-theme-strong hover:bg-theme-hover'

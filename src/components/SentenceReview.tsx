@@ -1096,7 +1096,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-10 h-10 -ml-1 flex items-center justify-center rounded-xl text-theme-muted hover:text-theme-primary hover:bg-theme-hover active:scale-95 transition-all cursor-pointer shrink-0"
+              className="w-10 h-10 -ml-1 flex items-center justify-center rounded-xl text-theme-muted hover:text-theme-primary hover:bg-theme-hover active:scale-95 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer shrink-0"
               title="Đóng ôn tập"
               aria-label="Đóng ôn tập"
             >
@@ -1162,7 +1162,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
         {/* Hairline progress track fused cleanly to header */}
         <div className="w-full h-[2.5px] bg-theme-subtle/70">
           <div
-            className="h-full bg-theme-accent transition-all duration-300 ease-out"
+            className="h-full bg-theme-accent transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 ease-out"
             style={{ width: `${progressPct}%` }}
           />
         </div>
@@ -1232,7 +1232,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                               id="btn-sentence-audio"
                               type="button"
                               onClick={(e) => handleTTS(currentExample.sentence, e)}
-                              className={`min-h-[42px] px-5 rounded-full transition-all inline-flex items-center gap-2 cursor-pointer text-xs font-semibold ${
+                              className={`min-h-[42px] px-5 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] inline-flex items-center gap-2 cursor-pointer text-xs font-semibold ${
                                 isPlayingAudio
                                   ? 'bg-theme-accent text-theme-inverted shadow-md'
                                   : 'text-theme-accent bg-theme-accent/10 hover:bg-theme-accent/18 border border-theme-accent/25'
@@ -1285,7 +1285,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                             >
                               <div className="w-full h-1.5 bg-theme-base-alt rounded-full overflow-hidden relative">
                                 <div
-                                  className="h-full bg-theme-accent transition-all duration-75 rounded-full"
+                                  className="h-full bg-theme-accent transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-75 rounded-full"
                                   style={{ width: `${audioProgress}%` }}
                                 />
                               </div>
@@ -1471,7 +1471,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                           <div onClick={handleSeekAudio} className="w-full pt-3 pb-1 cursor-pointer">
                             <div className="w-full h-1.5 bg-emerald-500/18 rounded-full overflow-hidden">
                               <div
-                                className="h-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-75 rounded-full"
+                                className="h-full bg-emerald-600 dark:bg-emerald-400 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-75 rounded-full"
                                 style={{ width: `${audioProgress}%` }}
                               />
                             </div>
@@ -1561,7 +1561,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                   id="btn-sentence-forgot"
                   type="button"
                   onClick={() => handleGrade('forgot')}
-                  className="min-h-[56px] sm:min-h-[60px] px-1.5 py-2 rounded-xl bg-red-500/10 hover:bg-red-600 text-red-700 dark:text-red-300 hover:text-white border border-red-500/30 active:scale-[0.97] transition-all flex flex-col items-center justify-center cursor-pointer"
+                  className="min-h-[56px] sm:min-h-[60px] px-1.5 py-2 rounded-xl bg-red-500/10 hover:bg-red-600 text-red-700 dark:text-red-300 hover:text-white border border-red-500/30 active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex flex-col items-center justify-center cursor-pointer"
                   title="Phím tắt: 1"
                 >
                   <span className="text-xs sm:text-sm font-bold leading-tight">Quên</span>
@@ -1572,7 +1572,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                   id="btn-sentence-hard"
                   type="button"
                   onClick={() => handleGrade('hard')}
-                  className="min-h-[56px] sm:min-h-[60px] px-1.5 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-600 text-amber-800 dark:text-amber-300 hover:text-white border border-amber-500/30 active:scale-[0.97] transition-all flex flex-col items-center justify-center cursor-pointer"
+                  className="min-h-[56px] sm:min-h-[60px] px-1.5 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-600 text-amber-800 dark:text-amber-300 hover:text-white border border-amber-500/30 active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex flex-col items-center justify-center cursor-pointer"
                   title="Phím tắt: 2"
                 >
                   <span className="text-xs sm:text-sm font-bold leading-tight">Khó</span>
@@ -1583,7 +1583,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                   id="btn-sentence-good"
                   type="button"
                   onClick={() => handleGrade('good')}
-                  className="min-h-[56px] sm:min-h-[60px] px-1.5 py-2 rounded-xl bg-emerald-500/12 hover:bg-emerald-600 text-emerald-800 dark:text-emerald-300 hover:text-white border border-emerald-500/35 active:scale-[0.97] transition-all flex flex-col items-center justify-center cursor-pointer"
+                  className="min-h-[56px] sm:min-h-[60px] px-1.5 py-2 rounded-xl bg-emerald-500/12 hover:bg-emerald-600 text-emerald-800 dark:text-emerald-300 hover:text-white border border-emerald-500/35 active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex flex-col items-center justify-center cursor-pointer"
                   title="Phím tắt: 3"
                 >
                   <span className="text-xs sm:text-sm font-bold leading-tight">Tốt</span>
@@ -1594,7 +1594,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                   id="btn-sentence-easy"
                   type="button"
                   onClick={() => handleGrade('easy')}
-                  className="min-h-[56px] sm:min-h-[60px] px-1.5 py-2 rounded-xl bg-sky-500/12 hover:bg-sky-600 text-sky-800 dark:text-sky-300 hover:text-white border border-sky-500/30 active:scale-[0.97] transition-all flex flex-col items-center justify-center cursor-pointer"
+                  className="min-h-[56px] sm:min-h-[60px] px-1.5 py-2 rounded-xl bg-sky-500/12 hover:bg-sky-600 text-sky-800 dark:text-sky-300 hover:text-white border border-sky-500/30 active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] flex flex-col items-center justify-center cursor-pointer"
                   title="Phím tắt: 4"
                 >
                   <span className="text-xs sm:text-sm font-bold leading-tight">Dễ</span>
@@ -1607,7 +1607,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                   type="button"
                   onClick={handlePrev}
                   disabled={isRandom ? randomCurrentIndex === 0 : currentIndex === 0}
-                  className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl border border-theme-subtle bg-theme-panel text-theme-muted hover:text-theme-primary hover:border-theme-accent disabled:opacity-30 active:scale-95 transition-all cursor-pointer"
+                  className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl border border-theme-subtle bg-theme-panel text-theme-muted hover:text-theme-primary hover:border-theme-accent disabled:opacity-30 active:scale-95 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer"
                   title="Câu trước"
                   aria-label="Câu trước"
                 >
@@ -1618,7 +1618,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                   id="btn-flip-card"
                   type="button"
                   onClick={handleReveal}
-                  className="flex-1 h-12 px-4 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+                  className="flex-1 h-12 px-4 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer"
                 >
                   <Eye className="w-4 h-4 shrink-0" />
                   <span>{mode === "JA_TO_VI" ? "Xem nghĩa" : "Xem đáp án"}</span>
@@ -1627,7 +1627,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl border border-theme-subtle bg-theme-panel text-theme-muted hover:text-theme-primary hover:border-theme-accent active:scale-95 transition-all cursor-pointer"
+                  className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl border border-theme-subtle bg-theme-panel text-theme-muted hover:text-theme-primary hover:border-theme-accent active:scale-95 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer"
                   title="Câu tiếp"
                   aria-label="Câu tiếp"
                 >
@@ -1759,7 +1759,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                           id="btn-play-preview-audio"
                           type="button"
                           onClick={handlePlayPreviewAudio}
-                          className="flex items-center gap-1.5 px-3 py-1.5 bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover rounded-md text-xs font-bold transition-all shadow-xs cursor-pointer"
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover rounded-md text-xs font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] shadow-xs cursor-pointer"
                           title="Nghe thử file âm thanh này"
                         >
                           <Play className="w-3.5 h-3.5" />
@@ -1775,7 +1775,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                           type="button"
                           onClick={() => editAudioInputRef.current?.click()}
                           disabled={isUploadingAudio}
-                          className="text-xs text-theme-primary/70 hover:text-theme-accent px-2.5 py-1 rounded border border-theme-subtle hover:border-theme-accent transition-all cursor-pointer disabled:opacity-50"
+                          className="text-xs text-theme-primary/70 hover:text-theme-accent px-2.5 py-1 rounded border border-theme-subtle hover:border-theme-accent transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer disabled:opacity-50"
                           title="Thay thế file MP3 khác"
                         >
                           {isUploadingAudio ? 'Đang tải...' : 'Đổi file...'}
@@ -1803,7 +1803,7 @@ export const SentenceReview: React.FC<SentenceReviewProps> = ({
                           type="button"
                           onClick={() => editAudioInputRef.current?.click()}
                           disabled={isUploadingAudio}
-                          className="flex items-center gap-1.5 px-3 py-1.5 bg-theme-panel border border-theme-subtle hover:border-theme-accent text-theme-primary/80 hover:text-theme-accent rounded-md text-xs font-bold uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50"
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-theme-panel border border-theme-subtle hover:border-theme-accent text-theme-primary/80 hover:text-theme-accent rounded-md text-xs font-bold uppercase tracking-wider transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] cursor-pointer disabled:opacity-50"
                         >
                           <Upload className="w-3.5 h-3.5" />
                           <span>{isUploadingAudio ? 'Đang tải...' : 'Tải file MP3'}</span>

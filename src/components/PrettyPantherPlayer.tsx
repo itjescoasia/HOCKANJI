@@ -683,9 +683,9 @@ export default function PrettyPantherPlayer({
           </button>
         )}
 
-        <div className="relative z-0 h-16 -mb-2 transition-all duration-200 group-hover/he:h-0">
+        <div className="relative z-0 h-16 -mb-2 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-200 group-hover/he:h-0">
           <div
-            className="duration-500 animate-[spin_3s_linear_infinite] transition-all"
+            className="duration-500 animate-[spin_3s_linear_infinite] transition-[color,background-color,border-color,box-shadow,transform,opacity,filter]"
             style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
           >
             <VinylDisc
@@ -698,10 +698,10 @@ export default function PrettyPantherPlayer({
           <div className="absolute z-10 w-8 h-8 bg-white border-4 rounded-full shadow-sm border-zinc-400 top-12 left-12" />
         </div>
 
-        <div className="z-30 flex flex-col w-40 h-20 transition-all duration-300 bg-white shadow-md group-hover/he:h-40 group-hover/he:w-72 rounded-2xl shadow-zinc-400">
+        <div className="z-30 flex flex-col w-40 h-20 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-300 bg-white shadow-md group-hover/he:h-40 group-hover/he:w-72 rounded-2xl shadow-zinc-400">
           <div className="flex flex-row w-full h-0 group-hover/he:h-20">
             <div
-              className="relative flex items-center justify-center w-24 h-24 shrink-0 group-hover/he:-top-6 group-hover/he:-left-4 opacity-0 group-hover/he:animate-[spin_3s_linear_infinite] group-hover/he:opacity-100 transition-all duration-100"
+              className="relative flex items-center justify-center w-24 h-24 shrink-0 group-hover/he:-top-6 group-hover/he:-left-4 opacity-0 group-hover/he:animate-[spin_3s_linear_infinite] group-hover/he:opacity-100 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] duration-100"
               style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
             >
               <VinylDisc
