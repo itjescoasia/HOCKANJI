@@ -589,7 +589,7 @@ export default function KanjiStudyView({
                     key={opt.id}
                     type="button"
                     onClick={() => setFilterMode(opt.id)}
-                    className={`px-3 min-h-[34px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-3 min-h-[42px] sm:min-h-[34px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       active
                         ? 'bg-theme-accent text-theme-inverted'
                         : 'text-theme-primary/75 hover:text-theme-primary hover:bg-theme-hover'
@@ -612,7 +612,7 @@ export default function KanjiStudyView({
                   setGroupIndex((g) => (g - 1 + totalGroups) % totalGroups);
                   setActiveIndex(0);
                 }}
-                className="p-1.5 min-h-[32px] min-w-[32px] rounded-lg text-theme-primary/80 hover:text-theme-primary hover:bg-theme-hover flex items-center justify-center cursor-pointer"
+                className="p-1.5 min-h-[42px] min-w-[42px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg text-theme-primary/80 hover:text-theme-primary hover:bg-theme-hover flex items-center justify-center cursor-pointer"
                 aria-label="Nhóm Kanji trước"
                 title="Nhóm trước"
               >
@@ -643,7 +643,7 @@ export default function KanjiStudyView({
                   setGroupIndex((g) => (g + 1) % totalGroups);
                   setActiveIndex(0);
                 }}
-                className="p-1.5 min-h-[32px] min-w-[32px] rounded-lg text-theme-primary/80 hover:text-theme-primary hover:bg-theme-hover flex items-center justify-center cursor-pointer"
+                className="p-1.5 min-h-[42px] min-w-[42px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg text-theme-primary/80 hover:text-theme-primary hover:bg-theme-hover flex items-center justify-center cursor-pointer"
                 aria-label="Nhóm Kanji tiếp theo"
                 title="Nhóm tiếp"
               >

@@ -745,7 +745,7 @@ export default function Dashboard({
           className="absolute inset-0 bg-gradient-to-r from-[#f7f2e8]/95 via-[#f7f2e8]/85 to-[#f7f2e8]/30 dark:from-[#121417]/94 dark:via-[#121417]/84 dark:to-[#121417]/40"
         />
 
-        <div className="relative z-10 w-full p-6 sm:p-8 lg:p-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+        <div className="relative z-10 w-full p-5 sm:p-8 lg:p-10 flex flex-col md:flex-row md:items-center md:justify-between gap-5 sm:gap-6">
           <div className="max-w-xl">
             <div className="flex items-center gap-3 mb-3">
               <span className="hanko-seal w-8 h-8 text-xs select-none" aria-hidden="true">
@@ -772,12 +772,12 @@ export default function Dashboard({
                   : 'Bạn đã hoàn tất lượt ôn hôm nay. Giữ nhịp bằng cách luyện dịch câu hoặc làm một bài trắc nghiệm N4.'}
             </p>
 
-            <div className="flex flex-wrap items-center gap-3.5 mt-5">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 mt-5">
               {isDue ? (
                 <button
                   type="button"
                   onClick={onStartReview}
-                  className="inline-flex items-center gap-2.5 px-6 py-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm shadow-md shadow-theme-accent/20 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 min-h-[50px] sm:min-h-[44px] py-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm shadow-md shadow-theme-accent/20 transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current shrink-0" />
                   <span>Bắt đầu ôn ngay</span>
@@ -789,7 +789,7 @@ export default function Dashboard({
                 <button
                   type="button"
                   onClick={onNavigateToN4Vocab}
-                  className="inline-flex items-center gap-2.5 px-6 py-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm shadow-md transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 min-h-[50px] sm:min-h-[44px] py-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm shadow-md transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4 shrink-0" />
                   <span>Luyện từ vựng N4</span>
@@ -800,7 +800,7 @@ export default function Dashboard({
                   <button
                     type="button"
                     onClick={onNavigateAdd}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm shadow-md transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 min-h-[50px] sm:min-h-[44px] py-3 rounded-xl bg-theme-accent hover:bg-theme-accent-hover text-theme-inverted font-semibold text-sm shadow-md transition-[color,background-color,border-color,box-shadow,transform,opacity,filter] hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
                   >
                     <Plus className="w-4 h-4 shrink-0" />
                     <span>Thêm từ vựng mới</span>
@@ -851,7 +851,7 @@ export default function Dashboard({
           <button
             type="button"
             onClick={() => setSearchQuery('')}
-            className="absolute inset-y-0 right-0 pr-3 flex items-center text-theme-muted hover:text-theme-primary cursor-pointer p-2"
+            className="absolute inset-y-0 right-0 min-w-[44px] flex items-center justify-center text-theme-muted hover:text-theme-primary cursor-pointer"
             title="Xóa tìm kiếm"
           >
             <X className="w-4 h-4" />
@@ -1322,7 +1322,7 @@ export default function Dashboard({
                   type="button"
                   onClick={(e) => playAudio(e, sentenceOfTheDay.example.sentence, activeWotdAudioUrl)}
                   disabled={isUploadingWotdAudio}
-                  className="inline-flex items-center gap-1.5 px-3.5 min-h-[36px] rounded-lg bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] sm:min-h-[36px] rounded-lg bg-theme-accent text-theme-inverted hover:bg-theme-accent-hover text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                   <span>Nghe MP3</span>
@@ -1336,7 +1336,7 @@ export default function Dashboard({
                   wotdAudioInputRef.current?.click();
                 }}
                 disabled={isUploadingWotdAudio}
-                className="inline-flex items-center gap-1.5 px-3.5 min-h-[36px] rounded-lg border border-theme-subtle bg-theme-base-alt hover:border-theme-accent hover:text-theme-accent text-theme-primary text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] sm:min-h-[36px] rounded-lg border border-theme-subtle bg-theme-base-alt hover:border-theme-accent hover:text-theme-accent text-theme-primary text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
               >
                 {isUploadingWotdAudio ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -1351,7 +1351,7 @@ export default function Dashboard({
                   type="button"
                   onClick={handleRemoveWotdAudio}
                   disabled={isUploadingWotdAudio}
-                  className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] rounded-lg border border-theme-subtle bg-theme-base-alt text-theme-muted hover:text-theme-danger hover:border-theme-danger/40 transition-colors cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg border border-theme-subtle bg-theme-base-alt text-theme-muted hover:text-theme-danger hover:border-theme-danger/40 transition-colors cursor-pointer disabled:opacity-50"
                   title="Xóa file MP3 này"
                   aria-label="Xóa file MP3"
                 >

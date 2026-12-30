@@ -836,7 +836,7 @@ export default function App() {
             id="app-header-logo"
             type="button"
             onClick={() => handleNavigate('dashboard')}
-            className="group inline-flex items-center gap-2.5 p-1 pr-3 md:pr-1 lg:pr-3.5 rounded-full bg-theme-base-alt/85 border border-theme-subtle shadow-xs hover:border-theme-accent/60 transition-colors cursor-pointer shrink-0 min-w-0 text-left"
+            className="group inline-flex items-center gap-2.5 min-h-[42px] md:min-h-0 p-1 pr-3 md:pr-1 lg:pr-3.5 rounded-full bg-theme-base-alt/85 border border-theme-subtle shadow-xs hover:border-theme-accent/60 transition-colors cursor-pointer shrink-0 min-w-0 text-left active:scale-[0.98]"
           >
             <div className="w-8 h-8 rounded-full bg-[#b42318] flex items-center justify-center shrink-0 shadow-xs transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105">
               <span className="text-[#fffcf6] font-serif text-base leading-none font-bold">漢</span>
@@ -954,7 +954,7 @@ export default function App() {
                 id="btn-theme-toggle"
                 type="button"
                 onClick={() => setIsThemeMenuOpen(!isThemeMenuOpen)}
-                className={`h-[38px] min-w-[38px] px-2.5 rounded-full transition-colors cursor-pointer flex items-center justify-center gap-1.5 border shadow-xs ${
+                className={`h-[42px] min-w-[42px] md:h-[38px] md:min-w-[38px] px-2.5 rounded-full transition-[color,background-color,border-color,transform] active:scale-[0.96] cursor-pointer flex items-center justify-center gap-1.5 border shadow-xs ${
                   isThemeMenuOpen
                     ? 'bg-theme-hover text-theme-accent border-theme-accent'
                     : 'bg-theme-base-alt/85 text-theme-primary hover:text-theme-accent border-theme-subtle hover:border-theme-strong hover:bg-theme-hover'
@@ -982,7 +982,7 @@ export default function App() {
                 onClick={() => setIsAccountDropdownOpen((prev) => !prev)}
                 aria-expanded={isAccountDropdownOpen}
                 aria-label="Menu tài khoản"
-                className={`h-[38px] min-w-[38px] px-1.5 sm:pr-2.5 rounded-full border shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                className={`h-[42px] min-w-[42px] md:h-[38px] md:min-w-[38px] px-1.5 sm:pr-2.5 rounded-full border shadow-xs transition-[color,background-color,border-color,transform] active:scale-[0.96] cursor-pointer flex items-center justify-center gap-1.5 ${
                   isAccountDropdownOpen
                     ? 'bg-theme-hover text-theme-accent border-theme-accent'
                     : 'bg-theme-base-alt/85 text-theme-primary/85 hover:text-theme-primary border-theme-subtle hover:border-theme-strong hover:bg-theme-hover'
@@ -1047,7 +1047,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className={`flex-1 flex flex-col pl-safe pr-safe ${isFullScreenStudy ? 'pb-safe' : 'pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-safe'}`}>
+      <main className={`flex-1 flex flex-col pl-safe pr-safe ${isFullScreenStudy ? 'pb-safe' : 'pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:pb-safe'}`}>
         {!isSentenceReviewOpen && view === 'dashboard' && (
           <LazyBoundary fallback={<ViewLoader />} onReset={() => setView('dashboard')}>
             <Dashboard 
@@ -1345,13 +1345,13 @@ export default function App() {
                     key={tab.id}
                     type="button"
                     onClick={() => handleNavigate(tab.id)}
-                    className={`relative h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 transition-colors cursor-pointer ${
+                    className={`relative h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 transition-[color,transform] active:scale-[0.94] cursor-pointer ${
                       active ? 'text-theme-accent' : 'text-theme-primary/65 hover:text-theme-primary'
                     }`}
                   >
                     {active && <span className="absolute top-0 w-7 h-0.5 rounded-b-full bg-theme-accent" />}
                     <tab.icon className="w-5 h-5 shrink-0" />
-                    <span className="text-[10px] font-semibold tracking-tight leading-none truncate max-w-full">
+                    <span className="text-[11px] font-semibold tracking-tight leading-none truncate max-w-full">
                       {tab.label}
                     </span>
                   </button>
@@ -1364,7 +1364,7 @@ export default function App() {
                 onClick={() => setIsMobileMenuOpen((prev) => !prev)}
                 aria-expanded={isMobileMenuOpen}
                 aria-label="Mở menu điều hướng"
-                className={`relative h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 transition-colors cursor-pointer ${
+                className={`relative h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 transition-[color,transform] active:scale-[0.94] cursor-pointer ${
                   isMobileMenuOpen || secondaryNavItems.some((s) => s.id === view)
                     ? 'text-theme-accent'
                     : 'text-theme-primary/65 hover:text-theme-primary'
@@ -1374,7 +1374,7 @@ export default function App() {
                   <span className="absolute top-0 w-7 h-0.5 rounded-b-full bg-theme-accent" />
                 )}
                 {isMobileMenuOpen ? <X className="w-5 h-5 shrink-0" /> : <LayoutGrid className="w-5 h-5 shrink-0" />}
-                <span className="text-[10px] font-semibold tracking-tight leading-none truncate max-w-full">
+                <span className="text-[11px] font-semibold tracking-tight leading-none truncate max-w-full">
                   Menu
                 </span>
               </button>
@@ -1397,14 +1397,14 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setIsMobileMenuOpen(false)}
-                    className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-theme-primary/60 hover:bg-theme-hover cursor-pointer"
+                    className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-theme-primary/60 hover:bg-theme-hover cursor-pointer active:scale-[0.95] transition-[color,background-color,transform]"
                     aria-label="Đóng menu"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
-                <div className="p-4 overflow-y-auto custom-scrollbar space-y-4">
+                <div className="p-4 overflow-y-auto overscroll-contain custom-scrollbar space-y-4">
                   <div className="grid grid-cols-2 gap-2.5">
                     {navItems.map((item) => {
                       const active = view === item.id;

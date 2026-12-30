@@ -109,7 +109,7 @@ function ShortStudyCard({ currentWord, onForgot, onRemember }: ShortStudyCardPro
                   e.stopPropagation();
                   playAudio(e, currentWord.kanji || currentWord.reading, currentWord.audioUrl);
                 }}
-                className="absolute top-4 left-4 p-2 rounded-lg text-theme-primary/70 hover:text-theme-accent bg-theme-base hover:bg-theme-panel border border-theme-subtle transition-colors cursor-pointer z-20"
+                className="absolute top-3.5 left-3.5 min-w-[42px] min-h-[42px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center rounded-xl text-theme-primary/70 hover:text-theme-accent bg-theme-base hover:bg-theme-panel border border-theme-subtle transition-colors cursor-pointer z-20"
                 title="Nghe phát âm"
               >
                 <Volume2 className="w-4 h-4" />
